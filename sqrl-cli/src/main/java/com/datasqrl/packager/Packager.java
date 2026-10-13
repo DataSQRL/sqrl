@@ -58,10 +58,12 @@ public class Packager {
   private final PackageJson config;
   private final FilePreprocessingPipeline preprocessingPipeline;
   private final MainScript mainScript;
+  private final SourceFiles sourceFiles;
 
   public void preprocess(ErrorCollector errors) {
     // Check every configured path before the first one is read
     workspacePaths.projectPaths().validate(config, errors);
+    sourceFiles.clearBuildFiles();
     try {
       cleanDir(workspacePaths.buildDir());
       cleanDir(workspacePaths.workspaceDir().resolve(SqrlConstants.DEFAULT_ICEBERG_WAREHOUSE_DIR));
