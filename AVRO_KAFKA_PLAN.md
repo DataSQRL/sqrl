@@ -2,7 +2,28 @@
 
 ## Goal
 
-A user switches the Kafka topics that DataSQRL manages from JSON to Avro by changing only `format` in the connector templates. JSON stays the default and keeps working unchanged.
+A user switches selected Kafka topics that DataSQRL manages from JSON to Avro by setting `format` to `avro-registry`. No other option is needed. Deployments also set the environment variable `KAFKA_REGISTRY_URL`, next to `KAFKA_BOOTSTRAP_SERVERS`.
+
+**JSON stays the default.** It covers more Flink types than Avro, including JSONB columns, intervals and timestamps above precision 3 (see [type support](#type-support)), and it allows more schema changes. Avro is meant for the tables where the volume of data makes the smaller records worth it.
+
+### Where the format is set
+
+**Per table, for mutation tables (the expected use).** The `WITH` clause of the `CREATE TABLE` statement sets the format for that table only:
+
+```sql
+/*+engine(kafka) */
+CREATE TABLE ClickEvent (
+    user_id BIGINT NOT NULL,
+    url STRING NOT NULL,
+    event_time TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp'
+) WITH (
+    'format' = 'avro-registry'
+);
+```
+
+This works because the Kafka engine already merges the `WITH` options of an internal table into its connector options before it configures the formats (`KafkaLogEngine.java:334`). `key.format` and `value.format` can be set the same way.
+
+**For the whole project.** The connector templates set the format for every table that DataSQRL generates:
 
 ```json
 {
@@ -13,7 +34,11 @@ A user switches the Kafka topics that DataSQRL manages from JSON to Avro by chan
 }
 ```
 
-`kafka-mutation` covers the mutation topics and `kafka` the subscription topics. Deployments also set the environment variable `KAFKA_REGISTRY_URL`, next to `KAFKA_BOOTSTRAP_SERVERS`.
+`kafka-mutation` covers the mutation topics and `kafka` the subscription topics. Each can be switched on its own.
+
+**Subscription topics follow the `kafka` template only.** The compiler generates their tables, so there is no `WITH` clause to set (`DAGPlanner.java:305`). This also applies when a subscription reads a mutation table directly: Flink copies the mutation into a `<name>-subscription` topic with the `kafka` template, so an Avro mutation table can feed a JSON subscription. Choosing the format per subscription would need a new mechanism, such as a hint on the `SUBSCRIBE` statement (open question 3).
+
+Tables in different formats work side by side. The format is resolved for each table and each side (key and value), and everything downstream (schemas, `sinkConfig`, subjects, the mutation database) works per table.
 
 ## Decisions
 
@@ -22,6 +47,7 @@ A user switches the Kafka topics that DataSQRL manages from JSON to Avro by chan
 | **A schema registry stores the writer schemas.** | Flink's plain `avro` format writes no schema and reads with the table schema as writer schema. Appending a nullable column makes a new reader fail with `EOFException` on every existing record. Mutation topics are project-wide and outlive deployments, so they need real schema evolution. |
 | **The Confluent-compatible registry API**, with Confluent's 5-byte record header. | Flink's registry classes speak it. Apicurio, Redpanda and Confluent serve it, so the user chooses the registry. Tested with Apicurio 3.3.6, Redpanda 26.2.6 (shipped with local `run`) and Redpanda 23.1.2 (used by the repository's tests). |
 | **One Avro path.** Subscriptions use the registry too. | One format to implement, test and document. |
+| **JSON stays the default, and Avro is chosen per table.** | JSON has the wider type coverage. Avro pays off for high-volume tables. |
 | **Our own thin Flink format `avro-registry`** in `flink-sql-runner`. | Flink's `avro-confluent` hardcodes the legacy timestamp mapping, which rejects `TIMESTAMP_LTZ`. See [upstream status](#upstream-status). |
 | **A small codec in the server.** | `vertx-kafka-client` has no Avro support. Confluent's `KafkaAvroSerializer` takes Avro records, not the `Map`s of GraphQL, so it does not remove the conversion. |
 | **Unsupported types fail the compile.** | The alternative is failures or wrong data at runtime. See [type support](#type-support). |
@@ -46,6 +72,7 @@ The plan is written with the assumption in the last column. None of them blocks 
 |---|---|---|
 | 1 | Can DataSQRL Cloud configure the registry subjects when it creates the topics (step 5)? | Yes. Otherwise Cloud runs on the registry's defaults (problem 10). The alternative is that the server and the Flink format do it at runtime, which needs more code and write access to the registry's settings. |
 | 2 | What is the format called? | `avro-registry`. `flexible-avro` would match `flexible-json`, but hides the registry. Hard to change after the first release. |
+| 3 | Should a single subscription be able to use Avro, for example with a hint on `SUBSCRIBE`? | Not in the first version. Subscriptions use the `kafka` template, and subscription topics belong to one deployment, so their size matters less than that of mutation topics. |
 
 ## Problems that the plan has to solve
 
@@ -323,10 +350,11 @@ This is stricter than JSON for type widening and for `NOT NULL` to nullable, bec
 | `TIMESTAMP_LTZ` up to precision 3 | top level only | Flink limit (problem 8). |
 | Timestamps above precision 3, including the default of 6 | **compile error** | Flink limit (problem 7). Cast to precision 3. |
 | `ROW`, `ARRAY`, `MAP<STRING, ..>` | yes | JSON turns `ROW` into JSONB. Avro keeps it native. |
-| `MAP` with another key type | **compile error** | Avro limit. |
+| `MAP` or `MULTISET` with a key or element type other than a string | **compile error** | Avro limit. `MULTISET<STRING>` works. |
+| `INTERVAL` types | **compile error** | Flink derives no Avro schema for them. |
 | Vector | subscriptions and exports | As `ARRAY<DOUBLE>`, like in JSON. |
 | JSONB | **compile error** | Cast to `STRING`. Possible follow-up: mark the field in the server's schema and parse it in the codec. |
-| Column names outside `[A-Za-z_][A-Za-z0-9_]*` | **compile error** | Avro limit, for example `EXPR$0`. Add an alias. |
+| Column names with `$`, `-`, spaces or a leading digit | **compile error** | Avro limit, for example `EXPR$0`. Add an alias. Underscores and non-ASCII letters are fine. |
 
 ## Tests
 
@@ -338,7 +366,7 @@ This is stricter than JSON for type widening and for `NOT NULL` to nullable, bec
 | Unit | `KafkaAvroSchemaTest` (new) | Physical columns only, computed columns included, key order, `NOT NULL` primary key, each rejected type |
 | Unit | `AvroSerdeFlinkCompatibilityTest` (new, in `sqrl-planner`) | **Byte equality with Flink** in both directions for every supported type. This guards against drift when Flink or Avro is upgraded. |
 | Unit | `MutationDatabaseTest` (new) | Format change, `json` vs. `flexible-json`, every row of the table in step 7, database file without `messageFormat` |
-| Snapshot | `kafka-avro-compile` use case | Keyed, unkeyed and upsert mutation tables, mixed formats, subscriptions, subjects after the `-subscription` rename |
+| Snapshot | `kafka-avro-compile` use case | Keyed, unkeyed and upsert mutation tables. Avro set in the `WITH` clause of one table next to JSON tables, and in the templates. Mixed key and value formats, subscriptions, subjects after the `-subscription` rename. |
 | End to end | `sensors-mutation` and `kafka-message-keys` with an additional `package-avro.json` | Mutation to Flink to subscription on Redpanda. **The expected API results must equal those of the JSON variant.** |
 | End to end | Apicurio in Testcontainers | Subject configuration and the round trip on a second registry |
 
