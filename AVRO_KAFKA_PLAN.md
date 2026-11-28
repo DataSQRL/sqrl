@@ -36,7 +36,7 @@ This works because the Kafka engine already merges the `WITH` options of an inte
 
 `kafka-mutation` covers the mutation topics and `kafka` the subscription topics. Each can be switched on its own.
 
-**Subscription topics follow the `kafka` template only.** The compiler generates their tables, so there is no `WITH` clause to set (`DAGPlanner.java:305`). This also applies when a subscription reads a mutation table directly: Flink copies the mutation into a `<name>-subscription` topic with the `kafka` template, so an Avro mutation table can feed a JSON subscription. Choosing the format per subscription would need a new mechanism, such as a hint on the `SUBSCRIBE` statement (open question 3).
+**Subscription topics follow the `kafka` template only.** The compiler generates their tables, so there is no `WITH` clause to set (`DAGPlanner.java:305`). This also applies when a subscription reads a mutation table directly: Flink copies the mutation into a `<name>-subscription` topic with the `kafka` template, so an Avro mutation table can feed a JSON subscription. Subscriptions have no per-table setting by design: they are either all JSON or all Avro.
 
 Tables in different formats work side by side. The format is resolved for each table and each side (key and value), and everything downstream (schemas, `sinkConfig`, subjects, the mutation database) works per table.
 
@@ -47,7 +47,7 @@ Tables in different formats work side by side. The format is resolved for each t
 | **A schema registry stores the writer schemas.** | Flink's plain `avro` format writes no schema and reads with the table schema as writer schema. Appending a nullable column makes a new reader fail with `EOFException` on every existing record. Mutation topics are project-wide and outlive deployments, so they need real schema evolution. |
 | **The Confluent-compatible registry API**, with Confluent's 5-byte record header. | Flink's registry classes speak it. Apicurio, Redpanda and Confluent serve it, so the user chooses the registry. Tested with Apicurio 3.3.6, Redpanda 26.2.6 (shipped with local `run`) and Redpanda 23.1.2 (used by the repository's tests). |
 | **One Avro path.** Subscriptions use the registry too. | One format to implement, test and document. |
-| **JSON stays the default, and Avro is chosen per table.** | JSON has the wider type coverage. Avro pays off for high-volume tables. |
+| **JSON stays the default. Avro is chosen per mutation table, and for all subscriptions or none.** | JSON has the wider type coverage. Avro pays off for high-volume tables. |
 | **Our own thin Flink format `avro-registry`** in `flink-sql-runner`. | Flink's `avro-confluent` hardcodes the legacy timestamp mapping, which rejects `TIMESTAMP_LTZ`. See [upstream status](#upstream-status). |
 | **A small codec in the server.** | `vertx-kafka-client` has no Avro support. Confluent's `KafkaAvroSerializer` takes Avro records, not the `Map`s of GraphQL, so it does not remove the conversion. |
 | **Unsupported types fail the compile.** | The alternative is failures or wrong data at runtime. See [type support](#type-support). |
@@ -72,7 +72,6 @@ The plan is written with the assumption in the last column. None of them blocks 
 |---|---|---|
 | 1 | Can DataSQRL Cloud configure the registry subjects when it creates the topics (step 5)? | Yes. Otherwise Cloud runs on the registry's defaults (problem 10). The alternative is that the server and the Flink format do it at runtime, which needs more code and write access to the registry's settings. |
 | 2 | What is the format called? | `avro-registry`. `flexible-avro` would match `flexible-json`, but hides the registry. Hard to change after the first release. |
-| 3 | Should a single subscription be able to use Avro, for example with a hint on `SUBSCRIBE`? | Not in the first version. Subscriptions use the `kafka` template, and subscription topics belong to one deployment, so their size matters less than that of mutation topics. |
 
 ## Problems that the plan has to solve
 
