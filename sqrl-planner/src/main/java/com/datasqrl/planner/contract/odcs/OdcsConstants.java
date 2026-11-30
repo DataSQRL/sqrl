@@ -47,9 +47,10 @@ public final class OdcsConstants {
   public static final String CLASSIFICATION_TAG = "classification";
 
   /**
-   * The JSON schema of ODCS v3.2.0. Copied from {@code schema/odcs-json-schema-v3.2.0.json} at tag
-   * {@code v3.2.0} of {@code github.com/bitol-io/open-data-contract-standard} (Apache-2.0) on
-   * 2026-11-20.
+   * The JSON schema of ODCS v3.2.0: {@code schema/odcs-json-schema-v3.2.0.json} at tag {@code
+   * v3.2.0} of {@code github.com/bitol-io/open-data-contract-standard} (Apache-2.0). The build
+   * downloads it and checks its checksum, see the {@code pom.xml} of this module. The repository
+   * does not keep a copy.
    */
   public static final String JSON_SCHEMA_RESOURCE = "/jsonSchema/odcs-json-schema-v3.2.0.json";
 
