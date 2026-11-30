@@ -124,7 +124,7 @@
     <duckdb.version>2.0.0.1</duckdb.version>
     <feign.version>13.17</feign.version>
     <graphql-java-extended-scalars.version>24.0</graphql-java-extended-scalars.version>
-    <graphql-java.version>26.1</graphql-java.version>
+    <graphql-java.version>26.2</graphql-java.version>
     <graphql-micrometer.version>1.0.1</graphql-micrometer.version>
     <guava.version>33.8.0-jre</guava.version>
     <spring-framework.version>7.0.10</spring-framework.version>
