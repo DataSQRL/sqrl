@@ -19,11 +19,11 @@ The prototype is in [`prototype/protobuf/`](prototype/protobuf/README.md).
 1. **`flink-sql-runner`:** a new format, `protobuf-sqrl`, with three parts: the schema derivation, a codec between Flink rows and protobuf bytes, and the format factory. All three are also used by the server.
 2. **Compiler:** derives the protobuf schema from the table schema as Flink resolved it, with **field numbers kept from the previous version in the mutation database**. It passes the row type and the field numbers to Flink and to the server.
 3. **Server:** converts the `Map`s of GraphQL to Flink rows and encodes them with the same codec as Flink, so both write the same bytes.
-4. **Mutation database:** stores the field numbers and checks schema changes. With no registry, this check is the only guard.
+4. **Mutation database:** becomes an input to planning, since it holds the field numbers of the previous version. It also checks schema changes, the only guard without a registry. DataSQRL Cloud keeps one lineage of it across parallel deployments.
 
 **No generated classes.** The schema is built at runtime as a protobuf descriptor, from the row type and the field numbers. Flink, the server and the compiler need no `protoc`, no generated Java code and no extra jar per project.
 
-The estimate is about 1,500 lines of production code, three times the Avro plan. The difference is the codec, which Avro gets from Flink.
+The estimate is about 1,500 lines of production code, three times the Avro plan, plus the lineage check in DataSQRL Cloud. The difference is the codec, which Avro gets from Flink. The server's part is about 250 lines.
 
 ## Findings
 
@@ -149,26 +149,73 @@ Steps 2 to 4 of the Avro plan carry over:
 - the schema from the table as Flink resolved it, including primary keys made `NOT NULL`;
 - `sinkConfig` to the server.
 
-`sinkConfig` carries the row type (`LogicalType.asSerializableString()`) and the field numbers instead of an Avro schema.
+`sinkConfig` carries, for key and value separately:
+- the serializer class names;
+- the row type as `LogicalType.asSerializableString()`;
+- the field numbers.
+
+The key has its own message and its own numbering.
+
+```json
+"sinkConfig": {
+  "key.serializer": "com.datasqrl.server.kafka.ProtoSerializer",
+  "key.proto.row-type": "ROW<`customer_id` BIGINT NOT NULL> NOT NULL",
+  "key.proto.field-numbers": "{\"customer_id\":1}",
+  "value.serializer": "com.datasqrl.server.kafka.ProtoSerializer",
+  "value.proto.row-type": "ROW<`order_id` VARCHAR(2147483647) NOT NULL, ...> NOT NULL",
+  "value.proto.field-numbers": "{\"order_id\":1,\"customer_id\":2,\"items[].sku\":1,...}"
+}
+```
 
 New:
-- **Field numbers from the mutation database.** Read the numbers of the previous version, give new columns the next free number of their message, and keep removed ones as reserved. A mutation table in `protobuf-sqrl` **requires `script.database`**: without the previous numbers, an inserted column corrupts data silently.
+- **The field numbers come from the previous mutation database while the tables are planned** (step 4).
 - **Schema files for other consumers.** Write a `.proto` file per topic to the build output, so that services outside DataSQRL can generate code. This is about 80 lines, since protobuf-java does not print `.proto` syntax.
 
 ### Step 3: Server
 
-| Class | Size | Content |
+Most of the work is the codec of step 1. The server uses it as a library, so its own part is small.
+
+**Unchanged:** `KafkaSinkProducer`, `KafkaSinkConsumer`, `KafkaDataFetcherFactory` (including the subscription filters), the GraphQL wiring, and the transaction handling in `MutationConfigurationImpl`. They all work on `Map`s, and the format stays below them.
+
+**Changed and new:**
+
+| Change | Where | Size |
 |---|---|---|
-| `ProtoSerializer`, `ProtoDeserializer` | ~60 lines | Kafka serializers around the shared codec, configured from `sinkConfig` |
-| `MapRowAdapter` | ~180 lines | GraphQL `Map`s to Flink rows and back: the same conversions as the Avro codec, but onto `RowData`. A conversion plan per row type removes most of the prototype's cost. |
+| Overlay `coords.getSinkConfig()` on the Kafka client config | `MutationConfigurationImpl.java:66`, `SubscriptionConfigurationImpl.java:53` | 2 lines each, as in the Avro plan |
+| `ProtoSerializer implements Serializer<Map>` | `server/kafka/` | ~30 lines |
+| `ProtoDeserializer implements Deserializer<Map>` | `server/kafka/` | ~30 lines |
+| `MapRowAdapter` | `server/kafka/` | ~180 lines |
+| The format module from `flink-sql-runner`, and `protobuf-java` | `sqrl-server-vertx-base/pom.xml` | The version property is already in the root `pom.xml` (4.36.2). The server jar has only Kafka's shaded copy of protobuf. |
 
-Dependencies: the format module from `flink-sql-runner` and `protobuf-java` (version in the root `pom.xml`). The server already has Flink's table classes, which `RowData` needs.
+**`ProtoSerializer` and `ProtoDeserializer`:**
+- **`configure`** reads the row type and the field numbers from the client config. It rebuilds the row type with Flink's `LogicalTypeParser`, which is already in `vertx-server.jar`. The round trip of `asSerializableString()` and `LogicalTypeParser.parse` was tested, with nested rows, maps and multisets. It then builds the codec once per Kafka client. There are no network calls, so nothing blocks the event loop.
+- **`serialize`** converts the `Map` to a row with `MapRowAdapter` and encodes it with the shared codec. The bytes equal Flink's, since it is the same code.
+- **`deserialize`** decodes to a row and converts it to a `Map`. Fields of newer versions are skipped, and absent fields are null.
 
-No registry calls, so no runtime dependency and no outage handling.
+**`MapRowAdapter`** handles the same Java types as the Avro codec, but converts them to and from `RowData`:
+- **From GraphQL:** a `Double` for a `DECIMAL`, `OffsetDateTime`, a `UUID` for computed columns, and `JsonArray` or `JsonObject` for JWT claims.
+- **To GraphQL:** `OffsetDateTime`, `BigDecimal` and `LocalDate`.
+- **In production,** it builds a conversion plan once per row type. That removes most of the prototype's server overhead.
+
+**Tests:**
+- a unit test that the server and the Flink format write identical bytes;
+- a `WriteIT`-style integration test of a mutation round trip.
+
+No registry calls, so no runtime dependency and no outage handling. No generated classes are shipped to the server.
 
 ### Step 4: Mutation database
 
-Store the field numbers per mutation table, and check every change against the previous version. The rules make sure that old and new deployments read each other's records:
+Today the mutation database is only checked after planning (`CompilationProcess.java:157`). For protobuf, it is also an **input** to planning, since the field numbers of the previous version decide the encoding of the new one.
+
+**Stored per protobuf mutation table, for key and value separately:**
+- the format, so that a change of format is detected;
+- **the field number of each SQL column path**, such as `items[].sku`. The map is append-only: a dropped column stays in it, marked removed, so that its number is never reused;
+- the SQL type of each path. `definition.columns` already has the top-level ones, but nested fields need it too.
+
+**Compiler changes:**
+1. **Read the previous database before planning.** Inject `MainScript.getMutationDatabase()` into the Kafka engine, which already gets `PackageJson` the same way. When it creates a mutation table, existing paths keep their numbers, and new paths get the next free number of their message.
+2. **Write the full map,** removed paths included, into `pipeline_mutation_database.json`. Cloud stores it for the next deployment.
+3. **Check every change in `isBackwardsCompatible`:** each path of the previous version keeps its number, no number moves to another path, and the type rules below hold. They make sure that old and new deployments read each other's records:
 
 | Change | Verdict |
 |---|---|
@@ -181,6 +228,22 @@ Store the field numbers per mutation table, and check every change against the p
 | `TIMESTAMP_LTZ` to `TIMESTAMP` | rejected: same bytes, different meaning |
 | `NOT NULL` to nullable, or the reverse | rejected: absent values read as 0 |
 | Nullable collection to `NOT NULL`, or the reverse | rejected: a wrapper message and a repeated field differ on the wire |
+
+**DataSQRL Cloud: one lineage for the mutation database.** Cloud already stores the database and adds the previous one to the next compile. That is not enough when deployments run in parallel: mutation topics are shared by all deployments of a project. If two deployments are compiled from the same previous database and each adds a column, both new columns get the same next number. Each deployment passes its own check, both write to the same topic, and each misreads the other's field silently. Avro avoids this because the registry knows every version and rejects the second schema.
+
+| Addition in Cloud | Content |
+|---|---|
+| Database version | Each stored database gets a version number or hash. The compiled plan records the version it was compiled from. |
+| Deploy check | A deployment is accepted only when it was compiled from the latest database that any deployment of the project has written. Otherwise it is compiled again against the latest one, which gives the second deployment's column the next free number. |
+| Removed tables | A table that is dropped keeps its numbers in the database, marked removed. If a table with the same name comes back, its topic may still hold old records. |
+
+The numbering itself is deterministic, so a version and an equality check at deployment are enough.
+
+**Without Cloud:**
+- **The first deployment** has no previous database, which is fine.
+- **Locally,** the compiler warns about protobuf mutation tables when `script.database` is not set, since it cannot know whether a previous version exists.
+
+Subscriptions are not in the database. Each subscription topic belongs to one deployment, so numbering by column order is safe.
 
 ### Step 5: Documentation
 
@@ -208,7 +271,7 @@ Protobuf covers nearly everything JSON does. The remaining two are a choice of e
 | | Avro with a registry | Protobuf without a registry |
 |---|---|---|
 | **Infrastructure** | A schema registry in every environment, configured by the deployment | None |
-| **Where the schema history lives** | The registry, and the mutation database for the compile check | The mutation database only. It must be configured and kept. |
+| **Where the schema history lives** | The registry, and the mutation database for the compile check | The mutation database only, kept by Cloud with a lineage check |
 | **Runtime protection** | The registry rejects incompatible schemas at deployment | None: a mistake corrupts data silently |
 | **Allowed schema changes** | Add, drop and reorder nullable columns | The same, plus timestamp precision |
 | **Type coverage** | Narrower than JSON | Close to JSON |
@@ -226,7 +289,7 @@ Protobuf covers nearly everything JSON does. The remaining two are a choice of e
 
 ## Risks
 
-- **Silent corruption** when the mutation database is lost or not configured, or when the check misses a rule. Mitigation: the database is required for protobuf mutation tables, and the check's rules are tested against the codec.
+- **Silent corruption** when the mutation database is lost or not configured, when two deployments are compiled from the same version, or when the check misses a rule. Mitigation: Cloud's lineage check, a warning locally, and the check's rules tested against the codec.
 - **Two places to keep in sync.** Flink and the server must use the same codec version. They share one module, but deploying different versions of it is possible.
 - **Interop by convention.** Other services must use the generated `.proto` files and keep up with their changes.
 - **Performance depends on the codec.** The direct codec in the prototype covers only the benchmark types. The full codec must be measured again.
@@ -235,14 +298,14 @@ Protobuf covers nearly everything JSON does. The remaining two are a choice of e
 
 | # | Question | Assumption |
 |---|---|---|
-| 1 | Who keeps the mutation database between deployments in DataSQRL Cloud? | Cloud stores it per project. Locally, the project commits it. |
-| 2 | Should the compiler write `.proto` files for external consumers? | Yes, it is cheap. |
-| 3 | What is the format called? | `protobuf-sqrl`, to be decided |
-| 4 | Do we measure real topics before choosing a binary format? | Recommended, see the comparison |
+| 1 | Should the compiler write `.proto` files for external consumers? | Yes, it is cheap. |
+| 2 | What is the format called? | `protobuf-sqrl`, to be decided |
+| 3 | Do we measure real topics before choosing a binary format? | Recommended, see the comparison |
 
 ## How the findings were verified
 
 - **Flink's format:** the source of `flink-protobuf` 2.3.0, and JIRA.
 - **Confluent's mapping:** the verbatim mapping tables in Confluent Cloud's documentation.
 - **Prototype** (`prototype/protobuf/`, 13 of 13 checks): round trips of every type in the mapping, through both codecs and the server adapter; evolution in both directions; the failure cases above. The direct codec wrote the same bytes as the `DynamicMessage` codec for all 40,000 benchmark records.
+- **Server row types:** `asSerializableString()` parsed back with `LogicalTypeParser` on `vertx-server.jar` gave an equal type, with nested rows, maps and multisets.
 - **Not run:** a Flink job with the format, Kafka, the server, the planner changes, the mutation database check, `INTERVAL` and JSONB, and the direct codec for types outside the benchmark.
