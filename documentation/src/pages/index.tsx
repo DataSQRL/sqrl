@@ -54,8 +54,9 @@ const header: HomepageHeaderProps = {
         </ul>
       </>
   ),
-  // YouTube's privacy-enhanced mode, which sets no cookies until the visitor plays the video
-  youtubeURL: 'https://www.youtube-nocookie.com/embed/rGS7iZS44WE',
+  // YouTube's privacy-enhanced mode, which sets no cookies until the visitor plays the video;
+  // rel=0 limits the suggested videos to those of the DataSQRL channel
+  youtubeURL: 'https://www.youtube-nocookie.com/embed/rGS7iZS44WE?rel=0',
   videoTitle: 'DataSQRL Overview: Your Coding Agent Builds a Tested, Deployable Pipeline',
 };
 
