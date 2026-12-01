@@ -40,6 +40,16 @@ public final class JBangJars {
   /** The manifest attribute of each UDF class that holds the SHA-256 digest of its script. */
   public static final String JBANG_FILE_SHA256 = "SHA-256-Digest";
 
+  /** The manifest attribute that holds the format a JBang JAR is built in. */
+  public static final String JBANG_JAR_FORMAT = "JBang-Jar-Format";
+
+  /**
+   * The format of the JBang JARs that this version builds. Increase it when a change to how the
+   * JARs are built must replace the cached ones, which their script digests alone would not. Format
+   * 2 leaves out the provided dependencies, see {@link com.datasqrl.util.JBangRunner#buildJar}.
+   */
+  public static final String JBANG_JAR_FORMAT_VERSION = "2";
+
   /** The name of a cached JBang JAR, and of the JBang JAR of the project in the lib directory. */
   static final String JBANG_JAR_NAME = "jbang-udfs.jar";
 
@@ -104,6 +114,18 @@ public final class JBangJars {
    */
   static String libJarName(Optional<String> includeNamespace) {
     return includeNamespace.map(INCLUDE_JBANG_JAR_NAME::formatted).orElse(JBANG_JAR_NAME);
+  }
+
+  /**
+   * Whether the JBang JAR is built in the current format, see {@link #JBANG_JAR_FORMAT_VERSION}.
+   */
+  static boolean hasCurrentFormat(Path jar) throws IOException {
+    try (var jarFile = new JarFile(jar.toFile())) {
+      var manifest = jarFile.getManifest();
+      return manifest != null
+          && JBANG_JAR_FORMAT_VERSION.equals(
+              manifest.getMainAttributes().getValue(JBANG_JAR_FORMAT));
+    }
   }
 
   /** Returns the SHA-256 digest of the script of each UDF in the JBang JAR, by UDF class name. */

@@ -20,7 +20,7 @@ Follow these steps:
 Follow these steps:
 - Edit the `.java` file in the `functions/` folder
 - Try to use standard java libraries
-- Use JBANG `//DEPS` to include dependencies, next to the generated `flink-table-common` one
+- Use JBANG `//DEPS` to include dependencies, next to the generated `flink-table-common` one. Declare every library you import, even one that Flink already depends on: Flink's own dependencies are not bundled, and the compiler warns with `JBang UDFs use libraries that only come with the provided Flink dependencies` when a UDF uses one without declaring it
 - `compile`, `test` and `run` build the UDFs with JBang. A build failure stops the command with `[FATAL] Failed to build JBang UDF(s) [...]` followed by the javac output: fix the reported file and line before anything else
 - Implement tests for the function in the `main` method
 - Execute the `main` method after each edit to ensure function compiles and works correctly
