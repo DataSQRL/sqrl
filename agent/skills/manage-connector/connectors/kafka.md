@@ -59,7 +59,7 @@ Reads/writes append-only streams from Apache Kafka topics.
 
 ## Key Notes
 
-- **Idle partitions block watermarks**: Use `'table.exec.source.idle-timeout'` to advance watermarks when partitions have no data
+- **Idle partitions block watermarks**: Use `kafka-safe` with a [source watermark and idle advance](kafka-safe.md#source-watermarks) when event-time timers, windows or temporal joins must fire while partitions get no records. Set `'table.exec.source.idle-timeout'` only to keep one quiet partition from holding back the others: it leaves that partition out of the watermark, but when every partition is quiet, the watermark stops
 - **Per-partition watermarks**: Watermarks generated per partition, merged downstream
 - **Exactly-once requirements**: Requires checkpointing + `sink.transactional-id-prefix`; consumers need appropriate `isolation.level`
 - **Sink topic**: Only single topic supported for sink (no semicolon-separated list)
