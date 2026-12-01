@@ -296,6 +296,10 @@
             "scan-cte-cardinality-divisor": {
               "type": "integer",
               "exclusiveMinimum": 0
+            },
+            "iceberg-database-location": {
+              "description": "Location of the Iceberg catalog database, such as the LocationUri of a Glue database. DuckDB reads each Iceberg table from this location plus the table name. Blank derives it from the warehouse",
+              "type": "string"
             }
           },
           "additionalProperties": false,

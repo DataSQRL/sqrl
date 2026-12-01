@@ -32,6 +32,8 @@ import com.datasqrl.engine.database.relational.ddl.GenericCreateTableDdlFactory;
 import com.datasqrl.plan.index.IndexDefinition;
 import com.datasqrl.planner.dag.plan.MaterializationStagePlan.Query;
 import com.datasqrl.planner.hint.DataTypeHint;
+import com.google.common.annotations.VisibleForTesting;
+import jakarta.annotation.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,12 +55,21 @@ import org.apache.calcite.sql.SqlDataTypeSpec;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 
 public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
 
   public static final String SCAN_CTE_CARDINALITY_DIVISOR = "scan-cte-cardinality-divisor";
+  public static final String ICEBERG_DATABASE_LOCATION = "iceberg-database-location";
 
   private final DuckDbMaterializedScanCtePlanner materializedScanCtePlanner;
+
+  /**
+   * Location of the Iceberg catalog database, without a trailing slash, or {@code null} to derive
+   * it from the warehouse.
+   */
+  @Nullable private final String icebergDatabaseLocation;
 
   public DuckDbStatementFactory(EngineConfig engineConfig) {
     super(
@@ -73,6 +84,13 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
         "'%s' must be a positive finite number",
         SCAN_CTE_CARDINALITY_DIVISOR);
     materializedScanCtePlanner = new DuckDbMaterializedScanCtePlanner(scanCteCardinalityDivisor);
+
+    icebergDatabaseLocation =
+        engineConfig
+            .getPropertyOptional(ICEBERG_DATABASE_LOCATION)
+            .filter(StringUtils::isNotBlank)
+            .map(location -> StringUtils.stripEnd(location.strip(), "/"))
+            .orElse(null);
   }
 
   @Override
@@ -149,7 +167,32 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
     throw new UnsupportedOperationException("DuckDB does not support indexes");
   }
 
-  private static class IcebergTableScanRewriter extends RelShuttleImpl {
+  /**
+   * The directory {@code iceberg_scan} reads a table from: the database location plus the table
+   * name, where Iceberg's catalogs create a table that has no location of its own. Without {@code
+   * iceberg-database-location}, the database location is the default of the Hadoop and Glue
+   * catalogs: {@code <warehouse>/<database>}, with a {@code .db} suffix for Glue. A Glue database
+   * with a {@code LocationUri} puts its tables there instead.
+   */
+  @VisibleForTesting
+  String getIcebergTablePath(JdbcEngineCreateTable createTable) {
+    var databaseLocation = icebergDatabaseLocation;
+    if (databaseLocation == null) {
+      var connector = createTable.table().getConnectorOptions();
+      var databaseName =
+          connector.getOrDefault(ICEBERG_CATALOG_DATABASE_KEY, FLINK_DEFAULT_DATABASE);
+
+      if (ICEBERG_GLUE_CATALOG_IMPL.equals(connector.get(ICEBERG_CATALOG_IMPL_KEY))) {
+        databaseName += ".db";
+      }
+
+      databaseLocation = connector.get(ICEBERG_WAREHOUSE_KEY) + "/" + databaseName;
+    }
+
+    return Strings.CS.removeStart(databaseLocation, "file://") + "/" + createTable.tableName();
+  }
+
+  private class IcebergTableScanRewriter extends RelShuttleImpl {
 
     private final Map<String, JdbcEngineCreateTable> tableIdMap;
     private final Set<String> materializedTableIds;
@@ -175,18 +218,7 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
         return scan;
       }
       var createTable = tableIdMap.get(tableId);
-      var connector = createTable.table().getConnectorOptions();
-
-      var warehouse = connector.get(ICEBERG_WAREHOUSE_KEY);
-      var databaseName =
-          connector.getOrDefault(ICEBERG_CATALOG_DATABASE_KEY, FLINK_DEFAULT_DATABASE);
-      if (ICEBERG_GLUE_CATALOG_IMPL.equals(connector.get(ICEBERG_CATALOG_IMPL_KEY))) {
-        databaseName += ".db";
-      }
       var rexBuilder = new RexBuilder(new TypeFactory());
-      if (warehouse.startsWith("file://")) {
-        warehouse = warehouse.substring(7);
-      }
 
       var allowMovedPaths =
           rexBuilder.makeCall(
@@ -196,8 +228,7 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
       var rexNode =
           rexBuilder.makeCall(
               lightweightOp("iceberg_scan"),
-              rexBuilder.makeLiteral(
-                  warehouse + "/" + databaseName + "/" + createTable.tableName()),
+              rexBuilder.makeLiteral(getIcebergTablePath(createTable)),
               allowMovedPaths);
 
       return new LogicalTableFunctionScan(
