@@ -1,6 +1,9 @@
 # Getting Started with DataSQRL
 
+Video: [Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent](https://www.youtube.com/watch?v=7UZGNK5YTyI)
+
 You will have an agent build a real-time pipeline with a data API, then verify it.
+Follow the step-by-step instructions below or follow along in the video.
 
 ## DataSQRL Core Agent
 
