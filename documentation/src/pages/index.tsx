@@ -54,9 +54,9 @@ const header: HomepageHeaderProps = {
         </ul>
       </>
   ),
-  image: "/img/diagrams/agentic/harness_toolkit.svg",
-  imageAlt: 'DataSQRL harness: your skills and policies, a coding agent, and the DataSQRL compiler, ' +
-      'validator, and simulator packaged as one DataSQRL agent',
+  // YouTube's privacy-enhanced mode, which sets no cookies until the visitor plays the video
+  youtubeURL: 'https://www.youtube-nocookie.com/embed/rGS7iZS44WE',
+  videoTitle: 'DataSQRL Overview: Your Coding Agent Builds a Tested, Deployable Pipeline',
 };
 
 interface Pillar {

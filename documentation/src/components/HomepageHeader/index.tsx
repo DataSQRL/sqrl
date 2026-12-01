@@ -19,7 +19,10 @@ export interface HomepageHeaderProps {
   image?: string;
   // Describes the image for screen readers and search engines; empty for a decorative image
   imageAlt?: string;
+  // Embed URL of a YouTube video shown in place of the image
   youtubeURL?: string;
+  // Names the video for screen readers
+  videoTitle?: string;
 }
 
 export default function HomepageHeader({
@@ -34,6 +37,7 @@ export default function HomepageHeader({
                                          image,
                                          imageAlt = '',
                                          youtubeURL,
+                                         videoTitle = 'DataSQRL video',
                                        }: HomepageHeaderProps): React.JSX.Element {
   const renderButton = () => {
     if (!buttonLink || !buttonText) return null;
@@ -55,12 +59,11 @@ export default function HomepageHeader({
     if (youtubeURL) {
       return (
           <iframe
-              width="100%"
-              height="100%"
+              className={styles.video}
               src={youtubeURL}
-              title="DataSQRL Introduction"
-              frameBorder="0"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              title={videoTitle}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerPolicy="strict-origin-when-cross-origin"
               allowFullScreen
           ></iframe>
       );
