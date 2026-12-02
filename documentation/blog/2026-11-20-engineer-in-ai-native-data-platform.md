@@ -158,6 +158,14 @@ Then the work is yours again:
 
 Not every change needs all three steps. A small and clear change to a project that already exists, such as a new column or a corrected filter, runs as a patch. The request is the requirement. The agent makes the change, updates the tests and the documentation that the change affects, and runs the tests.
 
+## Watch the Three Steps
+
+The video shows the three steps on a simple example: the requirements, the plan and the build.
+
+<iframe src="https://www.youtube-nocookie.com/embed/7UZGNK5YTyI?rel=0" title="Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen style={{display: 'block', width: '100%', aspectRatio: '16 / 9', border: 0, borderRadius: '8px', marginBottom: '1rem'}}></iframe>
+
+To do the same steps on your own machine, follow [Getting Started](/docs/intro/getting-started).
+
 ## Summary
 
 Building a complete operational data pipeline takes three steps. Each step leaves something that you can read, edit and refuse:
