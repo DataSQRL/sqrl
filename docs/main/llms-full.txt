@@ -906,7 +906,7 @@ Hints live in a `/*+ ... */` comment placed **immediately before** the definitio
 | **test**                    | `test` or `test(no_rows)`                                                              | table          | marks test case, only executed with [`test` command](https://docs.datasqrl.com/docs/main/compiler.md#test-command).                                                                                                                                                                                                                                                                                                                                                                                |
 | **workload**                | `workload`                                                                             | table          | retained as sink for DAG optimization but hidden from interface                                                                                                                                                                                                                                                                                                                                                                                             |
 | **declassify**              | `declassify(tag, ...)`                                                                 | table          | lets the table drop or lower the listed inherited tags: each listed tag takes the value the doc string declares, or no value. Only applies when tags are configured (see [Tags](https://docs.datasqrl.com/docs/main/configuration.md#tags-compilertags))                                                                                                                                                                                                                                       |
-| **row_count**               | `row_count(count)` or `row_count(col1, col2, ..., count)`                              | table          | specifies estimated row count for the table (e.g. `1e6`) or distinct count for column combinations. Used for query optimization. A table with a row count of at most 100 (by default) gets no [automatic indexes](#automatic-index-selection).                                                                                                                                                                                                                                                                                                                            |
+| **row_count**               | `row_count(count)` or `row_count(col1, col2, ..., count)`                              | table          | specifies the estimated row count of the table (e.g. `1e6`), or the number of distinct values of a column combination. [Automatic index selection](#automatic-index-selection) uses both: a table with a row count of at most 100 (by default) gets no automatic index, and a distinct count tells how many rows an equality on those columns matches. |
 
 This example configures the vector length and a vector index for the `SensorTempByHour` table:
 
@@ -957,6 +957,33 @@ the other side of the comparison so that `agency_id` stands alone.
 ```
 
 Rewrite the filter as the warning says: move arithmetic to the other side, like `agency_id = :agency - 1`, compare a column with a value of its own type instead of casting the column, and compute any other expression, like `LOWER(email)`, as a column of a table that Flink computes (`/*+engine(flink) */`). An expression from a table that PostgreSQL computes ends up in the filter of every query that reads the table, so the warning can show a `CAST` or a function that the query itself does not contain.
+
+The compiler has no data, so it assumes that an equality on a column matches 5% of the rows of the table. A `row_count` hint with column names gives the number of distinct values of those columns, and the compiler then assumes that an equality on those columns matches one row in that many. When the distinct count of a column reaches the row count of the table, both from `row_count` hints, the compiler indexes that column alone:
+
+```sql
+/*+row_count(1e6), row_count(email, 1e6) */
+CREATE TABLE Customers (...);
+
+-- Customers gets a hash index on email. Without the second hint, it gets a btree index on (email, country).
+CustomersByEmail(email STRING NOT NULL, country STRING NOT NULL) := SELECT * FROM Customers
+  WHERE email = :email AND country = :country;
+```
+
+A distinct count of several columns, like `row_count(country, city, 2e3)`, applies only to a query with an equality on all of them. A filter with `<`, `<=`, `>` or `>=` on a column does not use its distinct count.
+
+A distinct count also tells the compiler which equality columns narrow the rows too little for an index. The compiler leaves such a column out of the indexes of the table:
+
+- A column with fewer than 20 distinct values. With `row_count(gender, 2)`, the filter `email = :email AND gender = :gender` gets an index on `email` alone, and a filter on `gender` alone gets no index and no warning. A distinct count of several columns that is below 20 holds for each of those columns.
+- Every column beyond a unique column set. When the distinct count of some columns is at least the row count of the table, an equality on them matches at most one row, and the query needs no other column in the index, not even one with `<`, `<=`, `>` or `>=`. This takes both hints, the row count of the table and the distinct count of the columns: with `row_count(1e6), row_count(email, 1e6)`, the filter `email = :email AND age > :minAge` gets an index on `email` alone. A row count that the compiler estimates itself, without a `row_count` hint, does not count.
+- A column that multiplies the distinct values of the other equality columns by less than 20. With `row_count(country, 200), row_count(country, city, 2e3)`, `city` adds a factor of 10, so the filter `country = :country AND city = :city` gets an index on `country` alone.
+
+The limit of 20 is the [`min-distinct-count`](https://docs.datasqrl.com/docs/main/configuration-engine/postgres.md#index-selection) of the `postgres` engine. These columns stay in the indexes:
+
+- A column without a distinct count, unless a unique column set makes it unnecessary.
+- A column with `<`, `<=`, `>` or `>=`, or the sort column of a query with a `LIMIT`, unless a unique column set makes it unnecessary.
+- The leading columns of the primary key that the filter has an equality on, because the primary key index serves the query only with them.
+
+To index a column that the compiler leaves out, add an `index` hint to the table.
 
 A table that holds at most 100 rows gets no automatic index and no such warning. The limit is the [`small-table-row-limit`](https://docs.datasqrl.com/docs/main/configuration-engine/postgres.md#index-selection) of the `postgres` engine. PostgreSQL reads it in about one page, so an index makes no query faster. PostgreSQL also never analyzes a table that small on its own, and without statistics it can probe an index once for each row of a join instead of building a hash join. The compiler takes the size from the definition of the table, like a `VALUES` list, or from a `row_count` hint. A table that reads another table, even a small one, does not count.
 
@@ -2912,11 +2939,12 @@ The compiler selects the indexes of each table from the filters of the API queri
 
 | Key                     | Type        | Default | Description                                                                                                                                                         |
 |-------------------------|-------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `max-indexes`           | **integer** | `8`     | The most indexes to create for one table. When it is reached, the compiler warns about the filter patterns that no index serves.                                   |
+| `max-indexes`           | **integer** | `8`     | The most indexes that the compiler selects by query cost for one table. See [When a table needs more indexes](#when-a-table-needs-more-indexes) for what happens above it. |
 | `max-index-columns`     | **integer** | `3`     | The most columns of one index. PostgreSQL hash indexes always have one column.                                                                                      |
 | `max-filter-patterns`   | **integer** | `50`    | The most distinct filter patterns on one table. Above it, the compiler creates a single-column index for each filtered column instead of composite indexes, and warns. |
 | `min-cost-reduction`    | **number**  | `0.05`  | How much an index must at least cut the cost of the queries it serves, as a fraction: `0.05` is 5%. Must be at least `0` and less than `1`.                         |
 | `small-table-row-limit` | **integer** | `100`   | A table that holds at most this many rows, by its definition or a `row_count` hint, gets no automatic index. `0` turns this off.                                    |
+| `min-distinct-count`    | **integer** | `20`    | An equality column gets no place in an index when a `row_count` hint gives it fewer distinct values than this, or shows that it multiplies the distinct values of the other equality columns by less than this. `0` turns this off. |
 
 An `index` hint on a table replaces the automatic selection for that table, so these limits do not apply to it.
 
@@ -2934,6 +2962,24 @@ An `index` hint on a table replaces the automatic selection for that table, so t
 ```
 
 The keys that you leave out keep their defaults.
+
+### When a table needs more indexes
+
+The compiler first selects the indexes that the filter patterns of a table need, without a limit. When they are more than `max-indexes`, it does one of two things and warns:
+
+- When one index for each filtered column gives fewer indexes, it creates those single-column indexes and none of the selected ones. PostgreSQL combines single-column indexes at query time. A column gets a hash index when the queries only compare it by `=`, and a btree index otherwise. In this scenario, the result can have more indexes than `max-indexes`.
+- Otherwise it creates the `max-indexes` indexes that cut the query cost the most. The warning lists the indexes that the limit omits, in the form of the `index` hint, and the filter patterns that are left with a full table scan:
+
+```text
+Created the maximum of 8 indexes for table `Orders_1`. Its query filter patterns need 9 indexes.
+The limit omits these indexes: index(HASH, `currency`). These query filter patterns have no supporting index and require a full table scan: (currency). 
+The query results are not affected.
+See the indexes of the table in `pipeline_explain.txt`. To select different indexes, either specify them explicitly with an `index` hint or reduce the number of distinct filter patterns on this table.
+```
+
+A table with more than `max-filter-patterns` filter patterns gets the single-column indexes directly, with a warning.
+
+These warnings are about query speed only. The queries return the same rows with any set of indexes. [`pipeline_explain.txt`](https://docs.datasqrl.com/docs/main/compilation-output.md) lists the indexes that the compiler created for each table.
 
 ## Conflict Handling
 
@@ -3218,7 +3264,8 @@ The following is the [default configuration file](https://raw.githubusercontent.
         "max-index-columns": 3,
         "max-filter-patterns": 50,
         "min-cost-reduction": 0.05,
-        "small-table-row-limit": 100
+        "small-table-row-limit": 100,
+        "min-distinct-count": 20
       }
     },
     "kafka": {
