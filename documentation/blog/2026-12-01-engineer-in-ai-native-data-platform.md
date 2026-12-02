@@ -13,7 +13,13 @@ tags: [technical, DataSQRL]
 
 ## Introduction
 
+<div className="video-below-text-on-narrow-screens">
+
+<iframe src="https://www.youtube-nocookie.com/embed/7UZGNK5YTyI?rel=0" title="Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen className="video-float-right"></iframe>
+
 In an AI-native platform for operational data engineering, agents do most of the building, and the data engineer operates them. Such a platform does not hand the whole job to one agent. It splits the work between agents, each with its own responsibility and its own restrictions. One works with the engineer to write the requirements down. One turns the requirements into a plan, with the technical decisions and the steps to follow, then builds the pipeline from that plan or patches a pipeline that already exists. One sits in the platform, troubleshoots the running pipeline and helps the user find their way around. This post focuses on the stages of building a data pipeline with the [DataSQRL harness](https://docs.datasqrl.com) and the agents built around it, and it shows the role of the data engineer in each stage.
+
+</div>
 
 The agents take over much of the work. They do not take over the job. The data engineer knows the business and what the organization needs, and that makes the engineer the operator of those agents: the one who makes the critical decisions.
 
@@ -23,7 +29,9 @@ The agents and the engineer work on those decisions together. An agent asks its 
 
 "Human in the loop" is easy to say and usually means a chat window with an approve button. We mean something narrower. Every question the agent has and every decision it makes becomes a file or a prompt that a person answers or reviews, at a point where the work stops until they do. Different agents do the work between those points. A person owns each one.
 
-A complete, high-quality operational data pipeline is built in three steps: the requirements, the plan and the build. Each step below says what the agent does and what you, the data engineer, decide. A video at the end shows the three steps on a simple example.
+A complete, high-quality operational data pipeline is built in three steps: the requirements, the plan and the build. Each step below says what the agent does and what you, the data engineer, decide. The video shows the three steps on a simple example.
+
+To do the same steps on your own machine, follow [Getting Started](/docs/intro/getting-started).
 
 <!-- truncate -->
 
@@ -157,14 +165,6 @@ Then the work is yours again:
 3. **Commit.** The commit is your decision that the pipeline is correct. A deployment is a separate request, and it starts from a commit that you made.
 
 Not every change needs all three steps. A small and clear change to a project that already exists, such as a new column or a corrected filter, runs as a patch. The request is the requirement. The agent makes the change, updates the tests and the documentation that the change affects, and runs the tests.
-
-## Watch the Three Steps
-
-The video shows the three steps on a simple example: the requirements, the plan and the build.
-
-<iframe src="https://www.youtube-nocookie.com/embed/7UZGNK5YTyI?rel=0" title="Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen style={{display: 'block', width: '100%', aspectRatio: '16 / 9', border: 0, borderRadius: '8px', marginBottom: '1rem'}}></iframe>
-
-To do the same steps on your own machine, follow [Getting Started](/docs/intro/getting-started).
 
 ## Summary
 

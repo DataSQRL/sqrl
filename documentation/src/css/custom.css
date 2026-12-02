@@ -173,6 +173,19 @@ img[alt$="<"] {
   }
 }
 
+/* Wraps a .video-float-right <iframe> and the paragraph after it. On narrow screens, where the video
+   does not float, the video moves below that paragraph */
+@media (max-width: 1199px) {
+  .video-below-text-on-narrow-screens {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .video-below-text-on-narrow-screens > .video-float-right {
+    order: 1;
+  }
+}
+
 img[alt$="|"] {
   border-style: solid;
   border-width: 2px;
