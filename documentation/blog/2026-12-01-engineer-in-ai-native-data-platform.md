@@ -13,13 +13,9 @@ tags: [technical, DataSQRL]
 
 ## Introduction
 
-<div className="video-below-text-on-narrow-screens">
-
 <iframe src="https://www.youtube-nocookie.com/embed/7UZGNK5YTyI?rel=0" title="Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen className="video-float-right"></iframe>
 
 In an AI-native platform for operational data engineering, agents do most of the building, and the data engineer operates them. Such a platform does not hand the whole job to one agent. It splits the work between agents, each with its own responsibility and its own restrictions. One works with the engineer to write the requirements down. One turns the requirements into a plan, with the technical decisions and the steps to follow, then builds the pipeline from that plan or patches a pipeline that already exists. One sits in the platform, troubleshoots the running pipeline and helps the user find their way around. This post focuses on the stages of building a data pipeline with the [DataSQRL harness](https://docs.datasqrl.com) and the agents built around it, and it shows the role of the data engineer in each stage.
-
-</div>
 
 The agents take over much of the work. They do not take over the job. The data engineer knows the business and what the organization needs, and that makes the engineer the operator of those agents: the one who makes the critical decisions.
 
