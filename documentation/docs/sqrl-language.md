@@ -464,7 +464,7 @@ the other side of the comparison so that `agency_id` stands alone.
 
 Rewrite the filter as the warning says: move arithmetic to the other side, like `agency_id = :agency - 1`, compare a column with a value of its own type instead of casting the column, and compute any other expression, like `LOWER(email)`, as a column of a table that Flink computes (`/*+engine(flink) */`). An expression from a table that PostgreSQL computes ends up in the filter of every query that reads the table, so the warning can show a `CAST` or a function that the query itself does not contain.
 
-The compiler has no data, so it assumes that an equality on a column matches 5% of the rows of the table. A `row_count` hint with column names gives the number of distinct values of those columns, and the compiler then assumes that an equality on those columns matches one row in that many. With the distinct count of a column that is unique, or almost unique, the compiler indexes that column alone:
+The compiler has no data, so it assumes that an equality on a column matches 5% of the rows of the table. A `row_count` hint with column names gives the number of distinct values of those columns, and the compiler then assumes that an equality on those columns matches one row in that many. When the distinct count of a column reaches the row count of the table, both from `row_count` hints, the compiler indexes that column alone:
 
 ```sql
 /*+row_count(1e6), row_count(email, 1e6) */
