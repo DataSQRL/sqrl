@@ -153,6 +153,26 @@ img[alt$="<"] {
   margin: 1rem;
 }
 
+/* A YouTube <iframe> in a docs page, beside the text on wide screens and above it on narrow ones */
+.video-float-right {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 8px;
+  margin-bottom: 1rem;
+}
+
+/* Floats only when the docs column is wide enough to leave room for the text */
+@media (min-width: 1200px) {
+  .video-float-right {
+    float: right;
+    width: 45%;
+    max-width: 420px;
+    margin: 0 0 1rem 1.5rem;
+  }
+}
+
 img[alt$="|"] {
   border-style: solid;
   border-width: 2px;

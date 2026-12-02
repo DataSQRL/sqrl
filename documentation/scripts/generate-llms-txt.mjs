@@ -179,9 +179,9 @@ const plainText = (markdown) =>
     .replace(/<[^>]+>/g, '')
     .trim();
 
-// Converts a docs page to plain Markdown: removes MDX syntax, turns admonitions into block quotes
-// and HTML images into Markdown images, and makes all links absolute, pointing to the Markdown
-// versions of the docs pages
+// Converts a docs page to plain Markdown: removes MDX syntax, turns admonitions into block quotes,
+// HTML images into Markdown images, and embedded videos into links, and makes all links absolute,
+// pointing to the Markdown versions of the docs pages
 function toMarkdown(doc, version, docsById) {
   const out = [];
   let fence = null;
@@ -242,6 +242,14 @@ function transformInline(line, doc, version, docsById) {
       const src = tag.match(/\ssrc=["']([^"']+)["']/i)?.[1] ?? '';
       const alt = tag.match(/\salt=["']([^"']*)["']/i)?.[1] ?? '';
       return `![${alt}](${resolveUrl(src, doc)})`;
+    })
+    // Embedded videos become links, to the watch page for YouTube
+    .replace(/<iframe\s[^>]*>\s*<\/iframe>/gi, (tag) => {
+      const src = tag.match(/\ssrc=["']([^"']+)["']/i)?.[1] ?? '';
+      const title = tag.match(/\stitle=["']([^"']*)["']/i)?.[1] || 'Video';
+      const youtubeId = src.match(/youtube(?:-nocookie)?\.com\/embed\/([\w-]+)/)?.[1];
+      const url = youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : resolveUrl(src, doc);
+      return `Video: [${title}](${url})`;
     })
     .replace(/(!?)\[([^\]]*)\]\(([^)\s]+)((?:\s+"[^"]*")?)\)/g, (_, bang, text, target, title) => {
       const url = bang ? resolveUrl(target, doc) : resolveLink(target, doc, version, docsById);

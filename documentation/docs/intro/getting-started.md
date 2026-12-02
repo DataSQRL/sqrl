@@ -8,7 +8,10 @@ import TabItem from '@theme/TabItem';
 
 # Getting Started with DataSQRL
 
+<iframe className="video-float-right" src="https://www.youtube-nocookie.com/embed/7UZGNK5YTyI?rel=0" title="Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen></iframe>
+
 You will have an agent build a real-time pipeline with a data API, then verify it.
+Follow the step-by-step instructions below or follow along in the video.
 
 ## DataSQRL Core Agent
 
