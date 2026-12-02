@@ -8,6 +8,10 @@ import TabItem from '@theme/TabItem';
 
 # Getting Started with DataSQRL
 
+<iframe className="video-float-right" src="https://www.youtube-nocookie.com/embed/7UZGNK5YTyI?rel=0" title="Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen></iframe>
+
+Follow the step-by-step instructions below or follow along in the video.
+
 ## Basic DataSQRL Agent
 
 The basic DataSQRL agent runs as a Docker image on your local machine. It wraps the Pi coding agent with the DataSQRL framework, an `AGENTS.md` file, and skills.
