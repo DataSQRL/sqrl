@@ -389,6 +389,8 @@ EXPORT CustomerTotals TO tables.iceberg.CustomerExport;
 
 The generated table is used only as the export target. Unlike a regular internal `CREATE TABLE` source, it is not exposed as a GraphQL mutation.
 
+An export can also write into a table that its own query reads, for example an event table where each step reads one kind of event and writes the next. Make sure that the loop stops: the query must not select the rows that it writes. The compiler does not detect a loop that never stops. See [Feedback Loops](configuration-engine/kafka#feedback-loops) for the rule, an example and the choice of table.
+
 
 ## Hints
 

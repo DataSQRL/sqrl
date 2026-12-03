@@ -96,6 +96,13 @@ CSV files have no schema discovery, so declare the columns in the `CREATE TABLE`
 
 Before taking snapshots, the `test` command drains the Flink job, which advances all watermarks to the end, so fixtures do not need dummy sentinel records to close windows or temporal joins. Do not set `table.exec.source.idle-timeout` to more than 0 seconds in the test package, since the test runner disables idleness. If a base package sets it, override it with `"0 s"` in the test overlay. With idleness enabled, the drain can drop the last events behind chained temporal joins.
 
+A feedback loop is an `EXPORT` into a Kafka table that its own query reads. It also runs in `test`, because the test runner uses a real Kafka broker. Mutations start the loop, and the job reads its own output back. A Kafka source does not end, so its watermark moves only when a new record arrives:
+
+- A loop of filters and projections needs no watermark. It runs to its end during the test.
+- Some loop steps wait for event time: a window, an interval join or an event-time timer. Such a step fires only when a later record moves the watermark past its time. If no later record comes, it fires only at the drain. The drain fires each waiting timer once, but the sources stop first, so the job does not read that output back. The loop stops there, and the snapshots do not show that output in tables that read the loop.
+
+To test the step after an event-time step, add the events that the event-time step writes to the test input, for example as mutations.
+
 The `test` command runs in UTC, so snapshots show `TIMESTAMP_LTZ` values and time-zone-dependent results (e.g. casting a `TIMESTAMP_LTZ` to a string) in UTC. Write fixture timestamps with an explicit offset (e.g. `2025-10-13T12:11:26.575Z`) so they are independent of the time zone. When the logic depends on a different session time zone, set `table.local-time-zone` in the Flink configuration of the package (`/configure-sqrl` skill) instead of changing the container's `TZ`.
 
 ## Authentication Testing

@@ -556,6 +556,17 @@ EXPORT MyAlerts          TO log.AlertStream;
 
 An export may also target one table in another script, for example `EXPORT CustomerSubset TO connectors.sinks.CustomerExport;`. The target must be either an external connector table or an engine-managed internal table.
 
+An export can also write into a table that its own query reads, for example an event table where each step reads one kind of event and writes the next. Make sure that the loop stops: the query must not select the rows that it writes.
+
+```sql
+-- Stops: reads PLACED and writes CONFIRMED into the same mutation table.
+_Confirmed := SELECT order_id, 'CONFIRMED' AS status, event_time
+              FROM OrderEvents WHERE status = 'PLACED';
+EXPORT _Confirmed TO OrderEvents;
+```
+
+A query that writes rows that pass its own filter again never stops, and the compiler does not detect it. For the rule and for the choice between a mutation table and an external `kafka-safe` table, see Feedback loops in the `/configure-sqrl` skill (`kafka.md`).
+
 
 ## Hints
 

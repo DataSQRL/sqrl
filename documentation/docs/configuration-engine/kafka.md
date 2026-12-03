@@ -42,7 +42,7 @@ Apache Kafka is a streaming data platform that serves as the log engine in DataS
 - Kafka topics are automatically created based on your SQRL table definitions
 - Topic configurations are generated during the compilation process
 - `kafka.json` lists the topics that a [standalone included project](../configuration#standalone-includes) writes and the current project uses under `includedTopics`, with only their names, because that project owns them and decides their settings: the topics of its internal Kafka tables and of the subscriptions that its deployment exposes. Flink does not write those subscription topics, and the include's `EXPORT` and `INSERT` statements into the log, its internal Kafka tables and external tables don't run, because the included project's deployment runs them
-- Only the mutation table writes its Kafka topic. Another writer mixes its rows into the mutation, and a writer that reads the mutation reads its own output in an endless loop. When the `kafka` connector template gives a Kafka table that the compiler creates for Flink the topic of a mutation table, the compiler puts `<table-name>-subscription` in place of `${sqrl:table-name}` in the template's `topic` instead, so `acme-${sqrl:table-name}` gives `acme-Events-subscription`. If the template gives a mutation topic again, for example with a fixed `topic` without `${sqrl:table-name}`, the compile fails with an error. For example, a script defines the mutation table `Events` with `CREATE TABLE` and the `engine(kafka)` hint, and a `SUBSCRIBE` function reads `Events` directly. Flink then copies `Events` into a Kafka table for the subscription. With the default templates, the mutation topic is `Events` and the copy gets the topic `Events-subscription`. An `EXPORT` statement to `log.<name>` or `logger.<name>` that gets the topic of a mutation table fails with an error, for example `EXPORT Orders TO log.Events` when `Events` is a mutation table. Use a different name in the `EXPORT` statement. All other topics keep the name from the template. The compiler does not check an `EXPORT` statement that writes directly into a mutation table, such as `EXPORT _Echo TO Events`. When the exported query reads that mutation table, the export loops
+- A Kafka table that the compiler creates for Flink copies every row of the tables it reads. A copy of a mutation table in the mutation topic reads its own output again without end. So the compiler gives the copy a topic of its own. When the `kafka` connector template gives a Kafka table that the compiler creates for Flink the topic of a mutation table, the compiler puts `<table-name>-subscription` in place of `${sqrl:table-name}` in the template's `topic` instead, so `acme-${sqrl:table-name}` gives `acme-Events-subscription`. If the template gives a mutation topic again, for example with a fixed `topic` without `${sqrl:table-name}`, the compile fails with an error. For example, a script defines the mutation table `Events` with `CREATE TABLE` and the `engine(kafka)` hint, and a `SUBSCRIBE` function reads `Events` directly. Flink then copies `Events` into a Kafka table for the subscription. With the default templates, the mutation topic is `Events` and the copy gets the topic `Events-subscription`. An `EXPORT` statement to `log.<name>` or `logger.<name>` that gets the topic of a mutation table fails with an error, for example `EXPORT Orders TO log.Events` when `Events` is a mutation table. Use a different name in the `EXPORT` statement. All other topics keep the name from the template. For an `EXPORT` statement that writes into a table that its query reads, see [Feedback Loops](#feedback-loops)
 - Retention settings control how long data is stored in Kafka topics
 - Ensure `replication-factor` does not exceed the number of brokers in the target Kafka cluster
 - Watermarks are used for handling late-arriving events in stream processing
@@ -50,6 +50,40 @@ Apache Kafka is a streaming data platform that serves as the log engine in DataS
   they generate `WATERMARK FOR <timestamp-column> AS SOURCE_WATERMARK()` instead of using the
   corresponding watermark delay. It is only supported by our `kafka-safe` and `upsert-kafka-safe` connectors.
 - Kafka serves as the messaging backbone between different engines in the pipeline
+
+## Feedback Loops
+
+An `EXPORT` statement without the `log.` or `logger.` prefix writes directly into a table, for example `EXPORT Orders TO Events` when `Events` is a mutation table. The exported query can also read the table that it writes. This works for a mutation table and for an external `kafka-safe` table. Flink then reads its own output again, so make sure that the loop stops:
+
+- The loop stops when each step writes a different kind of row than it reads, or writes only rows that do not exist yet.
+- The loop never stops when the query writes rows that pass its own filter again. The compiler does not detect this case. The compile passes, and the topic grows without limit.
+
+```sql
+/*+engine(kafka) */
+CREATE TABLE OrderEvents (
+    order_id STRING NOT NULL,
+    status STRING NOT NULL,
+    event_time TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp'
+);
+
+-- Stops: the filter selects PLACED, and the export writes CONFIRMED.
+_Confirmed := SELECT order_id, 'CONFIRMED' AS status, event_time
+              FROM OrderEvents WHERE status = 'PLACED';
+EXPORT _Confirmed TO OrderEvents;
+
+-- Never stops: every row that _Echo writes has an order_id, so _Echo reads it again.
+_Echo := SELECT * FROM OrderEvents WHERE order_id IS NOT NULL;
+EXPORT _Echo TO OrderEvents;
+```
+
+Choose the table of the loop from what the design needs:
+
+| The design needs | Use |
+|---|---|
+| Only the API and the script write the table. Order by the record timestamp is enough. | A mutation table. The API writes into it directly, and the script exports into it. |
+| Other jobs also write the topic, or the design orders ties by Kafka offset, needs the broker's append time (`LogAppendTime`), or needs the idle advance of the `kafka-safe` source watermark | An external `kafka-safe` table. API writes go into a mutation table, and an `EXPORT` statement copies them into the external table. |
+
+A mutation table cannot read the Kafka offset: its metadata columns accept only `uuid`, `timestamp` and `auth.<claim>`. The Kafka engine sets only `cleanup.policy` and `retention.ms` on the topics that it creates, so a mutation topic keeps the broker's default timestamp type, normally `CreateTime`. Its `timestamp` column then holds the time that each writer sets, not the time that the broker appends the record.
 
 ## Key and Value Formats
 
