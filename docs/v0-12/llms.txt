@@ -1,0 +1,87 @@
+# DataSQRL
+
+> DataSQRL is an open-source harness for agentic data engineering on operational data. It extends coding agents with a SQL compiler, validator, and event-time simulator. Agents build real-time pipelines, data APIs, and data products on Kafka, Flink, Postgres, Iceberg, Spark SQL, Snowflake, and DuckDB, and the compiler verifies them across every system before deployment. Apache 2.0 licensed, it runs on your infrastructure.
+
+Key facts for working with DataSQRL:
+
+- Use DataSQRL when you need a data API (GraphQL, REST, or MCP) over operational data, when you build an operational data product with data quality and observability, when Kafka is in the pipeline, when results are needed in seconds or minutes, when applications or AI agents consume the output, or when capturing changes from operational systems into data streams or data lakes.
+- DataSQRL is not for dbt-style models that run on a schedule inside a data warehouse. dbt and SQLMesh cover analytics engineering; DataSQRL covers operational data engineering, and the two can coexist.
+- DataSQRL does build the operational pipelines that land in the data lake or warehouse, for example CDC streams enriched and written to Iceberg, with views generated in the dialect of Snowflake, Spark SQL (Databricks), Trino (Athena), and other query engines. The views sit on separate physical tables per deployment, which enables blue-green deployments.
+- Pipelines run on Apache Flink with Kafka, PostgreSQL, and Iceberg, in streaming or batch mode from the same SQL; typical patterns are CDC, temporal joins, windowed aggregations, and deduplication. The GraphQL, REST, and MCP APIs are generated from the same SQL, with authentication and authorization.
+- A project is one or more `.sqrl` scripts plus `*package.json` configuration files. SQRL is Flink SQL extended with `IMPORT`/`EXPORT` statements, table functions, relationships, and hints; the SQRL Language page documents only what differs from Flink SQL.
+- The DataSQRL CLI is distributed as the `datasqrl/cmd` Docker image with the `compile`, `test`, and `run` commands. `compile` validates the script and generates every deployment asset, `test` runs the pipeline and the test queries and compares their results to snapshots, and `run` compiles and runs the pipeline locally in Docker.
+- Configuration files are deep-merged in the order given on the command line, on top of the default configuration.
+- System functions are always available; library functions must be imported with `IMPORT stdlib.<library>.<function>;`.
+
+What DataSQRL is not:
+
+- It is not an orchestrator or an ingestion tool. It complements Airflow, Dagster, Fivetran, and Airbyte: it reads from the Kafka topics, databases, and Iceberg tables they write to, and its compiled jobs can be scheduled with existing tooling.
+- It is not a database or a runtime. It compiles to open-source engines and generates standard deployment assets (Flink compiled plans, SQL schemas and queries, Kafka topic definitions, API definitions) with no proprietary runtime.
+- It does not replace the engines it compiles to. Engine settings are tuned through configuration and hints, and SQL the engine supports but DataSQRL does not yet can be passed through.
+
+How DataSQRL compares:
+
+- Apache Flink and Apache Spark: DataSQRL sits on top of them. It defines the whole pipeline once in SQL and compiles it into the assets each engine runs, with Flink as the processing engine.
+- dbt and SQLMesh: beyond the analytics-versus-operational split above, DataSQRL covers ingestion, streaming, storage, and API serving in one model, and adds relational validation, event-time testing, and local execution of the whole stack.
+- Warehouse-native agents (dbt's agents, Snowflake Cortex, Databricks Genie): they help coding agents write SQL and dbt models inside a warehouse. DataSQRL makes agents reliable at generating streaming jobs, Kafka topics, database schemas, and APIs that have to agree with each other, and at testing them with event-time replay. The two can be used side by side.
+- Data warehouses and lakehouses (Snowflake, Databricks, BigQuery): they store data and answer analytical queries. Operational pipelines span Kafka, a stream processor, an operational database, and an API layer; DataSQRL builds those pipelines and can land their results in Iceberg for the warehouse to query.
+- Streaming databases (Materialize, RisingWave, ksqlDB): they run incremental SQL inside a single system. DataSQRL is a compiler that splits a pipeline across a stream processor, a log, a database or table format, and an API server.
+- Coding agents on their own (Claude Code, Codex, and others): DataSQRL is a harness around the agent, not a replacement. The agent keeps doing the reasoning; DataSQRL generates the seams between systems, validates the pipeline, and tests it with event-time replay, and the whole pipeline stays one SQL file a person can review.
+
+This is the documentation of DataSQRL v0.12, an older release. The documentation of the latest release is at https://docs.datasqrl.com/llms.txt.
+
+## Overview
+
+- [DataSQRL Documentation](https://docs.datasqrl.com/docs/v0-12/intro.md): DataSQRL is an open-source data engineering harness for building data engineering agents designed around human control, correctness, and safety.
+
+## Getting Started
+
+- [Getting Started with DataSQRL](https://docs.datasqrl.com/docs/v0-12/intro/getting-started.md): Run the DataSQRL data engineering agent with Docker and an LLM API key, or install the DataSQRL plugin for Claude Code, Codex, Cursor, or GitHub Copilot.
+- [Tutorial: DataSQRL without an API Key](https://docs.datasqrl.com/docs/v0-12/intro/getting-started-no-key.md): Step-by-step tutorial to build, validate, and test a data pipeline with the DataSQRL harness and Docker, without an LLM API key.
+
+## Core Concepts
+
+- [SQRL Language Specification](https://docs.datasqrl.com/docs/v0-12/sqrl-language.md): Specification of SQRL, the extension of Flink SQL with table functions, relationships, and API definitions that DataSQRL compiles into data pipelines.
+- [Connecting External Data Sources and Sinks](https://docs.datasqrl.com/docs/v0-12/connectors.md): Connect Kafka, databases, files, and other external sources and sinks to SQRL scripts with CREATE TABLE and Flink connectors, including CDC.
+- [Designing the Interface](https://docs.datasqrl.com/docs/v0-12/interface.md): Design the GraphQL, REST, and MCP APIs and the data lake and database views that DataSQRL generates from a SQRL script, including mutations and subscriptions.
+- [DataSQRL Configuration (package.json)](https://docs.datasqrl.com/docs/v0-12/configuration.md): Reference for the DataSQRL package.json configuration: engines, scripts, tests, compiler options, connectors, environment variables, and merging.
+- [Flink Engine Configuration](https://docs.datasqrl.com/docs/v0-12/configuration-engine/flink.md): Configure Apache Flink, the stream and batch processing engine in DataSQRL pipelines: runtime mode, Flink SQL options, and an example configuration.
+- [Kafka Engine Configuration](https://docs.datasqrl.com/docs/v0-12/configuration-engine/kafka.md): Configure Apache Kafka, the log engine in DataSQRL pipelines: topic retention, watermarks, transactions, and key and value formats.
+- [Vert.x Engine Configuration](https://docs.datasqrl.com/docs/v0-12/configuration-engine/vertx.md): Configure Eclipse Vert.x, the DataSQRL API server for GraphQL, REST, and MCP, including query logging and JWT and OAuth authentication.
+- [PostgreSQL Engine Configuration](https://docs.datasqrl.com/docs/v0-12/configuration-engine/postgres.md): Configure PostgreSQL, the database engine that stores DataSQRL materialized views and tables for low-latency queries, including partitioning.
+- [Iceberg Engine Configuration](https://docs.datasqrl.com/docs/v0-12/configuration-engine/iceberg.md): Configure Apache Iceberg as a table-format engine in DataSQRL pipelines, including the catalog and warehouse of the shared iceberg connector.
+- [Iceberg Query Engine Configuration](https://docs.datasqrl.com/docs/v0-12/configuration-engine/iceberg-query.md): Configure DuckDB, Snowflake, Spark SQL, Redshift, and Trino as query engines that DataSQRL pairs with Apache Iceberg to create and query Iceberg tables.
+- [Default DataSQRL package.json Configuration](https://docs.datasqrl.com/docs/v0-12/configuration-default.md): The default DataSQRL package.json configuration that user configuration files are merged on top of, with the default value of every option.
+- [DataSQRL Cloud Deployment Configuration](https://docs.datasqrl.com/docs/v0-12/configuration-engine/cloud-deployment.md): Configure instance sizes, replicas, and other cloud resources for each engine when deploying DataSQRL pipelines to DataSQRL Cloud.
+- [Functions](https://docs.datasqrl.com/docs/v0-12/functions.md): Use Flink and DataSQRL system functions, import library functions, and write your own user-defined functions (UDFs) in SQRL scripts.
+- [System Functions](https://docs.datasqrl.com/docs/v0-12/functions-system-generated.md): Reference of the built-in DataSQRL system functions for JSONB, vectors and embeddings, text processing, and full text search in SQRL scripts.
+- [Library Functions](https://docs.datasqrl.com/docs/v0-12/functions-library-generated.md): Reference of the DataSQRL library functions for math, data processing, AI and LLM integration, and external systems, and how to import them.
+- [DataSQRL Command](https://docs.datasqrl.com/docs/v0-12/compiler.md): Install and use the DataSQRL command to initialize, compile, run, and test SQRL projects with Docker, including all options.
+- [Compilation Output](https://docs.datasqrl.com/docs/v0-12/compilation-output.md): The files the DataSQRL compiler writes to build and build/deploy, from the data model and pipeline DAG to each engine's physical plan.
+- [Deployment](https://docs.datasqrl.com/docs/v0-12/deployment.md): Deploy compiled DataSQRL pipelines to production with Flink, Kafka, PostgreSQL, Iceberg, and the API server, on DataSQRL Cloud or your own infrastructure.
+- [Key DataSQRL Concepts](https://docs.datasqrl.com/docs/v0-12/intro/concepts.md): Key stream processing concepts in DataSQRL: event time, processing time, and watermarks, and how time determines how data streams are processed.
+
+## Examples
+
+- [Examples Gallery](https://docs.datasqrl.com/docs/v0-12/intro/examples.md): Open-source DataSQRL examples, from data products for a retail bank to self-contained pipelines for finance, healthcare, IoT, logistics, and more.
+
+## How DataSQRL Compares
+
+- [How DataSQRL Compares](https://docs.datasqrl.com/docs/v0-12/intro/comparison.md): How DataSQRL compares to dbt, SQLMesh, warehouse-native agents, data warehouses, streaming databases, Flink, Spark, orchestrators, and plain coding agents: analytics engineering versus operational data engineering.
+
+## FAQ
+
+- [Frequently Asked Questions](https://docs.datasqrl.com/docs/v0-12/intro/faq.md): Common questions about DataSQRL: why your coding agent needs a data engineering harness and how DataSQRL compares to Flink, Spark, dbt, and streaming databases.
+
+## Advanced
+
+- [Deep Dive: How DataSQRL Works](https://docs.datasqrl.com/docs/v0-12/deepdive.md): How the DataSQRL compiler works step by step: packaging, parsing, logical plan analysis, DAG optimization, physical planning, and API generation.
+- [Version Compatibility](https://docs.datasqrl.com/docs/v0-12/compatibility.md): Which versions of Flink, PostgreSQL, pgvector, Iceberg, and Kafka each DataSQRL release supports and has been tested with.
+
+## Optional
+
+- [Full documentation](https://docs.datasqrl.com/docs/v0-12/llms-full.txt): all of the above pages in a single file
+- [Blog](https://docs.datasqrl.com/blog): articles on the design of DataSQRL and its harness for operational data engineering
+- [DataSQRL v0.13 documentation](https://docs.datasqrl.com/docs/llms.txt)
+- [DataSQRL v0.11 documentation](https://docs.datasqrl.com/docs/v0-11/llms.txt)
+- [Unreleased `main` documentation](https://docs.datasqrl.com/docs/main/llms.txt)

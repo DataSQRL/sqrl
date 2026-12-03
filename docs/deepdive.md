@@ -1,5 +1,7 @@
 # Deep Dive: How DataSQRL Works
 
+The compiler checks the pipeline across every system before deployment, because in an operational pipeline a mismatch between systems fails in production, not in a test query.
+
 The DataSQRL `compile` command executes the following steps:
 
 1. **Read Configuration**: Read the package.json configuration files and merge them on top of the built-in defaults to initialize the configuration for the compiler. The `run` and `test` commands add their own defaults.
@@ -84,6 +86,7 @@ The planner consists of the following components.
 ### Packager
 
 The packager populates the `build/` directory with the files of the local project and the packages included through the `script.include` configuration option, each under its own namespace.
+It follows symbolic links that stay inside the workspace and skips the others, with a warning unless the link is in a hidden folder such as `.claude`.
 It writes the merged configuration to `build/package.json`.
 
 As part of this process, the packager executes the following preprocessors:

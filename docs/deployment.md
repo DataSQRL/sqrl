@@ -1,5 +1,7 @@
 # Deployment
 
+Operational pipelines are long-running services, not scheduled jobs. A deployment keeps Flink jobs running with their state, keeps Kafka topics and databases in sync with them, and runs an API server that serves live consumers. That is why this page covers Flink jobs, state, and the API server, and why monitoring and data quality checks belong with the deployment.
+
 The [compiler](https://docs.datasqrl.com/docs/compiler.md) generates all deployment assets for a pipeline in `build/deploy/plan`: Flink plans, Kafka topic definitions, database schemas, and the API server model (see [Compilation Output](https://docs.datasqrl.com/docs/compilation-output.md)). This page gives an overview of how to deploy those assets to production.
 
 > **Tip: DataSQRL Cloud**
@@ -16,7 +18,7 @@ Every deployment consists of the same components, regardless of where they run:
 | Kafka topics  | `kafka.json`                                                          | Any Kafka-compatible service                                                               |
 | Database      | `postgres-schema.sql`, `postgres-views.sql`                           | PostgreSQL, with the extensions listed in `postgres.json`                                  |
 | Data lake     | `iceberg-schema.sql` and the query engine schema                      | Object storage with an Iceberg catalog, plus the configured [query engine](https://docs.datasqrl.com/docs/configuration-engine/iceberg-query.md) |
-| API server    | `vertx.json`, `vertx-config.json`                                     | The [`datasqrl/sqrl-server`](https://hub.docker.com/r/datasqrl/sqrl-server) Docker image, which serves GraphQL, REST, and MCP |
+| API server    | `vertx.json`, `vertx-config.json`, and the `vertx-<version>-mcp-app-<name>.html` file of each [MCP app](https://docs.datasqrl.com/docs/interface.md#mcp-apps) | The [`datasqrl/sqrl-server`](https://hub.docker.com/r/datasqrl/sqrl-server) Docker image, which serves GraphQL, REST, and MCP |
 
 A deployment creates the Kafka topics and database schemas first, then starts the API server and the Flink job. Only the components for the engines enabled in your [configuration](https://docs.datasqrl.com/docs/configuration.md) are generated.
 The topics under `includedTopics` in `kafka.json` belong to a [standalone included project](https://docs.datasqrl.com/docs/configuration.md#standalone-includes), whose own deployment creates and writes them, so deploy that project first.
@@ -29,7 +31,7 @@ Managed services are the easiest way to operate a pipeline yourself, because the
 - **Kafka:** Amazon MSK, Azure Event Hubs (through its Kafka endpoint), Confluent Cloud, or Redpanda Cloud.
 - **PostgreSQL:** Amazon RDS or Aurora, Azure Database for PostgreSQL, or Google Cloud SQL.
 - **Iceberg:** Amazon S3, Azure Data Lake Storage, or Google Cloud Storage with an Iceberg catalog, queried by a managed engine such as Spark SQL, Snowflake, Redshift, Athena, or Trino.
-- **API server:** any container service, such as Amazon ECS, Azure Container Apps, or Google Cloud Run, runs the server image with the server model and configuration mounted.
+- **API server:** any container service, such as Amazon ECS, Azure Container Apps, or Google Cloud Run, runs the server image with the server model, the configuration, and the files of any MCP apps mounted.
 
 ## Option B: Kubernetes
 
@@ -42,6 +44,12 @@ Kubernetes gives you the most control over the deployment, and it runs the same 
 - **API server:** a standard `Deployment` and `Service` for the server image, scaled horizontally since the server is stateless. It exposes `/health` for probes and, when enabled, `/metrics` for Prometheus. The server logs a `WARN` with the reason when `/health` first reports a check as failing, and an `INFO` when the check recovers.
 
 You can also mix both options, for example running Flink and the API server on Kubernetes against managed Kafka and PostgreSQL services.
+
+## Monitoring and Data Quality
+
+- **API server:** `/health` for liveness and readiness probes and, when enabled, `/metrics` for Prometheus, as described under [Option B](#option-b-kubernetes).
+- **Flink job:** monitor checkpoints, backpressure, and restarts through the Flink web UI and metrics, or through the operator or managed service that runs the job.
+- **Data quality:** prove it before deployment. Tests with the `/*+ test */` and `/*+ test(no_rows) */` hints run with the [`test` command](https://docs.datasqrl.com/docs/compiler.md#test-command), which replays events at their original timestamps, so a pipeline is checked against late, out-of-order, and duplicate data before it serves live consumers.
 
 ## Working Out the Details
 

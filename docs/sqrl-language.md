@@ -171,6 +171,7 @@ DistinctTbl := DISTINCT SourceTbl
 
 * Deduplicates a **STREAM** of changelog data into a **VERSIONED_STATE** table.
 * Hint `/*+filtered_distinct_order*/` (see [hints](#hints)) may precede the statement to push filters before deduplication for optimization.
+* Without a doc string of its own, the table takes the doc string (including [tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags)) of the source table.
 
 ```sql
 DistinctProducts := DISTINCT Products ON id ORDER BY updated DESC;
@@ -236,7 +237,7 @@ Customer.highValueOrders(minAmount BIGINT) := SELECT * FROM Orders o WHERE o.cus
 TableName.new_col := expression;
 ```
 
-Must appear **immediately after** the table definition it extends, and may reference previously added columns of the same table. Cannot be applied after `CREATE TABLE` statements.
+Must appear **immediately after** the table definition it extends, and may reference previously added columns of the same table. Cannot be applied after `CREATE TABLE` statements. The table keeps the hints and doc string (including [tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags)) of the definition it extends.
 
 ### Relation Alias As ROW
 
@@ -404,7 +405,8 @@ Hints live in a `/*+ ... */` comment placed **immediately before** the definitio
 | **maintenance**             | `maintenance(type)`                                                                    | table          | specifies table maintenance type, in case an engine support it (`none`, `regular`)                                                                                                                                                                                                                                                                                                                                                                          |
 | **test**                    | `test` or `test(no_rows)`                                                              | table          | marks test case, only executed with [`test` command](https://docs.datasqrl.com/docs/compiler.md#test-command).                                                                                                                                                                                                                                                                                                                                                                                |
 | **workload**                | `workload`                                                                             | table          | retained as sink for DAG optimization but hidden from interface                                                                                                                                                                                                                                                                                                                                                                                             |
-| **row_count**               | `row_count(count)` or `row_count(col1, col2, ..., count)`                              | table          | specifies estimated row count for the table (e.g. `1e6`) or distinct count for column combinations. Used for query optimization.                                                                                                                                                                                                                                                                                                                            |
+| **declassify**              | `declassify(tag, ...)`                                                                 | table          | lets the table drop or lower the listed inherited tags: each listed tag takes the value the doc string declares, or no value. Only applies when tags are configured (see [Tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags))                                                                                                                                                                                                                                       |
+| **row_count**               | `row_count(count)` or `row_count(col1, col2, ..., count)`                              | table          | specifies the estimated row count of the table (e.g. `1e6`), or the number of distinct values of a column combination. [Automatic index selection](#automatic-index-selection) uses both: a table with a row count of at most 100 (by default) gets no automatic index, and a distinct count tells how many rows an equality on those columns matches. |
 
 This example configures the vector length and a vector index for the `SensorTempByHour` table:
 
@@ -419,6 +421,23 @@ Specify the sort order for each column in a `BTREE` or `PBTREE` index with `ASC`
 /*+index(BTREE, event_time DESC, sensorid ASC) */
 RecentSensorReadings := SELECT ... ;
 ```
+
+### Column names in hints
+
+SQL matches column names case-sensitively, as Flink does. The column names in the hints `primary_key`, `index`, `partition_key`, `vector_dim`, `query_by_all`, `query_by_any` and `row_count` match like identifiers in PostgreSQL:
+
+- A plain name matches the column with the same name, ignoring case: `primary_key(CUSTOMERID)` matches the column `customerId`. When a plain name matches several columns whose names differ only in case, the compile fails and asks for the name in backticks.
+- A name in backticks only matches the column with exactly that name. A backtick that is part of the name is doubled, as in Flink SQL.
+
+Unlike PostgreSQL, a plain name is not folded to lower case, because Flink keeps the case of column names. For a table with the columns `cnt` and `CNT`, `index(BTREE, CNT)` fails, and ``index(BTREE, `CNT`)`` indexes `CNT`:
+
+```sql
+/*+primary_key(CUSTOMERID), index(BTREE, `CNT` DESC) */
+CustomerOrders := SELECT customerId, COUNT(*) AS cnt, SUM(amount) AS CNT
+                  FROM Orders GROUP BY customerId;
+```
+
+The required columns of a tag in `compiler.tags` match the same way, see [Tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags).
 
 ### Automatic index selection
 
@@ -439,7 +458,36 @@ the other side of the comparison so that `agency_id` stands alone.
 
 Rewrite the filter as the warning says: move arithmetic to the other side, like `agency_id = :agency - 1`, compare a column with a value of its own type instead of casting the column, and compute any other expression, like `LOWER(email)`, as a column of a table that Flink computes (`/*+engine(flink) */`). An expression from a table that PostgreSQL computes ends up in the filter of every query that reads the table, so the warning can show a `CAST` or a function that the query itself does not contain.
 
-An `index` hint replaces the automatic selection for its table, including these warnings.
+The compiler has no data, so it assumes that an equality on a column matches 5% of the rows of the table. A `row_count` hint with column names gives the number of distinct values of those columns, and the compiler then assumes that an equality on those columns matches one row in that many. When the distinct count of a column reaches the row count of the table, both from `row_count` hints, the compiler indexes that column alone:
+
+```sql
+/*+row_count(1e6), row_count(email, 1e6) */
+CREATE TABLE Customers (...);
+
+-- Customers gets a hash index on email. Without the second hint, it gets a btree index on (email, country).
+CustomersByEmail(email STRING NOT NULL, country STRING NOT NULL) := SELECT * FROM Customers
+  WHERE email = :email AND country = :country;
+```
+
+A distinct count of several columns, like `row_count(country, city, 2e3)`, applies only to a query with an equality on all of them. A filter with `<`, `<=`, `>` or `>=` on a column does not use its distinct count.
+
+A distinct count also tells the compiler which equality columns narrow the rows too little for an index. The compiler leaves such a column out of the indexes of the table:
+
+- A column with fewer than 20 distinct values. With `row_count(gender, 2)`, the filter `email = :email AND gender = :gender` gets an index on `email` alone, and a filter on `gender` alone gets no index and no warning. A distinct count of several columns that is below 20 holds for each of those columns.
+- Every column beyond a unique column set. When the distinct count of some columns is at least the row count of the table, an equality on them matches at most one row, and the query needs no other column in the index, not even one with `<`, `<=`, `>` or `>=`. This takes both hints, the row count of the table and the distinct count of the columns: with `row_count(1e6), row_count(email, 1e6)`, the filter `email = :email AND age > :minAge` gets an index on `email` alone. A row count that the compiler estimates itself, without a `row_count` hint, does not count.
+- A column that multiplies the distinct values of the other equality columns by less than 20. With `row_count(country, 200), row_count(country, city, 2e3)`, `city` adds a factor of 10, so the filter `country = :country AND city = :city` gets an index on `country` alone.
+
+The limit of 20 is the [`min-distinct-count`](https://docs.datasqrl.com/docs/configuration-engine/postgres.md#index-selection) of the `postgres` engine. These columns stay in the indexes:
+
+- A column without a distinct count, unless a unique column set makes it unnecessary.
+- A column with `<`, `<=`, `>` or `>=`, or the sort column of a query with a `LIMIT`, unless a unique column set makes it unnecessary.
+- The leading columns of the primary key that the filter has an equality on, because the primary key index serves the query only with them.
+
+To index a column that the compiler leaves out, add an `index` hint to the table.
+
+A table that holds at most 100 rows gets no automatic index and no such warning. The limit is the [`small-table-row-limit`](https://docs.datasqrl.com/docs/configuration-engine/postgres.md#index-selection) of the `postgres` engine. PostgreSQL reads it in about one page, so an index makes no query faster. PostgreSQL also never analyzes a table that small on its own, and without statistics it can probe an index once for each row of a join instead of building a hash join. The compiler takes the size from the definition of the table, like a `VALUES` list, or from a `row_count` hint. A table that reads another table, even a small one, does not count.
+
+An `index` hint replaces the automatic selection for its table, including these warnings, and also applies to a small table.
 
 ### Testing
 
@@ -502,7 +550,30 @@ NEXT_BATCH;
 
 * `--` single-line comment
 * `/* ... */` multi-line comment
-* `/** ... */` **doc-string**: attached to the next definition and propagated to generated API docs.
+* `/** ... */` **doc-string**: attached to the next definition and propagated to generated API docs. When [`compiler.tags`](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags) is configured, its `@name` and `@name=value` words are tags that the compiler validates and propagates to the tables that read the definition.
+
+A `# Columns` or `# Arguments` section in a doc-string documents the columns or arguments of the definition, as `- name: description` list items. An item that is indented more than the item above it documents a field nested in that item, to any depth: the fields of a `ROW` column, or of the rows of an `ARRAY<ROW<...>>` column. The `*` that starts each line of a doc-string is optional.
+
+```sql
+/** Profiles that customers submit
+ * # Columns:
+ * - email: The contact email
+ * - address: The postal address
+ *   - street: The street and house number
+ *   - geo: The location of the address
+ *     - lat: The latitude
+ * - orders: The orders of the customer
+ *   - total: The order total
+ */
+CREATE TABLE CustomerProfiles (
+  id BIGINT NOT NULL COMMENT 'The customer id',
+  email STRING NOT NULL,
+  address ROW<street STRING, geo ROW<lat DOUBLE, lon DOUBLE>>,
+  orders ARRAY<ROW<orderId BIGINT, total DOUBLE>>
+);
+```
+
+For compatibility with Flink SQL, a column of a `CREATE TABLE` that the doc-string doesn't document gets its `COMMENT` as its documentation, like `id` above. Prefer the doc-string: Flink SQL keeps the comments of top-level columns only, and a doc-string entry overrides the column's `COMMENT`.
 
 ---
 
@@ -516,6 +587,8 @@ The following produce compile time errors:
 * `DISTINCT` must reference existing columns; `ORDER BY` column(s) must be monotonically increasing.
 * Basetable inference failure for relationships (see [base tables](https://docs.datasqrl.com/docs/interface.md#base-tables)).
 * Malformed or invalid hints (wrong delimiter, other text in the hint block that is not a hint, invalid arguments to a known hint such as `ttl`, or more than one `query_by_*` or `no_query` hint on a table).
+* A column name in a hint that matches no column, or that matches several columns whose names differ only in case (see [Column names in hints](#column-names-in-hints)).
+* Tag violations when [`compiler.tags`](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags) is configured: an undefined tag or value, an inherited tag that a table does not declare or declares lower, or a missing required column.
 
 An unknown hint name is not an error: the compiler prints the warning `Unrecognized hint: [<name>]` and ignores the hint, so a misspelled hint has no effect.
 

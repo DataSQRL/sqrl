@@ -28,7 +28,7 @@ How DataSQRL compares:
 - Streaming databases (Materialize, RisingWave, ksqlDB): they run incremental SQL inside a single system. DataSQRL is a compiler that splits a pipeline across a stream processor, a log, a database or table format, and an API server.
 - Coding agents on their own (Claude Code, Codex, and others): DataSQRL is a harness around the agent, not a replacement. The agent keeps doing the reasoning; DataSQRL generates the seams between systems, validates the pipeline, and tests it with event-time replay, and the whole pipeline stays one SQL file a person can review.
 
-This is the documentation of DataSQRL v0.12, the latest release.
+This is the documentation of DataSQRL v0.13, the latest release.
 
 ---
 
@@ -36,14 +36,22 @@ This is the documentation of DataSQRL v0.12, the latest release.
 
 Source: https://docs.datasqrl.com/docs/intro
 
-DataSQRL is an open-source **data engineering harness** for building data engineering agents designed around **human control, correctness, and safety**. It extends your coding agent (Claude Code, Codex, OpenCode, Pi, and others) with a SQL compiler, a validator, an event-time simulator, and your own skills and policies. The result is an agent you can trust with data pipelines, batch jobs, data APIs (REST, GraphQL, MCP), data products, and operational data.
+DataSQRL is an open-source **harness for agentic data engineering on operational data**: agents build real-time pipelines, data APIs, and data products; a compiler verifies them. It extends your coding agent (Claude Code, Codex, OpenCode, Pi, and others) with a SQL compiler, a validator, an event-time simulator, and your own skills and policies, designed around **human control, correctness, and safety**.
 
-![DataSQRL harness: your skills and policies, a coding agent, and the DataSQRL framework packaged as one data engineering agent](https://docs.datasqrl.com/img/diagrams/agentic/harness_toolkit.svg)
+![DataSQRL harness: your skills and policies, a coding agent, and the DataSQRL compiler, validator, and simulator packaged as one DataSQRL agent](https://docs.datasqrl.com/img/diagrams/agentic/harness_toolkit.svg)
+
+> **Tip: Is this for you?**
+>
+> - You need a data API (GraphQL, REST, or MCP) over operational data.
+> - Kafka is in your stack, as source, sink, or both.
+> - You need results in seconds or minutes, not after the next batch run.
+>
+> Working in dbt and a warehouse? See [How DataSQRL Compares](https://docs.datasqrl.com/docs/intro/comparison.md).
 
 ## How It Works
 
 1. **The agent writes SQL.** The whole pipeline, from ingest to transform to store to serve, is expressed in [SQRL](https://docs.datasqrl.com/docs/sqrl-language.md): SQL extended with stream processing and API definitions. It stays readable enough for a human to review.
-2. **The compiler validates and generates.** DataSQRL checks the logical plan (schemas, keys, timestamps, table types) and the physical plan (engine capabilities, type mappings). It then generates every deployment asset from one model: Flink plans, Kafka topics, Postgres and Iceberg schemas, and GraphQL, REST, and MCP APIs.
+2. **The compiler validates and generates.** DataSQRL checks the logical plan (schemas, keys, timestamps, table types) and the physical plan (engine capabilities, type mappings). It then generates every deployment asset from one model: Flink plans, Kafka topics, Postgres and Iceberg schemas, and GraphQL, REST, and MCP APIs, so the systems cannot disagree.
 3. **The simulator tests.** Pipelines run locally with timestamp-accurate event replay, so time-dependent behavior becomes a deterministic test.
 4. **You review and deploy.** [Compilation outputs](https://docs.datasqrl.com/docs/compilation-output.md) such as the pipeline DAG and lineage support human review and automated policy checks. The artifacts run on open-source infrastructure you operate yourself.
 
@@ -53,9 +61,10 @@ For the full design, read the [harness architecture](https://docs.datasqrl.com/b
 
 | I want to… | Go to |
 |---|---|
-| Try it on my own data | [Getting Started](https://docs.datasqrl.com/docs/intro/getting-started.md): run the basic agent in Docker, or install the plugin for Claude Code, Codex, Cursor, or Copilot |
+| Try it on my own data | [Getting Started](https://docs.datasqrl.com/docs/intro/getting-started.md): run the core agent in Docker, or the advanced agent from Claude Code, Codex, Cursor, or Copilot through the DataSQRL plugin |
 | See what it can build | [Examples](https://docs.datasqrl.com/docs/intro/examples.md): data products for a retail bank, plus self-contained pipelines across many use cases |
-| Compare DataSQRL to Flink, Spark, dbt, and other tools | [FAQ](https://docs.datasqrl.com/docs/intro/faq.md): short answers to the questions data engineers ask most |
+| Compare DataSQRL to dbt, Flink, streaming databases, and other tools | [How DataSQRL Compares](https://docs.datasqrl.com/docs/intro/comparison.md): analytics versus operational data engineering, and when to use which |
+| Get short answers to common questions | [FAQ](https://docs.datasqrl.com/docs/intro/faq.md): scope, infrastructure, lock-in, extensibility, and policies |
 | Understand why a harness matters | The four-part series: [broken seams](https://docs.datasqrl.com/blog/p1-broken-at-seams), [relational introspection](https://docs.datasqrl.com/blog/p2-validator-relational-introspection), [event-time testing](https://docs.datasqrl.com/blog/p3-testing-framework), and [human understanding](https://docs.datasqrl.com/blog/p4-human-understanding-one-sql-file) |
 | Read and review the SQL an agent produces | [SQRL Language](https://docs.datasqrl.com/docs/sqrl-language.md) and [Streaming Concepts](https://docs.datasqrl.com/docs/intro/concepts.md) |
 | Connect my data sources and sinks | [Connectors](https://docs.datasqrl.com/docs/connectors.md) |
@@ -71,7 +80,8 @@ For the full design, read the [harness architecture](https://docs.datasqrl.com/b
 **Start here**
 - [Getting Started](https://docs.datasqrl.com/docs/intro/getting-started.md): set up the DataSQRL agent and build your first pipeline
 - [Examples](https://docs.datasqrl.com/docs/intro/examples.md): a gallery of what DataSQRL can build
-- [FAQ](https://docs.datasqrl.com/docs/intro/faq.md): how DataSQRL compares to other tools, and common questions
+- [How DataSQRL Compares](https://docs.datasqrl.com/docs/intro/comparison.md): DataSQRL next to dbt, warehouse-native agents, streaming databases, and plain coding agents
+- [FAQ](https://docs.datasqrl.com/docs/intro/faq.md): common questions
 
 **Core concepts**
 - [SQRL Language](https://docs.datasqrl.com/docs/sqrl-language.md): imports and exports, table functions and relationships, hints, subscriptions, and stream and state semantics
@@ -99,11 +109,12 @@ Source: https://docs.datasqrl.com/docs/intro/getting-started
 
 Video: [Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent](https://www.youtube.com/watch?v=7UZGNK5YTyI)
 
+You will have an agent build a real-time pipeline with a data API, then verify it.
 Follow the step-by-step instructions below or follow along in the video.
 
-## Basic DataSQRL Agent
+## DataSQRL Core Agent
 
-The basic DataSQRL agent runs as a Docker image on your local machine. It wraps the Pi coding agent with the DataSQRL framework, an `AGENTS.md` file, and skills.
+The DataSQRL core agent runs as the `datasqrl/core-agent` Docker image on your local machine. It wraps the Pi coding agent with the DataSQRL harness, an `AGENTS.md` file, and skills.
 All you need is a recent version of [Docker](https://www.docker.com/products/docker-desktop/) and an API key from the LLM provider you'd like to use. If you don't have an API key or want to see how the agent works step-by-step, [follow this tutorial](https://docs.datasqrl.com/docs/intro/getting-started-no-key.md) instead.
 
 **macOS:**
@@ -159,15 +170,15 @@ Passing `-e ANTHROPIC_API_KEY` without a value copies the variable from your cur
 
 Once the Pi terminal is running, give the coding agent a prompt like:
 
-> Build a pipeline that ingests our order data from Kafka in real time and serves hourly revenue per product through an API.
+> Build a pipeline that ingests order confirmations that have an id, timestamp, customerid, and nested list of items with productid, quantity, and total amount through an API and serves hourly revenue per product as well as a total count per product.
 
-The [agent README on GitHub](https://github.com/DataSQRL/sqrl/blob/main/agent/README.md) shows how to customize the basic agent to use a different coding agent, skills, AGENTS.md, and more.
+The [agent README on GitHub](https://github.com/DataSQRL/sqrl/blob/main/agent/README.md) shows how to customize the core agent to use a different coding agent, skills, AGENTS.md, and more.
 
-## Advanced DataSQRL Agent
+## DataSQRL Advanced Agent
 
-You can also run DataSQRL as a sub-agent with planning mode, iterative improvement, and deployment workflows. It plugs into your existing coding agent and GitHub to act as your data engineering sidekick.
+The advanced agent extends the core agent with verifiers, judges, and implementation loops, plus planning and deployment workflows. You run it from your existing coding agent (Claude Code, Codex, Cursor, or GitHub Copilot) through the DataSQRL plugin, which works with GitHub to act as your data engineering sidekick.
 
-Install the DataSQRL plugin, describe the pipeline you want in plain English, review the plan, and let the DataSQRL agent build it. The DataSQRL agent implements, compiles, tests, verifies, and refines the pipeline until the tests pass. It is more thorough and complete than the basic agent but takes more time and resources to run.
+Install the DataSQRL plugin, describe the pipeline you want in plain English, review the plan, and let the advanced agent build it. It implements, compiles, tests, verifies, and refines the pipeline until the tests pass. It is more thorough and complete than the core agent but takes more time and resources to run.
 
 ### Prerequisites
 
@@ -218,7 +229,7 @@ This copies the skills into `.github/skills/` and `.agents/skills/`. The skills 
 
 In your project repository, tell your coding agent what you want to build in plain English:
 
-> Build a pipeline that ingests our order data from Kafka in real time and serves hourly revenue per product through an API.
+> Build a pipeline that ingests order confirmations that have an id, timestamp, customerid, and nested list of items with productid, quantity, and total amount through an API and serves hourly revenue per product as well as a total count per product.
 
 You rarely need to type a skill command. When you describe pipeline work, the DataSQRL workflow starts on its own. In Claude Code, you can also start it explicitly with `/datasqrl:start`.
 
@@ -228,11 +239,11 @@ Your agent asks clarifying questions about sources, payloads, entities, time sem
 
 #### 3. Review the plan
 
-The DataSQRL agent turns the requirements into a checkbox-tracked plan at `adr/plan_<ts>.md`. Read through it. This is the point where you steer the design, before anything is built. Ask for changes, or tell your agent the plan looks good to proceed.
+The advanced agent turns the requirements into a checkbox-tracked plan at `adr/plan_<ts>.md`. Read through it. This is the point where you steer the design, before anything is built. Ask for changes, or tell your agent the plan looks good to proceed.
 
 #### 4. Let the agent implement
 
-Once you approve the plan, the DataSQRL agent runs the full implement → compile → test → verify → refine loop. An implementation run takes 30–60+ minutes, so it runs **detached**:
+Once you approve the plan, the advanced agent runs the full implement → compile → test → verify → refine loop. An implementation run takes 30–60+ minutes, so it runs **detached**:
 
 - The run belongs to Docker, not to your session. You can close the session, interrupt your agent, or restart your editor, and the run still finishes.
 - The launch prints a `tail -f` command you can run in another terminal to follow the agent's progress live.
@@ -250,13 +261,13 @@ Compiling the project also writes files for inspection to the `build` directory:
 - `pipeline_explain.txt`: a text version of the DAG with table types, keys, timestamps, and engine assignments.
 - `deploy/plan`: the deployment assets, including Flink plans, Kafka topics, Postgres schemas, and API definitions.
 
-![DataSQRL Pipeline Visualization](https://docs.datasqrl.com/img/screenshots/dag_messenger.png)
+![DataSQRL Pipeline Visualization](https://docs.datasqrl.com/img/screenshots/dag_order_revenue.png)
 
 To run the pipeline and its API locally, use the [`run` command](https://docs.datasqrl.com/docs/compiler.md#run-command). The API is then available at [http://localhost:8888/v1/graphiql/](http://localhost:8888/v1/graphiql/), and via REST and MCP.
 
 ### Make Changes
 
-For a small, well-scoped change to an existing project, you don't need the full requirements and planning workflow. Ask your agent for a patch (`/datasqrl:patch` in Claude Code). It sends the request straight to the implementing agent, which makes the change, updates the affected tests and documentation, and runs the tests until they pass.
+For a small, well-scoped change to an existing project, you don't need the full requirements and planning workflow. Ask your agent for a patch (`/datasqrl:patch` in Claude Code). It sends the request straight to the advanced agent, which makes the change, updates the affected tests and documentation, and runs the tests until they pass.
 
 > Add an endpoint that returns the total order count and the timestamp of the most recent order.
 
@@ -300,7 +311,9 @@ Deploying adds a new deployment without changing which one the project serves. T
 
 Source: https://docs.datasqrl.com/docs/intro/getting-started-no-key
 
-This tutorial demonstrates how the DataSQRL data engineering harness works without an LLM API key. That means we won't be running an agent that autonomously uses the harness to build data projects, but walk an agent through the steps and use the harness to ensure correct, safe, and easy to understand results.
+This tutorial demonstrates how the DataSQRL harness for operational data engineering works without an LLM API key. That means we won't be running an agent that autonomously uses the harness to build data projects, but walk an agent through the steps and use the harness to ensure correct, safe, and easy to understand results.
+
+The messenger example is an operational system in miniature: events in, processing, and an API out.
 
 ## Prerequisites
 
@@ -658,6 +671,7 @@ DistinctTbl := DISTINCT SourceTbl
 
 * Deduplicates a **STREAM** of changelog data into a **VERSIONED_STATE** table.
 * Hint `/*+filtered_distinct_order*/` (see [hints](#hints)) may precede the statement to push filters before deduplication for optimization.
+* Without a doc string of its own, the table takes the doc string (including [tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags)) of the source table.
 
 ```sql
 DistinctProducts := DISTINCT Products ON id ORDER BY updated DESC;
@@ -723,7 +737,7 @@ Customer.highValueOrders(minAmount BIGINT) := SELECT * FROM Orders o WHERE o.cus
 TableName.new_col := expression;
 ```
 
-Must appear **immediately after** the table definition it extends, and may reference previously added columns of the same table. Cannot be applied after `CREATE TABLE` statements.
+Must appear **immediately after** the table definition it extends, and may reference previously added columns of the same table. Cannot be applied after `CREATE TABLE` statements. The table keeps the hints and doc string (including [tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags)) of the definition it extends.
 
 ### Relation Alias As ROW
 
@@ -891,7 +905,8 @@ Hints live in a `/*+ ... */` comment placed **immediately before** the definitio
 | **maintenance**             | `maintenance(type)`                                                                    | table          | specifies table maintenance type, in case an engine support it (`none`, `regular`)                                                                                                                                                                                                                                                                                                                                                                          |
 | **test**                    | `test` or `test(no_rows)`                                                              | table          | marks test case, only executed with [`test` command](https://docs.datasqrl.com/docs/compiler.md#test-command).                                                                                                                                                                                                                                                                                                                                                                                |
 | **workload**                | `workload`                                                                             | table          | retained as sink for DAG optimization but hidden from interface                                                                                                                                                                                                                                                                                                                                                                                             |
-| **row_count**               | `row_count(count)` or `row_count(col1, col2, ..., count)`                              | table          | specifies estimated row count for the table (e.g. `1e6`) or distinct count for column combinations. Used for query optimization.                                                                                                                                                                                                                                                                                                                            |
+| **declassify**              | `declassify(tag, ...)`                                                                 | table          | lets the table drop or lower the listed inherited tags: each listed tag takes the value the doc string declares, or no value. Only applies when tags are configured (see [Tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags))                                                                                                                                                                                                                                       |
+| **row_count**               | `row_count(count)` or `row_count(col1, col2, ..., count)`                              | table          | specifies the estimated row count of the table (e.g. `1e6`), or the number of distinct values of a column combination. [Automatic index selection](#automatic-index-selection) uses both: a table with a row count of at most 100 (by default) gets no automatic index, and a distinct count tells how many rows an equality on those columns matches. |
 
 This example configures the vector length and a vector index for the `SensorTempByHour` table:
 
@@ -906,6 +921,23 @@ Specify the sort order for each column in a `BTREE` or `PBTREE` index with `ASC`
 /*+index(BTREE, event_time DESC, sensorid ASC) */
 RecentSensorReadings := SELECT ... ;
 ```
+
+### Column names in hints
+
+SQL matches column names case-sensitively, as Flink does. The column names in the hints `primary_key`, `index`, `partition_key`, `vector_dim`, `query_by_all`, `query_by_any` and `row_count` match like identifiers in PostgreSQL:
+
+- A plain name matches the column with the same name, ignoring case: `primary_key(CUSTOMERID)` matches the column `customerId`. When a plain name matches several columns whose names differ only in case, the compile fails and asks for the name in backticks.
+- A name in backticks only matches the column with exactly that name. A backtick that is part of the name is doubled, as in Flink SQL.
+
+Unlike PostgreSQL, a plain name is not folded to lower case, because Flink keeps the case of column names. For a table with the columns `cnt` and `CNT`, `index(BTREE, CNT)` fails, and ``index(BTREE, `CNT`)`` indexes `CNT`:
+
+```sql
+/*+primary_key(CUSTOMERID), index(BTREE, `CNT` DESC) */
+CustomerOrders := SELECT customerId, COUNT(*) AS cnt, SUM(amount) AS CNT
+                  FROM Orders GROUP BY customerId;
+```
+
+The required columns of a tag in `compiler.tags` match the same way, see [Tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags).
 
 ### Automatic index selection
 
@@ -926,7 +958,36 @@ the other side of the comparison so that `agency_id` stands alone.
 
 Rewrite the filter as the warning says: move arithmetic to the other side, like `agency_id = :agency - 1`, compare a column with a value of its own type instead of casting the column, and compute any other expression, like `LOWER(email)`, as a column of a table that Flink computes (`/*+engine(flink) */`). An expression from a table that PostgreSQL computes ends up in the filter of every query that reads the table, so the warning can show a `CAST` or a function that the query itself does not contain.
 
-An `index` hint replaces the automatic selection for its table, including these warnings.
+The compiler has no data, so it assumes that an equality on a column matches 5% of the rows of the table. A `row_count` hint with column names gives the number of distinct values of those columns, and the compiler then assumes that an equality on those columns matches one row in that many. When the distinct count of a column reaches the row count of the table, both from `row_count` hints, the compiler indexes that column alone:
+
+```sql
+/*+row_count(1e6), row_count(email, 1e6) */
+CREATE TABLE Customers (...);
+
+-- Customers gets a hash index on email. Without the second hint, it gets a btree index on (email, country).
+CustomersByEmail(email STRING NOT NULL, country STRING NOT NULL) := SELECT * FROM Customers
+  WHERE email = :email AND country = :country;
+```
+
+A distinct count of several columns, like `row_count(country, city, 2e3)`, applies only to a query with an equality on all of them. A filter with `<`, `<=`, `>` or `>=` on a column does not use its distinct count.
+
+A distinct count also tells the compiler which equality columns narrow the rows too little for an index. The compiler leaves such a column out of the indexes of the table:
+
+- A column with fewer than 20 distinct values. With `row_count(gender, 2)`, the filter `email = :email AND gender = :gender` gets an index on `email` alone, and a filter on `gender` alone gets no index and no warning. A distinct count of several columns that is below 20 holds for each of those columns.
+- Every column beyond a unique column set. When the distinct count of some columns is at least the row count of the table, an equality on them matches at most one row, and the query needs no other column in the index, not even one with `<`, `<=`, `>` or `>=`. This takes both hints, the row count of the table and the distinct count of the columns: with `row_count(1e6), row_count(email, 1e6)`, the filter `email = :email AND age > :minAge` gets an index on `email` alone. A row count that the compiler estimates itself, without a `row_count` hint, does not count.
+- A column that multiplies the distinct values of the other equality columns by less than 20. With `row_count(country, 200), row_count(country, city, 2e3)`, `city` adds a factor of 10, so the filter `country = :country AND city = :city` gets an index on `country` alone.
+
+The limit of 20 is the [`min-distinct-count`](https://docs.datasqrl.com/docs/configuration-engine/postgres.md#index-selection) of the `postgres` engine. These columns stay in the indexes:
+
+- A column without a distinct count, unless a unique column set makes it unnecessary.
+- A column with `<`, `<=`, `>` or `>=`, or the sort column of a query with a `LIMIT`, unless a unique column set makes it unnecessary.
+- The leading columns of the primary key that the filter has an equality on, because the primary key index serves the query only with them.
+
+To index a column that the compiler leaves out, add an `index` hint to the table.
+
+A table that holds at most 100 rows gets no automatic index and no such warning. The limit is the [`small-table-row-limit`](https://docs.datasqrl.com/docs/configuration-engine/postgres.md#index-selection) of the `postgres` engine. PostgreSQL reads it in about one page, so an index makes no query faster. PostgreSQL also never analyzes a table that small on its own, and without statistics it can probe an index once for each row of a join instead of building a hash join. The compiler takes the size from the definition of the table, like a `VALUES` list, or from a `row_count` hint. A table that reads another table, even a small one, does not count.
+
+An `index` hint replaces the automatic selection for its table, including these warnings, and also applies to a small table.
 
 ### Testing
 
@@ -989,7 +1050,30 @@ NEXT_BATCH;
 
 * `--` single-line comment
 * `/* ... */` multi-line comment
-* `/** ... */` **doc-string**: attached to the next definition and propagated to generated API docs.
+* `/** ... */` **doc-string**: attached to the next definition and propagated to generated API docs. When [`compiler.tags`](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags) is configured, its `@name` and `@name=value` words are tags that the compiler validates and propagates to the tables that read the definition.
+
+A `# Columns` or `# Arguments` section in a doc-string documents the columns or arguments of the definition, as `- name: description` list items. An item that is indented more than the item above it documents a field nested in that item, to any depth: the fields of a `ROW` column, or of the rows of an `ARRAY<ROW<...>>` column. The `*` that starts each line of a doc-string is optional.
+
+```sql
+/** Profiles that customers submit
+ * # Columns:
+ * - email: The contact email
+ * - address: The postal address
+ *   - street: The street and house number
+ *   - geo: The location of the address
+ *     - lat: The latitude
+ * - orders: The orders of the customer
+ *   - total: The order total
+ */
+CREATE TABLE CustomerProfiles (
+  id BIGINT NOT NULL COMMENT 'The customer id',
+  email STRING NOT NULL,
+  address ROW<street STRING, geo ROW<lat DOUBLE, lon DOUBLE>>,
+  orders ARRAY<ROW<orderId BIGINT, total DOUBLE>>
+);
+```
+
+For compatibility with Flink SQL, a column of a `CREATE TABLE` that the doc-string doesn't document gets its `COMMENT` as its documentation, like `id` above. Prefer the doc-string: Flink SQL keeps the comments of top-level columns only, and a doc-string entry overrides the column's `COMMENT`.
 
 ---
 
@@ -1003,6 +1087,8 @@ The following produce compile time errors:
 * `DISTINCT` must reference existing columns; `ORDER BY` column(s) must be monotonically increasing.
 * Basetable inference failure for relationships (see [base tables](https://docs.datasqrl.com/docs/interface.md#base-tables)).
 * Malformed or invalid hints (wrong delimiter, other text in the hint block that is not a hint, invalid arguments to a known hint such as `ttl`, or more than one `query_by_*` or `no_query` hint on a table).
+* A column name in a hint that matches no column, or that matches several columns whose names differ only in case (see [Column names in hints](#column-names-in-hints)).
+* Tag violations when [`compiler.tags`](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags) is configured: an undefined tag or value, an inherited tag that a table does not declare or declares lower, or a missing required column.
 
 An unknown hint name is not an error: the compiler prints the warning `Unrecognized hint: [<name>]` and ignores the hint, so a misspelled hint has no effect.
 
@@ -1140,10 +1226,12 @@ Based on the SQRL script, DataSQRL generates the interface for the compiled data
 
 * Data Lake and Database Views
 * GraphQL (Mutations, Queries, and Subscriptions)
-* MCP (Tooling and Resources)
+* MCP (Tools)
 * REST (GET and POST)
 
 For data lake and database views, DataSQRL generates view definitions as deployment assets in `build/deploy/plan` which can be queried directly.
+
+The compiler also writes [data contracts](#data-contracts) for the tables that the pipeline reads, writes, and publishes, and checks the contracts that the project provides.
 
 The last three are APIs that can be invoked programmatically. Every compiled API model uses the GraphQL execution model.
 The `protocols` [compiler configuration](https://docs.datasqrl.com/docs/configuration.md#compiler-compiler) controls which public API protocols the server exposes.
@@ -1153,6 +1241,186 @@ The `protocols` [compiler configuration](https://docs.datasqrl.com/docs/configur
 For data lake and database views, each visible table defined in the SQRL script is exposed as a view or physical table depending on the pipeline optimization. The mapping between visible tables in the SQRL script and exposed tables in the interface is 1-to-1.
 
 We recommend generating unique table names for the physical tables by configuring a table-name suffix in the [connector configuration](https://docs.datasqrl.com/docs/configuration-default.md), e.g. by configuring the `table-name` for `postgres` or the `catalog-table` for `iceberg` to `${sqrl:table-name}_MY_SUFFIX` . This separates views from physical tables to provide modularity and support updates without impacting downstream consumers. 
+
+## Data Contracts
+
+A data contract describes a table that the pipeline shares with other systems: its columns, their types, its keys, and its tags. DataSQRL reads and writes data contracts in the [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/) (ODCS) v3 format.
+
+The compiler does two things with data contracts:
+
+* It **generates** a contract for the tables the deployed pipeline reads and writes, and for the tables it publishes in a table-format engine such as Iceberg.
+* It **checks** the contracts that the project provides against the `CREATE TABLE` statements they describe. The compilation fails if a table and its contract differ.
+
+Contracts are optional. A project without contract files compiles as before and still gets the generated contracts.
+
+### Generated Contracts
+
+The compiler writes up to three files to `build/deploy/contracts`:
+
+| File                | Tables                                                                                                                                                                             |
+|---------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `sources.odcs.yaml` | The tables that the pipeline reads: every `CREATE TABLE` that the deployed pipeline reads from, including mutation tables.                                                         |
+| `sinks.odcs.yaml`   | The tables that the pipeline writes with `EXPORT` or `INSERT INTO`, including the topics of `EXPORT … TO log.<name>`. The `print` and `logger` sinks are left out.                 |
+| `<main>.odcs.yaml`  | The public tables of the project: the visible tables and views that land in a table-format engine such as Iceberg. The file is named after the main script, e.g. `pipeline.odcs.yaml` for `pipeline.sqrl`. |
+
+Which tables are in these files:
+
+* Only tables that the deployed pipeline uses. A table that nothing reads has no contract, and neither do [test tables](https://docs.datasqrl.com/docs/sqrl-language.md#testing) and the tables that only tests read.
+* A table that the pipeline reads and writes is in both `sources.odcs.yaml` and `sinks.odcs.yaml`.
+* A table in PostgreSQL has no contract, because PostgreSQL serves the API of the deployment and other systems don't query it. A subscription has none either, because it is internal to the deployment. To publish such data under a contract, define a `CREATE TABLE` for the target, such as a Kafka topic, and `EXPORT` to it.
+* Hidden tables that land in a table-format engine have no contract.
+* A table is listed under the name of its `CREATE TABLE`. Two different tables of the same name, such as tables of two scripts, are both listed. In a project with contract files, the compiler warns about them, because a consumer that finds a schema object by its name cannot tell them apart.
+* A file without tables is not written. If the main script is named `sources.sqrl` or `sinks.sqrl`, the public tables are written into that file.
+
+Each table is one schema object of the contract:
+
+```yaml
+apiVersion: v3.2.0
+kind: DataContract
+id: sources
+name: sources
+version: 1.0.0
+schema:
+- name: Products
+  physicalName: shop-products
+  physicalType: topic
+  logicalType: object
+  description: Products of the shop
+  tags:
+  - classification=internal
+  properties:
+  - name: id
+    logicalType: integer
+    logicalTypeOptions:
+      format: i64
+    physicalType: BIGINT
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: price
+    logicalType: number
+    physicalType: "DECIMAL(10, 2)"
+```
+
+* The properties are the **physical columns** of the table. Metadata columns and computed columns are not part of a contract.
+* `required` is `true` for a `NOT NULL` column or field, and absent otherwise.
+* `primaryKey` and `partitioned`, with their positions, are the declared `PRIMARY KEY` and `PARTITIONED BY` of a `CREATE TABLE`.
+* `description` is the doc string of the table, and the documentation of the column.
+* `physicalName` and `physicalType` say what stores the table. For a `CREATE TABLE`, the name is the `topic`, `table-name`, `catalog-table`, or `path` option of the connector, and the type is `topic`, `table`, or `file`. For a public table, the name is the name of the table or view in the engine, and the type is `table` or `view`. The properties of a public table that the pipeline writes are the columns as the engine stores them.
+* `tags` and `classification` are described [below](#tags-and-classification).
+
+The schema object of a table that has a contract in the project is the provided one, with all its fields. All other schema objects are generated.
+
+#### Type Mapping
+
+| Column type                          | `logicalType`              | `logicalTypeOptions`                    |
+|--------------------------------------|----------------------------|-----------------------------------------|
+| `BOOLEAN`                            | `boolean`                  |                                         |
+| `TINYINT`, `SMALLINT`, `INT`, `BIGINT` | `integer`                | `format`: `i8`, `i16`, `i32`, `i64`     |
+| `DECIMAL(p, s)`                      | `number`                   |                                         |
+| `FLOAT`, `DOUBLE`                    | `number`                   | `format`: `f32`, `f64`                  |
+| `CHAR(n)`, `VARCHAR(n)`, `STRING`    | `string`                   | `maxLength`: `n` (not for `STRING`)     |
+| `BINARY`, `VARBINARY`, `BYTES`       | `string`                   | `format`: `binary`                      |
+| `DATE`                               | `date`                     |                                         |
+| `TIME`                               | `time`                     |                                         |
+| `TIMESTAMP`, `TIMESTAMP_LTZ`         | `timestamp`                | `timezone`: `false`, `true`             |
+| `INTERVAL`                           | `string`                   |                                         |
+| JSON                                 | `object`, without properties |                                       |
+| Vector                               | `array` of `number`        |                                         |
+| `ROW`                                | `object`, with `properties` |                                        |
+| `ARRAY`, `MULTISET`                  | `array`, with `items`      |                                         |
+| `MAP`                                | `map`, with `map.key` and `map.value` |                              |
+
+`physicalType` is the column type as Flink writes it, such as `DECIMAL(10, 2)` or `TIMESTAMP_LTZ(3)`. It keeps what ODCS has no field for, like the precision of a decimal.
+
+These are the types of ODCS v3.2, which the compiler reads and writes. Older versions have fewer types: v3.0 has no `timestamp` and `time`, and only v3.2 has `map`. A contract with an older `apiVersion` is rejected and has to be converted to v3.2.0 first.
+
+#### Tags and Classification
+
+When [tags](https://docs.datasqrl.com/docs/configuration.md#tags-compilertags) are configured, a contract lists them without the `@`: `gdpr` for a boolean tag and `pii=raw` for a tag with a value.
+
+* The tags of a schema object are the tags of the table.
+* The tags of a property are the tags in the documentation of that column, except the classification.
+* The tag named `classification` is the ODCS `classification` of a property when its column declares it. The classification of the table is the `classification=<value>` tag of the schema object, because ODCS has the field only on properties. Tags count toward the whole table, so a table with one `confidential` column is `confidential`.
+
+### Providing Contracts
+
+To check a table against a contract, put the contract next to the script that defines the table:
+
+```
+connectors/
+├── crm.sqrl         # CREATE TABLE Customers …, CREATE TABLE Orders …
+└── crm.odcs.yaml    # schema objects Customers and Orders
+```
+
+* `<name>.odcs.yaml` belongs to `<name>.sqrl`, or to `<name>.table.sql`, in the same folder. This holds for every script that defines tables: the main script, imported scripts, and the scripts of `EXPORT` targets.
+* A schema object describes the `CREATE TABLE` of the same name. Names are matched ignoring case. The name is the one in the statement, not the alias of an `IMPORT … AS`.
+* A contract can cover some tables of a script. The other tables get a generated schema object.
+* A contract can describe more tables than the script defines, so a contract from a data catalog can be used unchanged. The compiler prints a notice for each schema object that matches no table.
+* The public tables that the pipeline computes cannot have a provided contract, since no `CREATE TABLE` defines them. To control the contract of such data, define a `CREATE TABLE` and `EXPORT` to it.
+
+A good way to start is to compile without a contract, copy the schema objects you need from `build/deploy/contracts` into `<name>.odcs.yaml` next to the script, add the top-level fields (`apiVersion`, `kind`, `id`, `version`, `status`), and edit from there. A contract must have an `apiVersion` of ODCS v3.2, such as `v3.2.0`.
+
+#### Contracts and Environments
+
+When a source has one connector table per environment, the contract belongs to the file with the columns that the environments share. A table that takes its columns from another table with `LIKE` also looks for its schema object in the contract next to the file that defines that table, and so on along the `LIKE` clauses:
+
+```
+connectors/
+├── crm.sqrl         # CREATE TABLE _Customers_schema (…): the shared columns
+├── crm.odcs.yaml    # schema object Customers
+├── crm-test.sqrl    # CREATE TABLE Customers (…) WITH (…) LIKE _Customers_schema
+└── crm-prod.sqrl    # CREATE TABLE Customers (…) WITH (…) LIKE _Customers_schema
+```
+
+The schema object is named like the table, `Customers`, not like the schema table, whose name plays no part. Both environments are checked against the same contract. A table can also have its schema object in the contract next to its own script, but not in both files.
+
+### Compatibility Rules
+
+The compiler compares a provided schema object with the `CREATE TABLE` on the fields that matter for the schema and for compliance. It reports every difference at its line of the contract file, and then once per table how many there are:
+
+| Field                         | Rule                                                                                                                                                                                                |
+|-------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Properties                    | The same set as the physical columns of the table, ignoring case and order. A column that the contract doesn't list is an error, and so is a property that is not a physical column of the table.    |
+| `logicalType`                 | Equal, also in the `properties` of an object, the `items` of an array, and the `map.key` and `map.value` of a map.                                                                                  |
+| `required`                    | Equal at every level. A missing `required` is `false`.                                                                                                                                              |
+| `primaryKey`, `partitioned`   | Optional. A key that the contract declares must be the key of the table: the same columns, and the same order if the contract gives the position of each key column.                               |
+| `tags`                        | Compared for each column and for the table. The tags of a property, including those of its nested properties, must be the tags that the column declares in its documentation. The tags of the schema object and of its properties together must be the tags of the table, so a tag from the doc string of the table goes on the schema object. Only tags that are defined in `compiler.tags` are compared. Other tags are labels of the catalog and are ignored. |
+| `classification`              | The `classification` of a property is the tag of that name and follows the rule for tags: a property has it exactly when its column declares it. The classification that the table declares is the `classification=<value>` tag of the schema object. |
+| Everything else               | Ignored: `physicalType`, `physicalName`, descriptions, `logicalTypeOptions`, `quality`, `examples`, `customProperties`, and the top-level fields of the contract.                                   |
+
+Further rules:
+
+* **A watermark column that the connector table adds is outside the column match.** The column that the `WATERMARK` of a table is declared on often differs between environments: test data carries it as a physical column, and production reads it from the metadata of the record. So a contract may leave out a physical watermark column that the table adds itself to the columns it takes over with `LIKE`, and it may list the watermark column when the table reads it from metadata or computes it. A watermark column that comes through `LIKE` is data and must be in the contract, and so must the watermark column of a table without `LIKE`. Any other physical column must be in the contract.
+* **A table with a contract is checked even if the pipeline doesn't use it**, so a contract cannot drift unnoticed.
+* **A sink with a contract declares the tags of the data written into it.** The contract lists the tags of its table, so the table has to declare them, see [tags](https://docs.datasqrl.com/docs/configuration.md#propagation-and-validation).
+* Without `compiler.tags`, tags and classification are not compared. The compiler warns once for each contract file that declares any.
+
+A pipeline that needs fewer columns than a contract lists still defines all of them in the `CREATE TABLE` and selects the ones it needs in a table of its own.
+
+### Contract Files That Are Not Applied
+
+A contract is found by its file name, so a misnamed file would be ignored silently and look like a contract that passed. The compiler therefore reports every contract file that it doesn't apply:
+
+| Situation                                                                                                   | Result                                                        |
+|-------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------|
+| The contract file has no `<name>.sqrl` or `<name>.table.sql` next to it.                                    | Error                                                         |
+| The file is named `<name>.odcs.yml` or `<name>.odcs.json`.                                                  | Error                                                         |
+| The name of the contract file differs from the expected one only in case, e.g. `Crm.odcs.yaml` or `crm.ODCS.YAML` next to `crm.sqrl`. | Error                                                         |
+| None of the schema objects of the file matches a table.                                                     | Error                                                         |
+| A schema object matches more than one table, or a table has a schema object in two contract files.          | Error                                                         |
+| The file has more than one YAML document, or is not valid ODCS v3.2.                                        | Error                                                         |
+| The script next to the file is not part of this compilation, e.g. the connectors of another environment.    | Warning. The file is skipped.                                 |
+| Some schema objects of the file match no table.                                                             | Notice for each of them. The other schema objects are checked. |
+
+These checks only concern contract files. A script without a contract file is never reported, so a project can add contracts one script at a time. The files in the `contracts` folder of a deployment folder are output of the compiler, not contract files of the project, also when an earlier compilation wrote them into a folder of the project.
+
+The warning and the notice look like this:
+
+```
+[NOTICE] Schema object [Invoices] matches no table and is not checked
+[WARN] Contract file [sinks/archive-prod.odcs.yaml] is skipped: the script next to it is not part of this compile
+```
 
 ## APIs
 
@@ -1191,7 +1459,7 @@ Hidden columns, i.e. columns where the name starts with an underscore `_`, are n
 If no GraphQL schema is configured, the compiler infers one from the SQRL script and writes it to `build/inferred_schema.graphqls`.
 
 To provide and customize a schema for the default `v1` API, configure its path as `script.graphql` in [`package.json`](https://docs.datasqrl.com/docs/configuration.md#source-files-script).
-To serve multiple API versions, configure each version under `script.api`. Each version must define a GraphQL `schema`, GraphQL `operations`, or an `openapi` compatibility specification. When a version does not define a schema, the compiler infers its GraphQL schema from the SQRL script. See [API Versioning](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
+To serve multiple API versions, configure each version under `script.api`. Each version must define a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. When a version does not define a schema, the compiler infers its GraphQL schema from the SQRL script. See [API Versioning](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
 
 A useful customization workflow is to compile without a configured schema, copy `build/inferred_schema.graphqls` into the project (for example, `api/schema.v1.graphqls`), then configure that file as the API schema.
 
@@ -1318,15 +1586,17 @@ DataSQRL exposes MCP and REST endpoints by converting GraphQL operations. With t
 * Generated queries are mapped to GET REST endpoints under `rest/queries`; generated mutations are mapped to POST REST endpoints under `rest/mutations`. For generated result sets, DataSQRL follows relationship fields up to the configured `max-result-depth` without loops.
 * When `add-prefix` is enabled (the default), generated query and mutation operations are named with `Get` and `Add` prefixes respectively. MCP exposes generated operations as tools. Nested input types, such as mutation inputs with nested rows or lists of rows, are passed to MCP tools as nested JSON objects and arrays. Add `@api(mcp: NONE)` to a query or mutation field in the GraphQL schema to omit its generated operation from MCP.
 
-For complete control over the exposed MCP tools and resources as well as REST endpoints, define named GraphQL queries or mutations in one or more `.graphql` files configured under `script.operations` (or a version's `script.api.<version>.operations`) in [`package.json`](https://docs.datasqrl.com/docs/configuration.md#source-files-script).
+For complete control over the exposed MCP tools and REST endpoints, define named GraphQL queries or mutations in one or more `.graphql` files configured under `script.api.<version>.operations` (or under the deprecated top-level `script.operations`) in [`package.json`](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
 
 The GraphQL file defining the operations contains named queries or mutations.
 The name of the operation is the name of the MCP tool and REST endpoint and must be unique.
 
 Apply the `@api` directive to an operation to control how it is exposed:
 * `rest`: `NONE`, `GET`, or `POST` to configure the HTTP method or not expose as REST endpoint.
-* `mcp`: `NONE`, `TOOL`, or `RESOURCE` to configure how the query is exposed in MCP.
-* `uri`: AN RFC 6570 template to configure the REST path and MCP resource path. Any operation arguments that are not defined in the uri template are considered part of the payload for REST (and the method must be POST).
+* `mcp`: `NONE` or `TOOL` to configure whether the operation is exposed as an MCP tool. `TOOL` is the default.
+* `uri`: An RFC 6570 template to configure the REST path. Any operation arguments that are not defined in the uri template are considered part of the payload for REST (and the method must be POST).
+* `appName`: The name of the [MCP app](#mcp-apps) that renders the tool's result. An empty value (`appName: ""`) links no app.
+* `visibility`: `[MODEL]`, `[APP]`, or `[MODEL, APP]` (the default) to configure who an MCP tool is for when [MCP apps](#mcp-apps) are used. Hosts with MCP Apps support hide a tool without `MODEL` from the model, and the extension requires them to reject calls from apps to a tool without `APP`, which not every host does. Hosts without MCP Apps support ignore it and show every tool to the model. It is not an access restriction: the server lists and runs the tool for every MCP client, and the operation keeps its REST endpoint unless you set `rest: NONE`.
 
 ```graphql
 # Returns up to 10 people of the given age.
@@ -1340,11 +1610,63 @@ query GetPersonByAge($age: Int!) @api(rest: GET, mcp: TOOL, uri: "/queries/perso
 
 This defines an operation `GetPersonByAge` which is the name of the MCP tool and REST endpoint with the path `/queries/personByAge/{age}` using GET method.
 
-The `#` comment lines above an operation are its REST (OpenAPI) description and its MCP tool or resource description. A `"""` description before an operation fails the compile with `Invalid syntax`. In the schema file, write descriptions with `"..."` or `"""..."""`.
+The `#` comment lines above an operation are its REST (OpenAPI) description and its MCP tool description. A `"""` description before an operation fails the compile with `Invalid syntax`. In the schema file, write descriptions with `"..."` or `"""..."""`.
 
 By default, DataSQRL adds explicit operations to the generated ones. Set `compiler.api.endpoints` to `OPS_ONLY` in the [`package.json`](https://docs.datasqrl.com/docs/configuration.md) to omit generated MCP and REST operations and restrict a public GraphQL endpoint to explicitly defined named operations. The server executes its stored operation definition, so clients cannot alter its selection set. Whether the GraphQL endpoint is publicly available is controlled independently by whether `compiler.api.protocols` includes `GRAPHQL`.
 
 The MCP server uses the Streamable HTTP transport at `/<version>/mcp` (e.g. `/v1/mcp`) and supports the MCP protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25`. On `initialize`, it responds with the protocol version the client requests if that version is supported, and with the latest supported version, `2025-11-25`, otherwise.
+
+### MCP Apps
+
+An MCP app is an interactive HTML UI for an MCP tool. MCP hosts that support the [MCP Apps extension](https://github.com/modelcontextprotocol/ext-apps) (`io.modelcontextprotocol/ui`) render the app of a tool in a sandboxed iframe when the tool is called. The app receives the tool's input and result from the host, and it can call the server's tools through the host.
+
+An app has to initialize with the host before it gets any data: it sends `ui/initialize`, and the host sends the tool's input and result after the app confirms with `ui/notifications/initialized`. The `App` class of `@modelcontextprotocol/ext-apps` does this in `connect()`. The apps of the [`mcp-apps` use case](https://github.com/DataSQRL/sqrl/tree/main/sqrl-testing/sqrl-testing-integration/src/test/resources/usecases/mcp-apps/apps) show it without a library.
+
+Configure the directory with the apps of an API version in `script.api.<version>.mcp-apps` in the [`package.json`](https://docs.datasqrl.com/docs/configuration.md#api-versioning):
+
+```json
+"script": {
+  "api": {
+    "v1": {
+      "schema": "api/schema.v1.graphqls",
+      "operations": ["api/operations-v1/ops.graphql"],
+      "mcp-apps": "api/apps-v1"
+    }
+  }
+}
+```
+
+Without `mcp-apps`, the API version has no MCP Apps support. Apps are only served when `compiler.api.protocols` includes `MCP`.
+
+Each app is a single, self-contained `.html` file directly in the apps directory, with all scripts, styles, and assets inlined. Subdirectories and other files are ignored. The app's name is its file name without `.html`. It must start with a letter, a digit, or `_`, and may only contain letters, digits, `_`, `-`, and `.`. You can build apps with any framework that writes single-file HTML into the apps directory, for example Vite with `vite-plugin-singlefile`. DataSQRL only picks up the finished files.
+
+An app is a static file that every user gets, and hosts may prefetch and cache it. Don't put secrets or a user's data into an app: data reaches an app only through tool results and the tools it calls.
+
+A tool is linked to an app as follows. All names match regardless of case.
+* By default, a tool is linked to the app with the tool's name. For example, the operation `GetSales` is linked to `api/apps-v1/GetSales.html`.
+* `@api(appName: "SalesChart")` links the tool to the app `SalesChart` instead, and `@api(appName: "")` links no app. One app can serve several tools.
+* A tool with `visibility: [APP]` doesn't need an app of its own. Typical app-only tools are helpers that an app calls, such as a drill-down query or a mutation that the user submits from a form. Use `visibility: [MODEL]` for a tool that apps must not call.
+
+```graphql
+# Sales by region and product for a time range.
+query GetSales($from: DateTime!, $to: DateTime!) @api(mcp: TOOL, appName: "SalesChart") { ... }
+
+# Daily sales for one region. Called by the SalesChart app for drill-downs.
+query GetDailySales($region: String!, $from: DateTime!, $to: DateTime!) @api(visibility: [APP]) { ... }
+```
+
+DataSQRL serves each app as the MCP resource `ui://apps/<name>` with the MIME type `text/html;profile=mcp-app`, and lists it in `resources/list`. When the project is compiled, each app is written to the deployment assets as `vertx-<version>-mcp-app-<name>.html`, next to the server model `vertx.json`, which names the file of each app. The server reads these files when it starts, so deploy them together with `vertx.json`. A tool linked to an app has the app's URI in `_meta.ui.resourceUri`. With MCP Apps support, each tool has `_meta.ui.visibility`: its `visibility`, or `["model", "app"]` if it sets none. The server advertises the `io.modelcontextprotocol/ui` extension on `initialize`. Tool results don't change: apps parse the JSON in the result's `content`.
+
+When you define your own GraphQL schema, declare `appName` and `visibility` in the `@api` directive:
+
+```graphql
+enum _McpMethodType { NONE, TOOL }
+enum _McpVisibility { MODEL, APP }
+enum _RestMethodType { NONE, GET, POST }
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
+```
+
+The compilation fails when the apps directory doesn't exist or has no apps, when an app's file name is not a valid app name, when the names of two apps differ only in case, when an `appName` names an app that doesn't exist, when an operation with `mcp: NONE` has a non-empty `appName` or a `visibility`, and when a `visibility` is empty. It warns about an app that is linked to no tool, about a tool with `visibility: [APP]` in an API version that serves MCP without `mcp-apps`, and about an app whose markup loads external or relative resources with `<script src>`, `<link href>`, or `<img src>` other than `data:` URLs. That last check does not see what scripts and stylesheets load.
 
 ### OpenAPI
 
@@ -1467,12 +1789,14 @@ SQRL will check backward compatibility during compile making sure that mutation 
 
 The `config` JSON object is passed to the Mustache templating engine to substitute template variable occurrences (e.g. `{{excludedTenant}}`) before the script is compiled.
 
+All file and folder paths in `script`, including those of an [API version](#api-versioning) and the `package` of an [include](#include-other-sources), are relative to the project root. The same applies to the folders of the [test runner](#test-runner-test-runner). A path may lead out of the project, for example to a sibling project with `../shared/schema.graphqls`, but it must stay inside the workspace: the folder that `sqrl` runs in, which is `/workspace` in the Docker image. Mount the folder that holds all projects that a project uses, and select the project with `--project-root` or by the path of its package file. The compilation fails on an absolute path and on a path that leads out of the workspace, and the error names the key and the value. A file outside the project is read where it is, so the `config` templating does not apply to a main script outside the project. Symbolic links count with their targets: DataSQRL follows links inside the workspace, skips links that lead outside it, and prints a warning for each link it skips, except in hidden folders such as `.claude`.
+
 ```json
 {
   "script": {
     "main": "my-project.sqrl",                         // Main SQRL script for pipeline
     "graphql": "api/schema.v1.graphqls",               // GraphQL schema defines the API
-    "operations": ["api/operations-v1/myop1.graphql"], // List of GraphQL queries that define operations which are exposed as API endpoints
+    "operations": ["api/operations-v1/myop1.graphql"], // Deprecated: configure operations per API version in script.api (see below)
     "database": "my-mutation-database.json",           // Check backward compatibility for mutation schema during compilation
     "config": {                                        // Arbitrary JSON object used by the mustache templating engine to instantiate SQRL files
       "excludedTenant": 123,
@@ -1511,8 +1835,9 @@ MyTable :=
 ### API Versioning
 
 The top-level `script.graphql` and `script.operations` fields configure a single API at version `v1`.
-To serve multiple API versions concurrently, configure them under `script.api` instead.
-API version names must start with `v` followed by a number, such as `v1` or `v2`. Each version must define a GraphQL `schema`, GraphQL `operations`, or an `openapi` compatibility specification. When a version does not define a schema, DataSQRL infers its GraphQL schema from the SQRL script.
+The top-level `script.operations` field is deprecated: configure the API under `script.api` instead.
+To serve multiple API versions concurrently, configure them under `script.api`.
+API version names must start with `v` followed by a number, such as `v1` or `v2`. Each version must define a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. When a version does not define a schema, DataSQRL infers its GraphQL schema from the SQRL script.
 
 DataSQRL serves each API version with its version as an endpoint prefix. With the default server configuration, the `v1` endpoints include `/v1/graphql`, `/v1/rest`, and `/v1/mcp`.
 
@@ -1526,7 +1851,8 @@ Use either the top-level fields or `script.api`. When `script.api` is configured
       "v1": {
         "schema": "api/schema.v1.graphqls",
         "operations": ["api/operations-v1/myop1.graphql"],
-        "openapi": "api/openapi-v1.json"
+        "openapi": "api/openapi-v1.json",
+        "mcp-apps": "api/apps-v1"
       },
       "v2": {
         "schema": "api/schema.v2.graphqls",
@@ -1540,11 +1866,13 @@ Use either the top-level fields or `script.api`. When `script.api` is configured
 DataSQRL generates an OpenAPI specification for every API version. Set the optional `openapi` field to a previously generated specification to check backward compatibility during compilation.
 Compilation fails if the generated specification contains backward-incompatible changes.
 
+Set the optional `mcp-apps` field to a directory of MCP apps, interactive HTML UIs that MCP hosts render for the MCP tools of the API version. See [MCP Apps](https://docs.datasqrl.com/docs/interface.md#mcp-apps). Without `mcp-apps`, the API version has no MCP Apps support. There is no top-level `script.mcp-apps`.
+
 ### Include Other Sources
 
 When multiple SQRL projects rely on the same logic or data catalog definitions, duplicating them would create unnecessary maintenance work.
 Instead, include and reuse other SQRL projects with the `include` config. Each `include` key is the namespace used to import the included project's modules.
-The required `package` value is the path to the included project's package JSON file, relative to the current project root.
+The required `package` value is the path to the included project's package JSON file, relative to the current project root. The included project must be inside the workspace, like every path in `script`.
 DataSQRL uses the package file's parent directory as the include root and loads the SQRL files in that directory and its subdirectories.
 Each `include` entry can define `config` overrides for the included project's `script.config` template values.
 
@@ -1624,7 +1952,7 @@ When the included project is deployed on its own, set `"standalone": true` on it
 That project then owns its internal Kafka tables, also when the current project imports them or exports into them.
 
 The deployment of the included project also writes what its own statements write, so the current project does not write it again.
-Which statements those are follows from the `script.main` of the included project's package file, i.e. the `package` of the include entry: its deployment plans the main script and the scripts that the main script imports, transitively.
+Which statements those are follows from the `script.main` of the included project's package file, i.e. the `package` of the include entry: its deployment plans the main script and the scripts that the main script imports, transitively. That `script.main` must be a path inside the included project.
 
 - **Subscriptions:** the deployment writes the topics of the subscriptions that it exposes, i.e. of the `SUBSCRIBE` tables, and of the tables that `SUBSCRIBE` functions read, in the main script and in the scripts that it imports inline (`IMPORT script.*`), transitively.
   The current project reads these topics for the subscriptions that it plans from these scripts, and for its own subscriptions on these tables, instead of computing the tables and writing them again.
@@ -1677,6 +2005,7 @@ Compiled with only `package.json`, e.g. for local tests, `reporting` owns the to
 ## Test-Runner (`test-runner`)
 
 Configures how the DataSQRL test runner executes tests.
+`snapshot-folder` and `test-folder` are relative to the project root and must stay inside the workspace, see [Source Files](#source-files-script).
 For streaming pipelines, set `delay-sec` to `-1` so the test runner waits until all Flink operators are idle and the `required-checkpoints` have completed before taking snapshots. Otherwise, `delay-sec` is a wall-clock upper bound on how long to wait for the job to finish.
 
 ```json
@@ -1727,6 +2056,10 @@ Configuration options that control the compiler, such as where logging output is
       "max-result-depth": 3,       // maximum depth of graph traversal when generating operations from a schema
       "default-limit": 10,         // default query result limit
       "paginated-results": false   // wrap generated query results in a page with pagination metadata
+    },
+
+    "tags": {                      // tag definitions by name; tags are validated and propagated when present (see Tags)
+      "pii": { "values": ["masked", "raw"] }
     }
   }
 }
@@ -1750,6 +2083,90 @@ Limit predicate pushdown to improve subgraph elimination and reduce the size of 
 - `LIMITED_RULES_NO_SOURCE`: strips downstream predicate-pushdown related rules to maximize subgraph elimination
 - `LIMITED_RULES`: additionally strips table source pushdown rules
 This setting only applies for Flink streaming when `compile-flink-plan` is enabled.
+
+### Tags (`compiler.tags`)
+
+Tags such as `@pii` mark tables in their doc strings. When `compiler.tags` is configured, the compiler validates every tag against these definitions, propagates tags from the tables a query reads to the table it defines, and checks that each table in the API declares the tags it inherits. When `compiler.tags` is absent, tags are not analyzed and doc strings are plain text.
+
+The compiler only checks that tags are defined, valid, and propagated correctly. It does not judge whether a tag or a declassification is appropriate.
+
+```json
+{
+  "compiler": {
+    "tags": {
+      "classification": { "values": ["unclassified", "secret", "top_secret"] },
+      "pii": { "values": ["masked", "raw", "sensitive"] },
+      "gdpr": {},
+      "jurisdiction": { "required-columns": { "jurisdiction": "STRING" } }
+    }
+  }
+}
+```
+
+Each key is a tag name, and its definition has these optional fields:
+
+| Field              | Meaning |
+|--------------------|---------|
+| `values`           | The allowed values, ordered from **lowest to highest**. |
+| `required-columns` | The columns, by name, with their type, that every table carrying the tag must have. |
+
+Tag names and values may only contain letters, digits, underscores and dashes, and are case-insensitive. A required column name matches the columns of a table like a [column name in a hint](https://docs.datasqrl.com/docs/sqrl-language.md#column-names-in-hints): ignoring case, unless the name is in backticks, such as ``"`jurisdiction`": "STRING"``, which only matches the column with exactly that name. Values must be unique within a tag, also ignoring case, and so must required column names, unless both are in backticks. Each required column type must be a valid column type. When several package files are combined, their tag definitions are merged per tag.
+
+There are two kinds of tags:
+- **Boolean tag**: has no `values`, e.g. `"gdpr": {}`. Its only value is `true`.
+- **Ordered tag**: has `values`. When two values meet, the higher one wins: `top_secret` is higher than `secret`.
+
+#### Declaring tags in doc strings
+
+Write a tag as `@name` or `@name=value` in the doc string of a table, preceded by whitespace or at the start of the doc string, so `user@example.com` is not a tag. `@name` means `@name=true`, which is only valid for boolean tags; ordered tags need a value. A tag that is not defined, or has a value that is not allowed, is a compile error.
+
+```sql
+/** Customer profiles @pii=raw @classification=secret
+ * # Columns:
+ * - email: The contact email @gdpr
+ */
+CustomerProfiles := SELECT id, email, state FROM Customers;
+```
+
+A table's declared tags are all tags in its doc string, including column documentation. In `CREATE TABLE`, a column that the doc string doesn't document is documented by its comment (e.g. `email STRING COMMENT 'Contact email @gdpr'`), so the tags in that comment are declared too. The comment of a column that the doc string documents is not used, and neither are its tags: the compiler warns about each tag in such a comment that the table doesn't declare otherwise. A `CREATE TABLE ... LIKE` gets the comments of the columns it copies the same way. Tags count toward the whole table, also when they are written on a column. If a tag appears more than once, the highest value counts. Tags stay part of the doc string, so they also appear in the generated API documentation.
+
+#### Propagation and validation
+
+A table **inherits** the tags of every table its definition reads, including tables that are only joined, filtered on, or referenced in a subquery. When several inputs carry the same tag, the highest value is inherited. Tables created with `CREATE TABLE` or imported from a source inherit nothing.
+
+A table's **effective** tags are its inherited tags combined with its declared tags, taking the highest value per tag. A doc string can raise a tag's value but not lower it. The effective tags are what downstream tables inherit, also through hidden tables.
+
+The compiler checks:
+- Every table and function in the API declares each tag it inherits with the same or a higher value. A table without a doc string of its own that returns the same columns as the table it selects from (e.g. `SELECT * FROM Customers WHERE ...`), or a `DISTINCT` table (e.g. `Customers := DISTINCT CustomersStream ON id ORDER BY updated_at DESC`), takes the doc string of the table it selects from, and with it its tags. A [column-addition statement](https://docs.datasqrl.com/docs/sqrl-language.md#column-addition-statement) keeps the doc string of the table definition it extends.
+- These tables need not declare their inherited tags, but still carry them: hidden tables, relationships (e.g. `Customers.orders := ...`), which return rows of their target table, [test tables](https://docs.datasqrl.com/docs/sqrl-language.md#testing), which are never deployed, and views defined with Flink SQL `CREATE VIEW`, which have no doc string.
+- A table that `INSERT INTO` or `EXPORT` writes into declares the tags of the written data, if other tables read it or the pipeline manages it, i.e. an internal table defined with an `engine` hint, such as an Iceberg table defined in a separate script. Its readers and its deployment only have its declared tags. The same holds for a table with a [data contract](https://docs.datasqrl.com/docs/interface.md#data-contracts), since the contract lists the tags of the table. Writes into an external table that nothing reads and that has no contract are not checked, since the data leaves the pipeline.
+- Every table, hidden or public, whose effective tags include a tag with `required-columns` has those columns, with a type that is accepted wherever a function parameter of the required type is expected. A required column name that matches several columns of a table whose names differ only in case is an error, unless the name is in backticks.
+
+The compiler reports all violations in one compile, with the table, the tag, the required and found values, and the input tables the tag comes from.
+
+#### Declassification
+
+The `declassify` hint lists tag names, without the `@`, that a table may drop or lower:
+
+```sql
+/*+declassify(pii, gdpr, classification) */
+/** Customers per state @classification=unclassified */
+CustomerCountsByState := SELECT state, COUNT(*) AS num_customers FROM CustomerProfiles GROUP BY state;
+```
+
+The table does not inherit the listed tags, so its value for each of them is the value its doc string declares, or no value if it declares none. Downstream tables inherit that value. In the example, `CustomerCountsByState` drops `pii` and `gdpr` and lowers `classification` to `unclassified`. Listing a tag that is not defined is a compile error; listing a tag the table does not inherit is a warning. `declassify` also works on hidden tables.
+
+#### Tags in the build output
+
+The compiler writes the effective tags of every table and view, hidden or public, to the build output:
+- `build/pipeline_explain.txt` lists them under `Tags:` for each node, and `build/pipeline_explain.json` and the pipeline visualization under `tags`.
+- The database deployment plan (e.g. `build/deploy/plan/postgres.json`) lists them under `tags` for each table and view, mapped from tag name to value (`true` for boolean tags).
+- The Kafka deployment plan (`build/deploy/plan/kafka.json`) lists them the same way for each topic that stores a table, including the topics of mutation tables. Topics of the test runner and of standalone includes have no tags.
+- The [data contracts](https://docs.datasqrl.com/docs/interface.md#data-contracts) in `build/deploy/contracts` list the tags of each table under `tags`, and the tags in the documentation of a column under the `tags` of its property, written without the `@` (`gdpr`, `pii=raw`). A column that declares the tag named `classification` has it as the ODCS `classification` of its property instead. A contract that the project provides for a table must list the same tags: the tags of a column on its property, and the other tags of the table on the schema object. So a sink with a contract declares the tags of the data written into it.
+
+A table defined with `CREATE TABLE` has the tags that its statement declares, also when it is an internal table that an `EXPORT` writes into.
+
+For a table that must declare its inherited tags and passes validation, the effective tags are exactly its declared tags.
 
 ## Connector Templates (`connectors`)
 
@@ -2489,6 +2906,7 @@ No mandatory configuration keys are required. Physical DDL (tables, indexes, vie
 |-------------------------|-------------|---------|----------------------------------------------------------------------------------------------------------------|
 | `partition-ttl-divisor` | **integer** | `100`   | Controls the number of partitions for range-partitioned tables with a TTL (see [Partitioning](#partitioning)). |
 | `partition-premake`     | **integer** | `4`     | Number of future partitions pg_partman pre-creates ahead of the current one (`p_premake`).                     |
+| `index-selection`       | **object**  |         | Limits of the automatic index selection (see [Index Selection](#index-selection)).                             |
 
 ## Basic Configuration
 
@@ -2514,6 +2932,54 @@ Tables annotated with `partition_key` on a timestamp column and a `ttl` hint are
 For example, `ttl(14 days)` with the default divisor produces 1-day partitions.
 
 At setup time, pg_partman pre-creates the historical partitions covering the full TTL window (via `p_start_partition`), so replayed or late-arriving data within the retention period lands in a dated partition rather than the DEFAULT partition. The `partition-premake` key controls how many future partitions are created ahead of the current one.
+
+## Index Selection
+
+The compiler selects the indexes of each table from the filters of the API queries that read it (see [Automatic index selection](https://docs.datasqrl.com/docs/sqrl-language.md#automatic-index-selection)). The `index-selection` object sets its limits:
+
+| Key                     | Type        | Default | Description                                                                                                                                                         |
+|-------------------------|-------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `max-indexes`           | **integer** | `8`     | The most indexes that the compiler selects by query cost for one table. See [When a table needs more indexes](#when-a-table-needs-more-indexes) for what happens above it. |
+| `max-index-columns`     | **integer** | `3`     | The most columns of one index. PostgreSQL hash indexes always have one column.                                                                                      |
+| `max-filter-patterns`   | **integer** | `50`    | The most distinct filter patterns on one table. Above it, the compiler creates a single-column index for each filtered column instead of composite indexes, and warns. |
+| `min-cost-reduction`    | **number**  | `0.05`  | How much an index must at least cut the cost of the queries it serves, as a fraction: `0.05` is 5%. Must be at least `0` and less than `1`.                         |
+| `small-table-row-limit` | **integer** | `100`   | A table that holds at most this many rows, by its definition or a `row_count` hint, gets no automatic index. `0` turns this off.                                    |
+| `min-distinct-count`    | **integer** | `20`    | An equality column gets no place in an index when a `row_count` hint gives it fewer distinct values than this, or shows that it multiplies the distinct values of the other equality columns by less than this. `0` turns this off. |
+
+An `index` hint on a table replaces the automatic selection for that table, so these limits do not apply to it.
+
+```json
+{
+  "engines": {
+    "postgres": {
+      "index-selection": {
+        "max-indexes": 12,
+        "small-table-row-limit": 0
+      }
+    }
+  }
+}
+```
+
+The keys that you leave out keep their defaults.
+
+### When a table needs more indexes
+
+The compiler first selects the indexes that the filter patterns of a table need, without a limit. When they are more than `max-indexes`, it does one of two things and warns:
+
+- When one index for each filtered column gives fewer indexes, it creates those single-column indexes and none of the selected ones. PostgreSQL combines single-column indexes at query time. A column gets a hash index when the queries only compare it by `=`, and a btree index otherwise. In this scenario, the result can have more indexes than `max-indexes`.
+- Otherwise it creates the `max-indexes` indexes that cut the query cost the most. The warning lists the indexes that the limit omits, in the form of the `index` hint, and the filter patterns that are left with a full table scan:
+
+```text
+Created the maximum of 8 indexes for table `Orders_1`. Its query filter patterns need 9 indexes.
+The limit omits these indexes: index(HASH, `currency`). These query filter patterns have no supporting index and require a full table scan: (currency). 
+The query results are not affected.
+See the indexes of the table in `pipeline_explain.txt`. To select different indexes, either specify them explicitly with an `index` hint or reduce the number of distinct filter patterns on this table.
+```
+
+A table with more than `max-filter-patterns` filter patterns gets the single-column indexes directly, with a warning.
+
+These warnings are about query speed only. The queries return the same rows with any set of indexes. [`pipeline_explain.txt`](https://docs.datasqrl.com/docs/compilation-output.md) lists the indexes that the compiler created for each table.
 
 ## Conflict Handling
 
@@ -2618,9 +3084,14 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 | Key                            | Type        | Default          | Description                                                                                                                                                                                                                                                                                                                                            |
 |--------------------------------|-------------|------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `url`                          | **string**  | `"jdbc:duckdb:"` | Full JDBC URL for the database connection                                                                                                                                                                                                                                                                                                              |
+| `pool-size`                    | **integer** | `1`              | Number of queries the server runs on DuckDB at the same time, per API version; other queries wait. Each API version has its own DuckDB database with its own `memory-limit`, so a server with two API versions can run twice as many queries and use twice the memory. With `use-credential-chain`, a value above 1 makes queries fail when the credentials expire, see the usage notes |
 | `memory-limit`                 | **string**  | -                | Sets DuckDB's `memory_limit`, for example `"8GB"`                                                                                                                                                                                                                                                                                                      |
-| `use-disk-cache`               | **boolean** | `false`          | Loads the `cache_httpfs` extension (requires `DUCKDB_EXTENSIONS_DIR`, see below)                                                                                                                                                                                                                                                                       |
+| `temp-directory`               | **string**  | `sqrl-duckdb` in the JVM temp directory | Directory DuckDB writes spill files to when a query needs more than `memory-limit`. Must be writable. The server image default is `/tmp/sqrl-duckdb`                                                                                                                                                                                                   |
+| `max-temp-directory-size`      | **string**  | `"4GB"`          | Disk space DuckDB may use for spill files. A query that needs more fails with an Out of Memory error                                                                                                                                                                                                                                                   |
+| `use-disk-cache`               | **boolean** | `false`          | Loads the `cache_httpfs` extension (requires `DUCKDB_EXTENSIONS_DIR`, see below). New Iceberg commits then reach the server late, see the usage notes                                                                                                                                                                                                  |
 | `use-version-guessing`         | **boolean** | `false`          | Sets `unsafe_enable_version_guessing` flag to be able to read uncommitted data (requires `DUCKDB_EXTENSIONS_DIR`, see below)                                                                                                                                                                                                                           |
+| `use-credential-chain`         | **boolean** | `false`          | Loads the `aws` extension and creates an S3 secret from the AWS credential provider chain: environment variables, profiles, or the EKS IRSA web-identity token. DuckDB refreshes the credentials when S3 rejects them as expired and retries the request (with `pool-size` above 1, see the usage notes). Requires `DUCKDB_EXTENSIONS_DIR`             |
+| `s3-endpoint`                  | **string**  | -                | URL of an S3-compatible store such as S3Mock, for example `"http://localhost:9090"`. The `use-credential-chain` secret then uses this endpoint with path-style URLs, and with SSL for `https` URLs. Requires `use-credential-chain`                                                                                                                    |
 | `scan-cte-cardinality-divisor` | **integer** | `1`              | Controls when a query that scans the same Iceberg table multiple times reads it once into a shared CTE. The scan is shared when the number of scans exceeds `max((log2(row count) - 20) / divisor, 1)`; a larger divisor shares scans more eagerly. Requires a known row count (estimated or set via the `row_count` hint). Must be a positive integer |
 
 #### Example Configuration
@@ -2640,7 +3111,7 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 
 > **Note**
 >
-> The DataSQRL server only loads DuckDB extensions (`iceberg`, `httpfs`, and `cache_httpfs`) and applies `use-version-guessing` when the `DUCKDB_EXTENSIONS_DIR` environment variable points to a directory with the preinstalled extensions. The official `datasqrl/cmd` and `datasqrl/sqrl-server` Docker images set it. When running the server elsewhere without it, the server logs a warning and silently skips these settings.
+> The DataSQRL server only loads DuckDB extensions (`iceberg`, `httpfs`, `aws`, and `cache_httpfs`) and applies `use-version-guessing` and `use-credential-chain` when the `DUCKDB_EXTENSIONS_DIR` environment variable points to a directory with the preinstalled extensions. The official `datasqrl/cmd` and `datasqrl/sqrl-server` Docker images set it. When running the server elsewhere without it, the server logs a warning and silently skips these settings.
 
 #### Usage Notes
 
@@ -2650,6 +3121,11 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 - Supports both in-memory and persistent database modes
 - Perfect for prototyping before deploying to cloud query engines like Snowflake
 - Lightweight alternative to larger analytical databases
+- With `use-disk-cache`, the server does not see new Iceberg commits right away. With `use-version-guessing`, a commit shows up when the cached folder listing expires, after up to 30 minutes. A table with a `version-hint.text` on S3 stays on the snapshot the server read first for as long as the hint file is in the extension's cache directory, `/tmp/duckdb_cache_httpfs_cache`
+- With `use-credential-chain`, the server fails to start if the chain finds no credentials
+- `pool-size` is 1 by default because of a DuckDB bug, [duckdb-httpfs#462](https://github.com/duckdb/duckdb-httpfs/issues/462): with `use-credential-chain` and a `pool-size` above 1, queries can fail when the AWS credentials expire, which happens once per credential lifetime (an hour by default with EKS IRSA). Every query that gets the expiry error from S3 refreshes the secret, but only one refresh can win: the others fail with `Exception thrown while trying to refresh secret "sqrl_s3_credential_chain"` and `Catalog write-write conflict on alter with "sqrl_s3_credential_chain"`. In a test with four simultaneous queries, three failed at each expiry. The winning query stores the new credentials when it finishes, so requests that start after that work, and a request retried before then fails again. If you raise `pool-size` with `use-credential-chain`, retry failed requests after a delay. Without `use-credential-chain`, DuckDB does not refresh credentials and a higher `pool-size` does not hit this bug. [duckdb#24804](https://github.com/duckdb/duckdb/pull/24804) proposes a fix
+- Without `use-credential-chain`, DuckDB 2.0 still signs S3 requests with AWS credentials it finds in the environment, but never refreshes them
+- For S3Mock (`adobe/s3mock`), set `"use-credential-chain": true` and `"s3-endpoint": "http://s3mock:9090"`, and give the server any keys in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. S3Mock does not check them, but without keys the credential chain finds nothing and the server fails to start. `AWS_REGION` is optional
 
 ## Shallow Query Engines
 
@@ -2782,7 +3258,15 @@ The following is the [default configuration file](https://raw.githubusercontent.
     },
     "postgres": {
       "partition-ttl-divisor": 100,
-      "partition-premake": 4
+      "partition-premake": 4,
+      "index-selection": {
+        "max-indexes": 8,
+        "max-index-columns": 3,
+        "max-filter-patterns": 50,
+        "min-cost-reduction": 0.05,
+        "small-table-row-limit": 100,
+        "min-distinct-count": 20
+      }
     },
     "kafka": {
       "retention": null,
@@ -2930,7 +3414,8 @@ Apache Flink deployments consist of 1 job manager and a configurable number of i
         "jobmanager-size": "small",    // Job manager instance size (see table below)
         "taskmanager-size": "medium",  // Task manager instance size (see table below)
         "taskmanager-count": 2,        // Number of task managers (positive integer)
-        "taskmanager-disk-size-gb": 400 // NVMe space per task manager (see "Task Manager Disk" below)
+        "taskmanager-disk-size-gb": 400, // NVMe space per task manager (see "Task Manager Disk" below)
+        "taskmanager-slot-scaling": true // Whether slots follow taskmanager-cpu-limit-factor (see "Task Slots Follow the Ceiling")
       }
     }
   }
@@ -3153,9 +3638,11 @@ The limit factor must be at least `max(1, request factor)`, otherwise the ceilin
 
 ### Task Slots Follow the Ceiling
 
-On a Flink task manager the slot count moves with the **ceiling**, not the request, because burst headroom requires subtasks to fill it. Slots scale by the ceiling *relative to the size's own*: `slots x (taskmanager-cpu-limit-factor / the size's Max CPU Burst)`. A `medium` (2 slots, burst 1) at `taskmanager-cpu-limit-factor: 2` gets 4 slots; `dev`'s burst is already 2, so factor 2 leaves it at 1 slot and factor 4 gives it 2. Lowering `taskmanager-cpu-request-factor` leaves slots alone, which is how you keep the parallelism of a size while sharing its cores at steady state. The job manager runs no subtasks, so its factors never move slots or parallelism.
+On a Flink task manager the slot count moves with the **ceiling**, not the request, by default. Slots scale by the ceiling *relative to the size's own*: `slots x (taskmanager-cpu-limit-factor / the size's Max CPU Burst)`. A `medium` (2 slots, burst 1) at `taskmanager-cpu-limit-factor: 2` gets 4 slots; `dev`'s burst is already 2, so factor 2 leaves it at 1 slot and factor 4 gives it 2. Lowering `taskmanager-cpu-request-factor` leaves slots alone, which is how you keep the parallelism of a size while sharing its cores at steady state. The job manager runs no subtasks, so its factors never move slots or parallelism.
 
-Because slots move, so does parallelism (`instances x slots`), and `pipeline.max-parallelism` is baked into savepoints. Raising the limit factor on a running deployment is rejected when the new parallelism no longer divides the recorded `pipeline.max-parallelism`; the error lists the `taskmanager-count` values that do.
+`taskmanager-slot-scaling: false` raises only the ceiling: slots stay at the size's own count, and the extra CPU speeds up the existing subtasks instead. Parallelism, `pipeline.max-parallelism` and pinned connector parallelism such as `sink.parallelism` stay the same, which suits a temporary boost such as catch-up on dedicated nodes.
+
+When slots move, so does parallelism (`instances x slots`), and `pipeline.max-parallelism` is baked into savepoints. Raising the limit factor on a running deployment with slot scaling on is rejected when the new parallelism no longer divides the recorded `pipeline.max-parallelism`; the error lists the `taskmanager-count` values that do.
 
 ---
 
@@ -3502,7 +3989,7 @@ Result := SELECT MyScalarFunction(2, 3) AS total;
 
 #### Dependencies
 
-Declare dependencies with JBang's `//DEPS` directives. At the moment JBang does not support provided dependencies, so every JBang UDF must declare `flink-table-common` explicitly. The [`add-func` command](https://docs.datasqrl.com/docs/compiler.md#add-func-command) generates UDFs that already declare it.
+Declare dependencies with JBang's `//DEPS` directives. Every JBang UDF must declare `flink-table-common` to compile against Flink. The [`add-func` command](https://docs.datasqrl.com/docs/compiler.md#add-func-command) generates UDFs that already declare it.
 Use the Flink version supported by the DataSQRL release:
 
 ```java
@@ -3521,7 +4008,9 @@ public class TitleCase extends ScalarFunction {
 }
 ```
 
-DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes. Delete `jbang-udfs.jar` to force a rebuild. An [included project](https://docs.datasqrl.com/docs/configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
+JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
+
+DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. Delete `jbang-udfs.jar` to force a rebuild. An [included project](https://docs.datasqrl.com/docs/configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
 
 ### Java Projects
 
@@ -3728,7 +4217,9 @@ Commands:
 > **Warning**
 >
 > You need to mount the current directory (`$PWD` or `${PWD}` on Windows with Powershell) to the `/workspace`
-> directory for file access in Docker.
+> directory for file access in Docker. The package files and the paths in them must stay inside `/workspace`,
+> so when a project includes or references a sibling project, mount the directory that holds both and select the
+> project with `-r` or by the path of its package file. See the [configuration documentation](https://docs.datasqrl.com/docs/configuration.md#source-files-script).
 
 > **Info**
 >
@@ -3811,9 +4302,9 @@ project.
                       one.
   -h, --help        Show this help message and exit.
   -r, --project-root=<projectRoot>
-                    Project root folder. Must be a relative path. If omitted,
-                      it is inferred from the package path(s), or is
-                      "/workspace" for a command that takes none.
+                    Project root folder. Must be a relative path inside the
+                      workspace. If omitted, it is inferred from the package
+                      path(s), or is "/workspace" for a command that takes none.
   -V, --version     Print version information and exit.
 ```
 
@@ -3831,7 +4322,7 @@ docker run --rm -v $PWD:/workspace datasqrl/cmd compile my-project-test-package.
 This creates a new scalar function template in the `functions/` directory, which the `compile` command builds with JBang.
 Use `--aggregate` to create an aggregate function instead.
 
-To add a function without changing into the project folder, pass the project root with `-r`. It is relative to the mounted directory and must exist:
+To add a function without changing into the project folder, pass the project root with `-r`. It is relative to the mounted directory and must be an existing directory inside it:
 
 ```bash
 docker run --rm -v $PWD:/workspace datasqrl/cmd add-func -r my-project MyAwesomeFunction
@@ -3852,8 +4343,9 @@ docker run --rm -v $PWD:/workspace datasqrl/cmd compile -h
 ```
 
 ```
-Usage: sqrl compile [-BhV] [-b=<buildFolder>] [-r=<projectRoot>]
-                    [-t=<targetFolder>] [<packageFiles>...]
+Usage: sqrl compile [-BhV] [-b=<buildFolder>]
+                    [--check-state-upgrade-from=<oldBuildFolder>]
+                    [-r=<projectRoot>] [-t=<targetFolder>] [<packageFiles>...]
 Compiles an SQRL project and produces all build artifacts.
       [<packageFiles>...]   Package configuration file(s) of the project.
                               Default: "package.json".
@@ -3868,11 +4360,21 @@ Compiles an SQRL project and produces all build artifacts.
                               omitted.
 
   -B, --batch-output        Run in batch output mode (disables colored output).
+      --check-state-upgrade-from=<oldBuildFolder>
+                            Build folder of the deployed (old) version, for
+                              example "build/my-project-deployed". After the
+                              compile, the compile fails when Flink cannot
+                              restore the state of that build from the new
+                              compiled plan. Also accepts a target folder or a
+                              plan folder. The path must be relative to the
+                              project root and stay inside the workspace.
+
   -h, --help                Show this help message and exit.
   -r, --project-root=<projectRoot>
-                            Project root folder. Must be a relative path. If
-                              omitted, it is inferred from the package path(s),
-                              or is "/workspace" for a command that takes none.
+                            Project root folder. Must be a relative path inside
+                              the workspace. If omitted, it is inferred from
+                              the package path(s), or is "/workspace" for a
+                              command that takes none.
   -t, --target=<targetFolder>
                             Folder for deployment artifacts and plans. The
                               value must be a relative path that remains within
@@ -3905,13 +4407,15 @@ When you pass multiple package files, they are merged in order, with later files
 Upon successful compilation, the compiler writes:
 - Data processing DAG to `build/pipeline_explain.txt`
 - Visual representation to `build/pipeline_visual.html` (open in browser to inspect the DAG)
-- Deployment artifacts to the target folder
+- Deployment artifacts to the target folder: the plans of the engines in `plan`, and the [data contracts](https://docs.datasqrl.com/docs/interface.md#data-contracts) of the pipeline's tables in `contracts`
 
 See [Compilation Output](https://docs.datasqrl.com/docs/compilation-output.md) to learn more about the files the compiler produces and how to use them to validate a pipeline or learn how to [deploy those files](https://docs.datasqrl.com/docs/deployment.md).
 
 ### Errors
 
 The compiler reports all errors of a script in one run, each with its position, so you can fix them together. Compilation fails if there is any error.
+
+If a statement is missing its `;` before the next definition (`Name :=`), the compiler reports `Missing ';' at the end of the statement` where the `;` belongs and still compiles both statements, so their other errors are reported as well.
 
 To avoid knock-on errors, the compiler does not report the errors that only follow from a failed statement:
 - If a table, column or function is not found because its definition failed, that error is not reported. The compiler stops at the first error of a statement, so the other errors of the statement can only show up once that definition is fixed.
@@ -3948,9 +4452,10 @@ Compiles, then runs a SQRL project in a lightweight, standalone environment.
   -B, --batch-output        Run in batch output mode (disables colored output).
   -h, --help                Show this help message and exit.
   -r, --project-root=<projectRoot>
-                            Project root folder. Must be a relative path. If
-                              omitted, it is inferred from the package path(s),
-                              or is "/workspace" for a command that takes none.
+                            Project root folder. Must be a relative path inside
+                              the workspace. If omitted, it is inferred from
+                              the package path(s), or is "/workspace" for a
+                              command that takes none.
   -t, --target=<targetFolder>
                             Folder for deployment artifacts and plans. The
                               value must be a relative path that remains within
@@ -4027,6 +4532,8 @@ Check out the [Deployments documentation](https://docs.datasqrl.com/docs/deploym
 
 ## Test Command
 
+With live consumers, data quality has to be proven before deployment, so tests replay real event timing: the simulator runs the compiled pipeline and replays events at their original timestamps.
+
 The `test` command compiles and runs the data pipeline, then executes the provided test API queries and API endpoints
 for all tables annotated with `/*+ test */` to snapshot the results.
 
@@ -4059,9 +4566,10 @@ Compiles, then tests a SQRL project.
   -B, --batch-output        Run in batch output mode (disables colored output).
   -h, --help                Show this help message and exit.
   -r, --project-root=<projectRoot>
-                            Project root folder. Must be a relative path. If
-                              omitted, it is inferred from the package path(s),
-                              or is "/workspace" for a command that takes none.
+                            Project root folder. Must be a relative path inside
+                              the workspace. If omitted, it is inferred from
+                              the package path(s), or is "/workspace" for a
+                              command that takes none.
   -t, --target=<targetFolder>
                             Folder for deployment artifacts and plans. The
                               value must be a relative path that remains within
@@ -4136,9 +4644,9 @@ Executes an already compiled SQRL script using its existing build artifacts.
 
   -h, --help      Show this help message and exit.
   -r, --project-root=<projectRoot>
-                  Project root folder. Must be a relative path. If omitted, it
-                    is inferred from the package path(s), or is "/workspace"
-                    for a command that takes none.
+                  Project root folder. Must be a relative path inside the
+                    workspace. If omitted, it is inferred from the package path
+                    (s), or is "/workspace" for a command that takes none.
   -t, --target=<targetFolder>
                   Folder for deployment artifacts and plans. The value must be
                     a relative path that remains within "<project-root>".
@@ -4167,7 +4675,9 @@ docker run --rm -it -p 8081:8081 -p 8888:8888 -p 9092:9092 -v $PWD:/workspace da
 
 Source: https://docs.datasqrl.com/docs/compilation-output
 
-The [`compile`](https://docs.datasqrl.com/docs/compiler.md#compile-command) command writes two kinds of output. Compilation outputs in the `build` folder describe the data model and the pipeline the compiler planned. Deployment outputs in `build/deploy/plan` are the artifacts each engine executes. The [`run`](https://docs.datasqrl.com/docs/compiler.md#run-command) and [`test`](https://docs.datasqrl.com/docs/compiler.md#test-command) commands produce the same output before they execute the pipeline.
+The compiler checks the pipeline across every system before deployment, because in an operational pipeline a mismatch between systems fails in production, not in a test query.
+
+The [`compile`](https://docs.datasqrl.com/docs/compiler.md#compile-command) command writes two kinds of output. Compilation outputs in the `build` folder describe the data model and the pipeline the compiler planned. Deployment outputs in `build/deploy` are the artifacts each engine executes, in `build/deploy/plan`, and the data contracts of the pipeline's tables, in `build/deploy/contracts`. The [`run`](https://docs.datasqrl.com/docs/compiler.md#run-command) and [`test`](https://docs.datasqrl.com/docs/compiler.md#test-command) commands produce the same output before they execute the pipeline.
 
 The output is the basis for validating a pipeline before you deploy it, whether you or a coding agent wrote the SQRL script. Each file shows the pipeline at a different level of detail, from the data model down to the physical plan of each engine. This page lists the files and what they contain at a high level. The best way to learn the details is to compile a project and inspect the files:
 
@@ -4196,7 +4706,7 @@ The `build` folder contains the following files that describe the compiled pipel
 
 | File                              | Contents                                                                                                                                                                                                                                                                                                                                                          |
 |-----------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `pipeline_explain.txt`            | A compact text description of every table in the pipeline DAG: its type (`stream` or `state`), the stage (engine) that computes it, primary key, timestamp, estimated row count, schema with data types and nullability, input tables, annotations such as sort orders, and, after a `--- physical ---` line, the database table that stores it with its indexes. |
+| `pipeline_explain.txt`            | A compact text description of every table in the pipeline DAG: its type (`stream` or `state`), the stage (engine) that computes it, primary key, timestamp, estimated row count, schema with data types and nullability, input tables, [tags](https://docs.datasqrl.com/docs/configuration.md#tags-in-the-build-output) under `Tags:`, annotations such as sort orders, and, after a `--- physical ---` line, the database table that stores it with its indexes. |
 | `pipeline_explain.json`           | The complete pipeline DAG as JSON. In addition to the information in `pipeline_explain.txt`, it includes source imports with their connector configuration, API queries with their parameters, the SQL and logical plan of each node, and the documentation from the SQRL script.                                                                                 |
 | `pipeline_visual.html`            | An interactive visualization of the pipeline DAG. Open it in a browser and click a node to inspect its schema, SQL, logical plan, and physical plan.                                                                                                                                                                                                              |
 | `pipeline_source.sqrl`            | The complete SQRL source the compiler processed, with all imported scripts and connector definitions inlined and template variables substituted.                                                                                                                                                                                                                  |
@@ -4239,7 +4749,7 @@ The `build/deploy/flink` folder contains the data files that sources read locall
 
 | File         | Contents                                                                                                                             |
 |--------------|--------------------------------------------------------------------------------------------------------------------------------------|
-| `kafka.json` | The topics the pipeline creates, with name, partitions, replication factor, and configuration, plus the topics the test runner uses. The topics that a standalone included project writes, i.e. of its internal Kafka tables and of the subscriptions that its deployment exposes, are listed separately under `includedTopics`, by name only, because that project creates them. |
+| `kafka.json` | The topics the pipeline creates, with name, partitions, replication factor, and configuration, plus the topics the test runner uses. A topic that stores a table lists the table's [tags](https://docs.datasqrl.com/docs/configuration.md#tags-in-the-build-output) under `tags`. The topics that a standalone included project writes, i.e. of its internal Kafka tables and of the subscriptions that its deployment exposes, are listed separately under `includedTopics`, by name only, because that project creates them. |
 
 ### PostgreSQL
 
@@ -4261,6 +4771,7 @@ The `build/deploy/flink` folder contains the data files that sources read locall
 
 - **Table statements** have `logicalName`, the SQRL table name, and `role`, which is `MUTATION` for tables written by API mutations or `MATERIALIZATION` for tables the pipeline computes. A mutation table and its materialization can share a `logicalName`, but their `name` is unique.
 - **View statements** have `referencedTables`, the names of the table statements the view reads, sorted and without duplicates. Each entry is the `name` of a table statement in the same file, which is the physical table name. Deployment tools use the list to create a view after its tables, or to register the view's tables with a catalog, such as AWS Glue. The list is empty for a view that reads no tables, and the field is absent for views defined by pass-through SQL, because the compiler does not analyze that SQL.
+- **Table and view statements** of a tagged table have `tags`, the table's [tags](https://docs.datasqrl.com/docs/configuration.md#tags-in-the-build-output) mapped from tag name to value, with `"true"` for a boolean tag.
 
 ### Vert.x Server
 
@@ -4269,6 +4780,7 @@ The `build/deploy/flink` folder contains the data files that sources read locall
 | `vertx.json`                   | The server model for each API version: the GraphQL schema and, for every query, mutation, and subscription, the parameterized database query or topic it executes. |
 | `vertx-config.json`            | The server configuration: ports, database connection, CORS, and protocol settings.                                                                                 |
 | `vertx-<version>-openapi.json` | The OpenAPI specification of the REST API for the API version.                                                                                                     |
+| `vertx-<version>-mcp-app-<name>.html` | The HTML file of an [MCP app](https://docs.datasqrl.com/docs/interface.md#mcp-apps) of the API version. `vertx.json` names the file of each app, and the server reads it at startup. |
 
 ### Tests
 
@@ -4276,12 +4788,24 @@ The `build/deploy/flink` folder contains the data files that sources read locall
 |-------------|----------------------------------------------------------------------------------------------------------------------------|
 | `test.json` | The test plan: database views for tables annotated with `/*+ test */`, and the test queries, mutations, and subscriptions. |
 
+### Data Contracts
+
+The `build/deploy/contracts` folder contains the [data contracts](https://docs.datasqrl.com/docs/interface.md#data-contracts) of the pipeline in ODCS v3 format. They are not needed to run the pipeline: they describe its tables for data catalogs and for the systems that read or write them.
+
+| File                | Contents                                                                                                                                                  |
+|---------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `sources.odcs.yaml` | One schema object for each `CREATE TABLE` that the deployed pipeline reads, including mutation tables.                                                    |
+| `sinks.odcs.yaml`   | One schema object for each table that the pipeline writes with `EXPORT` or `INSERT INTO`, including the topics of `EXPORT … TO log.<name>`.              |
+| `<main>.odcs.yaml`  | One schema object for each visible table or view that lands in a table-format engine such as Iceberg. The file has the name of the main script.           |
+
+A schema object lists the physical columns of the table with their `logicalType`, `physicalType`, and `required`, the keys, the documentation, and the [tags](https://docs.datasqrl.com/docs/configuration.md#tags-in-the-build-output). A table that has a contract in the project has the schema object of that contract, with all its fields. A public table that the pipeline writes is listed with the columns as the engine stores them. A file without tables is not written. The files are only written by a successful compilation.
+
 ### Validating with Deployment Outputs
 
 The deployment outputs show the physical plan, the most detailed level. Use them to validate how the pipeline executes and whether it will hold up in production:
 
 - **`flink-explained-plan.txt`** shows how Flink executes each table. Check that deduplications use the expected rank strategy, that joins are temporal or interval joins where expected rather than regular joins with unbounded state, and that watermarks are assigned with the intended delay.
-- **`flink-compiled-plan.json`** is the exact plan that runs. Compare it between versions to detect changes that are incompatible with existing savepoints (see [Upgrading from a Savepoint](#upgrading-from-a-savepoint)).
+- **`flink-compiled-plan.json`** is the exact plan that runs. Compile with `--check-state-upgrade-from` to find changes that are incompatible with the state of a running version (see [Upgrading from a Savepoint](#upgrading-from-a-savepoint)).
 - **`postgres-schema.sql`** and **`postgres-views.sql`** show which tables are materialized, which are computed at query time, and which indexes the compiler selected. Check that the API queries in `vertx.json` are served by an index. The compiler warns about a filter that no index can serve because it wraps its column in an expression (see [Automatic index selection](https://docs.datasqrl.com/docs/sqrl-language.md#automatic-index-selection)).
 - **`vertx.json`** and the OpenAPI specification show exactly which SQL each API endpoint executes. Use them to review the cost of queries and to verify that filters and access restrictions are applied.
 - **`flink-config.yaml`**, **`kafka.json`**, and **`vertx-config.json`** show the operational settings. Validate them against your deployment requirements, such as checkpoint intervals, topic retention, and partitioning.
@@ -4292,7 +4816,30 @@ Together, these files let you build an ensemble of reviews: humans inspect the v
 
 A running pipeline is upgraded by restoring its Flink job from a savepoint taken with the previous `flink-compiled-plan.json`. Flink maps the saved state to the operators of the new plan and, by default, refuses to start when the savepoint holds state for an operator that the new plan no longer has.
 
-When a new plan removes stateful operators, restore once with `execution.state-recovery.ignore-unclaimed-state: true` in the Flink configuration (`job.allowNonRestoredState: true` with the Flink Kubernetes Operator). Flink then drops the state of the removed operators, so check what that state held before upgrading. Remove the option after the restore, so it cannot hide an unexpected state mismatch in a later upgrade.
+Before an upgrade, check that the new plan can restore the state of the running version. Give the build folder of the running version to `--check-state-upgrade-from` when you compile the new version:
+
+```bash
+docker run --rm -v $PWD:/workspace datasqrl/cmd compile my-project-prod-package.json -b my-project --check-state-upgrade-from build/my-project-deployed
+```
+
+- **The old build:** use the build folder of the running version. A new compile of an older script can give a different plan than the plan that runs. You can also compile the package files of the running version into a separate build folder, for example with `-b my-project-deployed`. Do this only when the running version has the same script and DataSQRL version as the project.
+- **The rule:** each operator of the old plan needs an operator in the new plan with the same `id`, `type` and state fields. The state fields are `state`, `stateMetadata`, `joinSpec`, `inputProperties` and `inputChangelogMode`. An operator also needs the same column types in its `outputType`, in the same order, because an operator with state stores rows of that type. An async function, for example of `stdlib.openai_async`, is the exception: Flink stores the input rows that wait for an answer, so the check compares the column types of the input rows. A new return type of the function is not a break, and a new input column is a break. This column check, and the function check below, apply to every operator except a source or a sink without a `state` field, and the kinds that keep no state, such as `calc`, `exchange`, `union`, a local aggregate, and the window table function of a `TUMBLE`, `HOP` or `CUMULATE` window without an aggregate. A new column, a removed column, a changed type and a changed `NOT NULL` are breaks. A renamed column is not a break. An aggregate also needs the same aggregate functions in the same order. For example, `SUM` changed to `MAX` is a break, because the stored value of the old function does not fit the new function. The check treats `SUM` and `SUM0` as the same function. An operator that only the new plan has is accepted. When both builds set `pipeline.max-parallelism`, the values must be the same. Both builds must also give the operators the same uids, see the operator uids below. The check ignores the TTL of each `state` entry, so a change of `table.exec.state.ttl` gives a notice and not a break.
+- **The result:** the compile fails with one line for each break, and the line names the operator and the field, for example `operator id=7 changed: field 'state' differs: <old value> -> <new value> (<operator description>)`. When the check reports a break, the compile still writes the new build to the target folder, so that you can look up the operator ids in its `flink-compiled-plan.json`. Do not deploy that build. Check the exit code of the compile. When only one build sets `pipeline.max-parallelism`, the compile gives a warning. When the check passes, the compile gives the notice "The new Flink plan passes the state upgrade check against the old build".
+- **The operator ids:** the ids follow the plan order. A new or removed operator moves the ids of each operator after it, so one change can give many lines. Start at the first id with a break, because the cause is usually there. A moved operator with state loses its state, because Flink gives the old state to the operator at the old id. Its lines get the mark `[unclaimed state]`.
+- **The operator uids:** Flink finds the old state of an operator by its uid. By default, the uid is the id and the kind of the operator, for example `4_group-aggregate`. Two Flink options change the uids. The check reads both options from `flink-config.yaml` of each build:
+  - `table.exec.uid.format` sets the pattern of each uid. The default is `<id>_<transformation>`. With the pattern `<transformation>_<id>`, the same operator gets the uid `group-aggregate_4`. A changed pattern gives each operator another uid, so no operator claims the old state. The compile fails with the line `table.exec.uid.format differs: <id>_<transformation> -> <transformation>_<id>, so Flink gives each operator another uid [unclaimed state]`.
+  - `table.exec.uid.generation` sets if Flink gives the uids from the pattern. For a compiled plan, the default `PLAN_ONLY` and the value `ALWAYS` give the same uids, so a change between them is not a break. `DISABLED` gives no uids from the pattern, and Flink makes the uids from the shape of the job graph. `DISABLED` in only one build is a break. When both builds use `DISABLED`, the compile gives a warning, because the check cannot see these uids.
+  - To fix a break, give both options the values of the running version in `engines.flink.config` of the package file. The check cannot see a value that the configuration of the Flink cluster sets.
+- **What a pass means:** a pass means that Flink can restore the state of the old build. It does not mean that the results are the same as the results of a fresh run:
+  - A new table at the end of the plan starts with empty state. It reads a shared source from the restored position, so it sees only the records after the upgrade. To include the older records, start the new job without the savepoint, when the source still has them.
+  - A new table whose operators come before the old operators can take the ids of old operators of the same kind. Flink then gives the old state to the new table, and the check passes. This occurs for a source of the same connector, a deduplicate with the same column types, and an aggregate with the same key type and the same aggregate functions. For example, a new Kafka table at the id of an old source reads the old topic from the old position. To find this, compare the table name of each source with the same id in the two `flink-compiled-plan.json` files.
+  - A changed key with the same type, for example a deduplicate on `customer` in place of `id`, restores without an error. The old state then belongs to the wrong keys.
+  - A changed input column of the same type in an aggregate, for example `SUM(other)` in place of `SUM(val)`, restores without an error. The new sum then continues from the old sum.
+- **The folders:** each compile empties its build folder and its target folder. Give each compile its own `-b` folder. The check fails before the compile when the old plan folder is inside one of these folders.
+
+Run the check again after each change to the script or to the package files.
+
+Flink matches the state of an operator by its id and its kind. The check marks a line with `[unclaimed state]` when no operator of the new plan claims the old state of that line: a removed operator with state, an operator with state whose kind changes at the same id, or a removed `state` entry. A source or a sink counts as an operator with state, because it can hold state that the plan does not show. To accept the marked lines, restore once with `execution.state-recovery.ignore-unclaimed-state: true` in the Flink configuration (`job.allowNonRestoredState: true` with the Flink Kubernetes Operator). Flink then drops that state, so check what that state held before upgrading. The check marks a line with `[incompatible state]` when the operator of the new plan claims the old state but cannot read it, for example after a new column on a joined table. The option does not help for these lines: change the script back, or start the new job without the savepoint. A line without a mark belongs to an operator without state, for example a `calc` or an `exchange`. Such a line can still change the state of the next operator. Example: a changed key on an `exchange` sends each row to the state of another key. When the old and the new key have the same type, Flink restores without an error, but the results are wrong. Remove the option after the restore, so it cannot hide an unexpected state mismatch in a later upgrade.
 
 For example, plans compiled by earlier DataSQRL versions write `STREAM` tables to databases through `WatermarkTimestampAssigner` and `SinkMaterializer` operators, which current plans no longer have. Their state holds rows that were not yet written to the database, and these rows are not written after the restore.
 
@@ -4302,6 +4849,8 @@ For example, plans compiled by earlier DataSQRL versions write `STREAM` tables t
 # Deployment
 
 Source: https://docs.datasqrl.com/docs/deployment
+
+Operational pipelines are long-running services, not scheduled jobs. A deployment keeps Flink jobs running with their state, keeps Kafka topics and databases in sync with them, and runs an API server that serves live consumers. That is why this page covers Flink jobs, state, and the API server, and why monitoring and data quality checks belong with the deployment.
 
 The [compiler](https://docs.datasqrl.com/docs/compiler.md) generates all deployment assets for a pipeline in `build/deploy/plan`: Flink plans, Kafka topic definitions, database schemas, and the API server model (see [Compilation Output](https://docs.datasqrl.com/docs/compilation-output.md)). This page gives an overview of how to deploy those assets to production.
 
@@ -4319,7 +4868,7 @@ Every deployment consists of the same components, regardless of where they run:
 | Kafka topics  | `kafka.json`                                                          | Any Kafka-compatible service                                                               |
 | Database      | `postgres-schema.sql`, `postgres-views.sql`                           | PostgreSQL, with the extensions listed in `postgres.json`                                  |
 | Data lake     | `iceberg-schema.sql` and the query engine schema                      | Object storage with an Iceberg catalog, plus the configured [query engine](https://docs.datasqrl.com/docs/configuration-engine/iceberg-query.md) |
-| API server    | `vertx.json`, `vertx-config.json`                                     | The [`datasqrl/sqrl-server`](https://hub.docker.com/r/datasqrl/sqrl-server) Docker image, which serves GraphQL, REST, and MCP |
+| API server    | `vertx.json`, `vertx-config.json`, and the `vertx-<version>-mcp-app-<name>.html` file of each [MCP app](https://docs.datasqrl.com/docs/interface.md#mcp-apps) | The [`datasqrl/sqrl-server`](https://hub.docker.com/r/datasqrl/sqrl-server) Docker image, which serves GraphQL, REST, and MCP |
 
 A deployment creates the Kafka topics and database schemas first, then starts the API server and the Flink job. Only the components for the engines enabled in your [configuration](https://docs.datasqrl.com/docs/configuration.md) are generated.
 The topics under `includedTopics` in `kafka.json` belong to a [standalone included project](https://docs.datasqrl.com/docs/configuration.md#standalone-includes), whose own deployment creates and writes them, so deploy that project first.
@@ -4332,7 +4881,7 @@ Managed services are the easiest way to operate a pipeline yourself, because the
 - **Kafka:** Amazon MSK, Azure Event Hubs (through its Kafka endpoint), Confluent Cloud, or Redpanda Cloud.
 - **PostgreSQL:** Amazon RDS or Aurora, Azure Database for PostgreSQL, or Google Cloud SQL.
 - **Iceberg:** Amazon S3, Azure Data Lake Storage, or Google Cloud Storage with an Iceberg catalog, queried by a managed engine such as Spark SQL, Snowflake, Redshift, Athena, or Trino.
-- **API server:** any container service, such as Amazon ECS, Azure Container Apps, or Google Cloud Run, runs the server image with the server model and configuration mounted.
+- **API server:** any container service, such as Amazon ECS, Azure Container Apps, or Google Cloud Run, runs the server image with the server model, the configuration, and the files of any MCP apps mounted.
 
 ## Option B: Kubernetes
 
@@ -4346,6 +4895,12 @@ Kubernetes gives you the most control over the deployment, and it runs the same 
 
 You can also mix both options, for example running Flink and the API server on Kubernetes against managed Kafka and PostgreSQL services.
 
+## Monitoring and Data Quality
+
+- **API server:** `/health` for liveness and readiness probes and, when enabled, `/metrics` for Prometheus, as described under [Option B](#option-b-kubernetes).
+- **Flink job:** monitor checkpoints, backpressure, and restarts through the Flink web UI and metrics, or through the operator or managed service that runs the job.
+- **Data quality:** prove it before deployment. Tests with the `/*+ test */` and `/*+ test(no_rows) */` hints run with the [`test` command](https://docs.datasqrl.com/docs/compiler.md#test-command), which replays events at their original timestamps, so a pipeline is checked against late, out-of-order, and duplicate data before it serves live consumers.
+
 ## Working Out the Details
 
 The details of a production deployment depend on your infrastructure, security requirements, and existing tooling, such as Terraform, Helm, or your CI/CD pipeline. Consult the documentation of the services and operators you choose, or ask your coding agent to work out the deployment: point it at the `build/deploy/plan` folder, the [Flink SQL Runner](https://github.com/DataSQRL/flink-sql-runner) repository, and your target infrastructure, and have it generate the deployment configuration.
@@ -4353,11 +4908,11 @@ The details of a production deployment depend on your infrastructure, security r
 
 ---
 
-# Key DataSQRL Concepts
+# Streaming Concepts: Time and Watermarks
 
 Source: https://docs.datasqrl.com/docs/intro/concepts
 
-This document explains some of the key concepts in streaming data processing.
+These concepts exist because operational data arrives continuously and out of order, which a warehouse model never has to handle. That is why this page is about time: it explains the key concepts of streaming data processing that DataSQRL pipelines are built on.
 
 ## Time Handling
 
@@ -4401,14 +4956,14 @@ For tables exposed as mutations in the API, DataSQRL handles the watermarks for 
 
 Source: https://docs.datasqrl.com/docs/intro/examples
 
-A gallery of what you can build with the DataSQRL data engineering harness, from a data product suite for a retail bank to small, self-contained pipelines across a range of use cases. Every example is open source. You can read the SQL, run it locally, and run its tests.
+Each example is an operational data system built with the DataSQRL harness, from a data product suite for a retail bank to small, self-contained pipelines across a range of use cases. The **Fit** column names the [fit triggers](https://docs.datasqrl.com/docs/intro/comparison.md#which-one-do-you-need) each example shows: data API, Kafka, real time, or CDC. Iceberg ETL marks batch pipelines that land data in Iceberg, and Any marks techniques that apply to every pipeline. Every example is open source. You can read the SQL, run it locally, and run its tests.
 
 ## Data Products for a Retail Bank
 
 This example shows how DataSQRL works in an organizational setting. A fictional retail bank keeps a **semantic data catalog** of its source and enriched datasets. A coding agent with the DataSQRL harness uses that catalog to build **data products**: pipelines and APIs that serve specific business needs.
 
 - **[Data Catalog](https://github.com/datasqrl-colab/finance-data-catalog-demo)**: the bank's datasets, schemas, connectors, relationships, and data quality rules
-- **[Data Products](https://github.com/datasqrl-colab/finance-demo)**: two AI-generated data products built from that catalog
+- **[Data Products](https://github.com/datasqrl-colab/finance-demo)**: two AI-generated data products built from that catalog, each with a data API
 
 Explore the respective Github repositories to learn more.
 
@@ -4416,18 +4971,18 @@ Explore the respective Github repositories to learn more.
 
 The **[DataSQRL Examples repository](https://github.com/DataSQRL/datasqrl-examples)** contains smaller, self-contained pipelines across a range of use cases. Each one is a standalone project with sample data and a README that explains how to run it. Pick the one closest to what you want to build:
 
-| Example | What it builds | Look here for |
-|---|---|---|
-| [Getting Started Examples](https://github.com/DataSQRL/datasqrl-examples/tree/main/getting-started-examples) | Seven minimal pipelines: Kafka to console, Kafka to Kafka, stream joins, files and Kafka to Iceberg (local or AWS Glue), and Avro with Schema Registry | Connector patterns and your first pipeline |
-| [Finance Credit Card Chatbot](https://github.com/DataSQRL/datasqrl-examples/tree/main/finance-credit-card-chatbot) | Enriched transaction analytics for a GenAI chatbot, a credit card rewards program, and a batch variant that writes spending views to Iceberg for DuckDB and Snowflake | Enrichment, APIs for AI agents, batch to Iceberg |
-| [Clickstream AI Recommendation](https://github.com/DataSQRL/datasqrl-examples/tree/main/clickstream-ai-recommendation) | Personalized content recommendations from clickstream data and LLM-generated vector embeddings | Vector embeddings and real-time recommendations |
-| [Healthcare Study](https://github.com/DataSQRL/datasqrl-examples/tree/main/healthcare-study) | Three use cases over one shared catalog: a real-time API, analytics in Iceberg, and an enriched stream published to Kafka | One catalog feeding API, analytics, and streaming |
-| [Oil & Gas Agent Automation](https://github.com/DataSQRL/datasqrl-examples/tree/main/oil-gas-agent-automation) | A monitoring API for an AI agent plus an operations backend with an ingest mutation and a low-flow-rate alert subscription | Event-triggered agents and subscriptions |
-| [IoT Sensor Metrics](https://github.com/DataSQRL/datasqrl-examples/tree/main/iot-sensor-metrics) | An event-driven microservice that ingests sensor readings and serves metrics and alerts | Ingest APIs and time-windowed metrics |
-| [Logistics Shipping](https://github.com/DataSQRL/datasqrl-examples/tree/main/logistics-shipping-geodata) | Real-time shipment tracking with locations, in about 30 lines of SQL | A compact streaming pipeline |
-| [Law Enforcement](https://github.com/DataSQRL/datasqrl-examples/tree/main/law-enforcement) | An integrated view of drivers, vehicles, warrants, and BOLOs, with analytics and alerts for traffic stops | Combining databases and streams |
-| [Iceberg Data Deduplication](https://github.com/DataSQRL/datasqrl-examples/tree/main/iceberg-data-deduplication) | Compaction and deletion jobs for Iceberg tables | Maintaining data lake tables |
-| [User-Defined Functions](https://github.com/DataSQRL/datasqrl-examples/tree/main/user-defined-function) | A custom function shipped with JBang or a Maven project | Extending SQL with your own logic |
+| Example | What it builds | Look here for | Fit |
+|---|---|---|---|
+| [Getting Started Examples](https://github.com/DataSQRL/datasqrl-examples/tree/main/getting-started-examples) | Seven minimal pipelines: Kafka to console, Kafka to Kafka, stream joins, files and Kafka to Iceberg (local or AWS Glue), and Avro with Schema Registry | Connector patterns and your first pipeline | Kafka, Iceberg ETL |
+| [Finance Credit Card Chatbot](https://github.com/DataSQRL/datasqrl-examples/tree/main/finance-credit-card-chatbot) | Enriched transaction analytics for a GenAI chatbot, a credit card rewards program, and a batch variant that writes spending views to Iceberg for DuckDB and Snowflake | Enrichment, APIs for AI agents, batch to Iceberg | Data API, real time, Iceberg ETL |
+| [Clickstream AI Recommendation](https://github.com/DataSQRL/datasqrl-examples/tree/main/clickstream-ai-recommendation) | Personalized content recommendations from clickstream data and LLM-generated vector embeddings | Vector embeddings and real-time recommendations | Data API, real time |
+| [Healthcare Study](https://github.com/DataSQRL/datasqrl-examples/tree/main/healthcare-study) | Three use cases over one shared catalog: a real-time API, analytics in Iceberg, and an enriched stream published to Kafka | One catalog feeding API, analytics, and streaming | Data API, Kafka, Iceberg ETL |
+| [Oil & Gas Agent Automation](https://github.com/DataSQRL/datasqrl-examples/tree/main/oil-gas-agent-automation) | A monitoring API for an AI agent plus an operations backend with an ingest mutation and a low-flow-rate alert subscription | Event-triggered agents and subscriptions | Data API, real time |
+| [IoT Sensor Metrics](https://github.com/DataSQRL/datasqrl-examples/tree/main/iot-sensor-metrics) | An event-driven microservice that ingests sensor readings and serves metrics and alerts | Ingest APIs and time-windowed metrics | Data API, real time |
+| [Logistics Shipping](https://github.com/DataSQRL/datasqrl-examples/tree/main/logistics-shipping-geodata) | Real-time shipment tracking with locations, in about 30 lines of SQL | A compact streaming pipeline | Real time |
+| [Law Enforcement](https://github.com/DataSQRL/datasqrl-examples/tree/main/law-enforcement) | An integrated view of drivers, vehicles, warrants, and BOLOs, with analytics and alerts for traffic stops | Combining databases and streams | CDC, real time |
+| [Iceberg Data Deduplication](https://github.com/DataSQRL/datasqrl-examples/tree/main/iceberg-data-deduplication) | Compaction and deletion jobs for Iceberg tables | Maintaining data lake tables | Iceberg ETL |
+| [User-Defined Functions](https://github.com/DataSQRL/datasqrl-examples/tree/main/user-defined-function) | A custom function shipped with JBang or a Maven project | Extending SQL with your own logic | Any |
 
 The repository also includes a [data generator](https://github.com/DataSQRL/datasqrl-examples/tree/main/data-generator) for producing larger datasets for experiments and benchmarks.
 
@@ -4564,47 +5119,13 @@ See the [FAQ](https://docs.datasqrl.com/docs/intro/faq.md) for questions about i
 
 Source: https://docs.datasqrl.com/docs/intro/faq
 
-## Why do I need DataSQRL in addition to my coding agent?
-
-Claude Code, Codex, and similar agents write plausible data pipeline code, but data engineering has failure modes that general-purpose coding agents miss and that pass code review. DataSQRL adds a harness around your agent that catches them:
-
-- **The seams between systems.** Types, schemas, and connector configurations are generated by a compiler instead of being handwritten in each system. [Read more](https://docs.datasqrl.com/blog/p1-broken-at-seams)
-- **Bugs that aren't in the query text.** Wrong keys, time-dependent joins, stalled watermarks, and unbounded state are caught by relational validation. [Read more](https://docs.datasqrl.com/blog/p2-validator-relational-introspection)
-- **Bugs that only appear over time.** Late data, races, and updates are tested with event-time replay. [Read more](https://docs.datasqrl.com/blog/p3-testing-framework)
-- **Code nobody can review.** The whole pipeline is expressed in SQL that a person can read in one sitting. [Read more](https://docs.datasqrl.com/blog/p4-human-understanding-one-sql-file)
-
-Your agent keeps doing the reasoning. DataSQRL gives it guardrails and feedback, and it keeps you in control of what gets built.
-
-## How does DataSQRL compare to Apache Flink or Apache Spark?
-
-DataSQRL doesn't replace them. It sits on top. Flink, Kafka, Postgres, Iceberg, DuckDB, Spark, Trino, and the API layer each need their own code and configuration. DataSQRL lets you define the whole pipeline once in SQL and compiles it into the assets each engine runs: Flink compiled plans, Kafka topics, database schemas and queries, and API definitions.
-
-You keep the full power of each engine. The compiler writes out the artifacts at every level, so you can inspect exactly what runs where and tune it through configuration and hints. Flink is the processing engine today. The engine architecture is modular, so other data engines can be added. See [Configuration](https://docs.datasqrl.com/docs/configuration.md) and [How DataSQRL Works](https://docs.datasqrl.com/docs/deepdive.md).
-
-## How does DataSQRL compare to dbt or SQLMesh?
-
-We share their belief that SQL is the right language for data work, but DataSQRL solves a different problem.
-
-dbt helps people manage many SQL models across files, mostly through templating, which is string manipulation that does not understand the SQL. Coding agents already handle that kind of file organization well. DataSQRL focuses on what agents cannot guarantee on their own:
-
-- **Deep relational introspection.** It parses the whole pipeline into a relational plan and validates keys, timestamps, table types, and engine capabilities.
-- **Event-time testing.** It replays real-time and batch data deterministically.
-- **Local build and execution.** Run the entire stack locally to inspect results and iterate quickly.
-- **End-to-end scope.** Ingestion, streaming, storage, and API serving are covered in one model, not just warehouse transformations. Connectors are compiled deterministically and kept in sync.
-
-SQLMesh parses SQL and adds features like column-level lineage, but it also targets batch transformations in a warehouse. Neither tool generates streaming pipelines, database integrations, or APIs.
-
-## How does DataSQRL compare to streaming databases like Materialize, RisingWave, or ksqlDB?
-
-Streaming databases run incremental SQL inside a single system. DataSQRL is a compiler and harness that spans several systems. It splits a pipeline across a stream processor, a log, a database or table format, and an API server, depending on what each part needs. It also adds the pieces an agent needs to produce correct pipelines: validation, event-time replay tests, and inspectable compilation output. The engine architecture is extensible, so a streaming database could serve as an engine in a DataSQRL pipeline. But DataSQRL empowers you to combine the technologies you already trust to solve most of your data problems instead of having to adopt yet another database.
-
-## Does DataSQRL replace Airflow, Dagster, Fivetran, or Airbyte?
-
-No, they are complementary. Orchestrators schedule and coordinate jobs, and ingestion tools move data into your platform. DataSQRL defines and compiles the integration, processing, and serving logic. It reads from the systems those tools write to, such as Kafka topics, databases, and Iceberg tables, and its compiled jobs can be deployed and scheduled with your existing tooling.
+For how DataSQRL compares to dbt, SQLMesh, warehouse-native agents, data warehouses, streaming databases, Flink, Spark, orchestrators, and plain coding agents, see [How DataSQRL Compares](https://docs.datasqrl.com/docs/intro/comparison.md).
 
 ## Is DataSQRL only for real-time streaming?
 
-No. The same SQL runs as a streaming or a batch pipeline, depending on the [Flink runtime mode](https://docs.datasqrl.com/docs/configuration-engine/flink.md). Batch pipelines can be split into [sequential sub-batches](https://docs.datasqrl.com/docs/sqrl-language.md#next_batch). A common pattern is batch processing into Iceberg tables that are queried through DuckDB or Snowflake. You can also use DataSQRL to build data products and views in your existing data lake(house). See the [examples](https://docs.datasqrl.com/docs/intro/examples.md) for both styles.
+No. Operational means data that moves between systems and is served to consumers, in real time or in batches. Batch ETL into Iceberg is in scope. Modeling inside a warehouse is not.
+
+The same SQL runs as a streaming or a batch pipeline, depending on the [Flink runtime mode](https://docs.datasqrl.com/docs/configuration-engine/flink.md). Batch pipelines can be split into [sequential sub-batches](https://docs.datasqrl.com/docs/sqrl-language.md#next_batch). A common pattern is batch processing into Iceberg tables that are queried through DuckDB or Snowflake. You can also use DataSQRL to build data products and views in your existing data lake(house). See the [examples](https://docs.datasqrl.com/docs/intro/examples.md) for both styles.
 
 ## Does it work with our existing infrastructure?
 
@@ -4636,6 +5157,8 @@ A [semantic data catalog](https://docs.datasqrl.com/docs/intro/examples.md) with
 # Deep Dive: How DataSQRL Works
 
 Source: https://docs.datasqrl.com/docs/deepdive
+
+The compiler checks the pipeline across every system before deployment, because in an operational pipeline a mismatch between systems fails in production, not in a test query.
 
 The DataSQRL `compile` command executes the following steps:
 
@@ -4721,6 +5244,7 @@ The planner consists of the following components.
 ### Packager
 
 The packager populates the `build/` directory with the files of the local project and the packages included through the `script.include` configuration option, each under its own namespace.
+It follows symbolic links that stay inside the workspace and skips the others, with a warning unless the link is in a hidden folder such as `.claude`.
 It writes the merged configuration to `build/package.json`.
 
 As part of this process, the packager executes the following preprocessors:
@@ -4838,4 +5362,4 @@ Rows that a 0.11 deployment already stored keep the keys computed by `hash_colum
 - **Stream tables without a primary key:** rows that are processed again after the upgrade are stored a second time, for example when the job starts without a savepoint, restores an older checkpoint, or Kafka offsets are reset. Restore the job from a savepoint taken when stopping the 0.11 job, or rebuild these tables as well.
 - **Tables with nullable primary key columns:** the first update of an existing row after the upgrade stores a new row, and the old row stays. Rebuild these tables by emptying them and processing their input again from the start.
 
-The key change itself only renames the function in the compiled Flink plan, so it does not affect whether a savepoint can be restored. Compare `flink-compiled-plan.json` between the versions to check the other changes.
+The key change itself only renames the function in the compiled Flink plan, so it does not affect whether a savepoint can be restored. To check the other changes, compile with `--check-state-upgrade-from` and the 0.11 build folder (see [Upgrading from a Savepoint](https://docs.datasqrl.com/docs/compilation-output.md#upgrading-from-a-savepoint)).
