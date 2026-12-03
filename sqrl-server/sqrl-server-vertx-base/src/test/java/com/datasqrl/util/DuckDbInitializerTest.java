@@ -19,9 +19,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.datasqrl.server.config.JdbcConfig;
+import com.datasqrl.server.config.JdbcConfig.IcebergCatalogConfig;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -130,6 +132,166 @@ class DuckDbInitializerTest {
     assertThatThrownBy(() -> buildWithEndpoint(false, "http://s3mock:9090"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("use-credential-chain");
+  }
+
+  @Test
+  void givenGlueCatalog_whenBuildInitSql_thenAttachesItWithTheCredentialChainSecret() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setUseCredentialChain(true);
+    config.setIcebergCatalogs(List.of(glueCatalog("default_catalog", ":", null)));
+
+    var sql = new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR);
+
+    assertThat(sql)
+        .endsWith(
+            "LOAD aws;"
+                + "CREATE OR REPLACE SECRET sqrl_s3_credential_chain "
+                + "(TYPE S3, PROVIDER credential_chain, REFRESH auto);"
+                + "ATTACH IF NOT EXISTS ':' AS \"default_catalog\" "
+                + "(TYPE iceberg, ENDPOINT_TYPE 'glue', "
+                + "SECRET 'sqrl_s3_credential_chain', ACCESS_DELEGATION_MODE 'none');");
+  }
+
+  @Test
+  void givenGlueCatalogWithAccountAndRegion_whenBuildInitSql_thenSecretNamesTheRegion() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setUseCredentialChain(true);
+    config.setIcebergCatalogs(List.of(glueCatalog("lake", "123456789012", "eu-west-1")));
+
+    var sql = new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR);
+
+    assertThat(sql)
+        .contains(
+            "CREATE OR REPLACE SECRET sqrl_s3_credential_chain "
+                + "(TYPE S3, PROVIDER credential_chain, REFRESH auto, REGION 'eu-west-1');")
+        .contains(
+            "ATTACH IF NOT EXISTS '123456789012' AS \"lake\" "
+                + "(TYPE iceberg, ENDPOINT_TYPE 'glue', ");
+  }
+
+  @Test
+  void givenGlueCatalogWithoutCredentialChain_whenBuildInitSql_thenRejected() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setIcebergCatalogs(List.of(glueCatalog("lake", ":", null)));
+
+    assertThatThrownBy(() -> new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("use-credential-chain");
+  }
+
+  @Test
+  void givenRestCatalog_whenBuildInitSql_thenAttachesItWithoutAuthorization() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setIcebergCatalogs(List.of(restCatalog("sqrl_rest", "http://rest:8181", "s3://wh")));
+
+    var sql = new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR);
+
+    assertThat(sql)
+        .endsWith(
+            "LOAD iceberg;LOAD httpfs;"
+                + "ATTACH IF NOT EXISTS 's3://wh' AS \"sqrl_rest\" "
+                + "(TYPE iceberg, URI 'http://rest:8181', "
+                + "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');");
+  }
+
+  @Test
+  void givenRestCatalogWithoutWarehouse_whenBuildInitSql_thenAttachesEmptyPath() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setIcebergCatalogs(List.of(restCatalog("sqrl_rest", "http://rest:8181", null)));
+
+    assertThat(new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR))
+        .contains(
+            "ATTACH IF NOT EXISTS '' AS \"sqrl_rest\" (TYPE iceberg, URI 'http://rest:8181', ");
+  }
+
+  @Test
+  void givenCatalogBeforeOtherExtensionSettings_whenBuildInitSql_thenAttachFollowsTheSecret() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setUseCredentialChain(true);
+    config.setUseDiskCache(true);
+    config.setIcebergCatalogs(List.of(restCatalog("sqrl_rest", "http://rest:8181", null)));
+
+    var sql = new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR);
+
+    assertThat(sql.indexOf("CREATE OR REPLACE SECRET"))
+        .isLessThan(sql.indexOf("ATTACH "))
+        .isPositive();
+    assertThat(sql).endsWith("ACCESS_DELEGATION_MODE 'none');LOAD cache_httpfs;");
+  }
+
+  @Test
+  void givenMaxTableStaleness_whenBuildInitSql_thenAttachSetsIt() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setMaxTableStaleness("5 seconds");
+    config.setIcebergCatalogs(List.of(restCatalog("sqrl_rest", "http://rest:8181", null)));
+
+    assertThat(new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR))
+        .endsWith("ACCESS_DELEGATION_MODE 'none', MAX_TABLE_STALENESS '5 seconds');");
+  }
+
+  @Test
+  void givenQuotesInCatalogValues_whenBuildInitSql_thenEscaped() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setMaxTableStaleness("1' second");
+    config.setIcebergCatalogs(List.of(restCatalog("my\"cat", "http://rest:8181/'x", "wh'1")));
+
+    assertThat(new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR))
+        .endsWith(
+            "ATTACH IF NOT EXISTS 'wh''1' AS \"my\"\"cat\" "
+                + "(TYPE iceberg, URI 'http://rest:8181/''x', "
+                + "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', "
+                + "MAX_TABLE_STALENESS '1'' second');");
+  }
+
+  @Test
+  void givenCatalogWithoutExtensionDir_whenBuildInitSql_thenRejected() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setIcebergCatalogs(List.of(restCatalog("sqrl_rest", "http://rest:8181", null)));
+
+    assertThatThrownBy(() -> new DuckDbInitializer(config).buildInitSql(null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("DUCKDB_EXTENSIONS_DIR");
+  }
+
+  @Test
+  void givenRestCatalogWithoutUri_whenBuildInitSql_thenRejected() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setIcebergCatalogs(List.of(restCatalog("sqrl_rest", null, "s3://wh")));
+
+    assertThatThrownBy(() -> new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("uri");
+  }
+
+  @Test
+  void givenUnknownCatalogType_whenBuildInitSql_thenRejected() {
+    var catalog = restCatalog("lake", "http://rest:8181", null);
+    catalog.setType("hive");
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setIcebergCatalogs(List.of(catalog));
+
+    assertThatThrownBy(() -> new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("'hive'")
+        .hasMessageContaining("'lake'");
+  }
+
+  private static IcebergCatalogConfig glueCatalog(String alias, String account, String region) {
+    var catalog = new IcebergCatalogConfig();
+    catalog.setAlias(alias);
+    catalog.setType(IcebergCatalogConfig.TYPE_GLUE);
+    catalog.setAccount(account);
+    catalog.setRegion(region);
+    return catalog;
+  }
+
+  private static IcebergCatalogConfig restCatalog(String alias, String uri, String warehouse) {
+    var catalog = new IcebergCatalogConfig();
+    catalog.setAlias(alias);
+    catalog.setType(IcebergCatalogConfig.TYPE_REST);
+    catalog.setUri(uri);
+    catalog.setWarehouse(warehouse);
+    return catalog;
   }
 
   private static String buildWithEndpoint(boolean useCredentialChain, String endpoint) {

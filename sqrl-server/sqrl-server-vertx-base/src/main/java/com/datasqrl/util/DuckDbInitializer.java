@@ -18,6 +18,7 @@ package com.datasqrl.util;
 import static com.datasqrl.env.EnvVariableNames.DUCKDB_EXTENSIONS_DIR;
 
 import com.datasqrl.server.config.JdbcConfig;
+import com.datasqrl.server.config.JdbcConfig.IcebergCatalogConfig;
 import jakarta.annotation.Nullable;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -40,6 +41,8 @@ public final class DuckDbInitializer {
 
   private static final String INVALID_S3_ENDPOINT =
       "s3-endpoint must be an http:// or https:// URL, for example http://localhost:9090";
+
+  private static final String CREDENTIAL_CHAIN_SECRET = "sqrl_s3_credential_chain";
 
   private static final String CREDENTIAL_CHAIN_SECRET_OPTIONS =
       "TYPE S3, PROVIDER credential_chain, REFRESH auto";
@@ -83,6 +86,13 @@ public final class DuckDbInitializer {
 
     if (extensionDir != null) {
       addExtensions(joiner, extensionDir, s3EndpointOptions);
+    } else if (!config.getIcebergCatalogs().isEmpty()) {
+      // Without the iceberg extension no catalog is attached, and every query on its tables fails
+      throw new IllegalStateException(
+          "The DuckDB engine reads Iceberg tables through an attached catalog, which needs the"
+              + " DuckDB extensions. Set "
+              + DUCKDB_EXTENSIONS_DIR
+              + " to the directory they are installed in.");
     }
 
     return joiner.toString();
@@ -125,11 +135,17 @@ public final class DuckDbInitializer {
       // token. With REFRESH auto, DuckDB re-runs the chain when S3 rejects expired credentials.
       joiner.add("LOAD aws");
       joiner.add(
-          "CREATE OR REPLACE SECRET sqrl_s3_credential_chain ("
+          "CREATE OR REPLACE SECRET "
+              + CREDENTIAL_CHAIN_SECRET
+              + " ("
               + CREDENTIAL_CHAIN_SECRET_OPTIONS
               + s3EndpointOptions
+              + glueRegionOption()
               + ")");
     }
+
+    // Attached on the connection that runs the init SQL; its duplicates see the catalogs
+    config.getIcebergCatalogs().forEach(catalog -> joiner.add(attachStatement(catalog)));
 
     if (config.isUseDiskCache()) {
       joiner.add("LOAD cache_httpfs");
@@ -138,6 +154,74 @@ public final class DuckDbInitializer {
     if (config.isUseVersionGuessing()) {
       joiner.add("SET GLOBAL unsafe_enable_version_guessing = true");
     }
+  }
+
+  /**
+   * A Glue ATTACH takes its region from the secret. The credential chain finds one in {@code
+   * AWS_REGION}, so the secret names a region only when the catalog sets one.
+   */
+  private String glueRegionOption() {
+    return config.getIcebergCatalogs().stream()
+        .filter(catalog -> IcebergCatalogConfig.TYPE_GLUE.equals(catalog.getType()))
+        .map(IcebergCatalogConfig::getRegion)
+        .filter(StringUtils::isNotBlank)
+        .findFirst()
+        .map(region -> ", REGION " + sqlString(region))
+        .orElse("");
+  }
+
+  /**
+   * Builds the ATTACH of an Iceberg catalog. Data files are read with the credentials of the
+   * server, not with credentials the catalog hands out, hence {@code ACCESS_DELEGATION_MODE
+   * 'none'}.
+   *
+   * <p>{@code IF NOT EXISTS}: the server runs the init SQL once per API version, and with a file
+   * {@code url} every run opens the same database, where the first run already attached the alias.
+   */
+  private String attachStatement(IcebergCatalogConfig catalog) {
+    if (StringUtils.isBlank(catalog.getAlias())) {
+      throw new IllegalArgumentException("An Iceberg catalog needs an alias");
+    }
+
+    String path;
+    String options;
+    if (IcebergCatalogConfig.TYPE_GLUE.equals(catalog.getType())) {
+      if (!config.isUseCredentialChain()) {
+        throw new IllegalArgumentException("A Glue Iceberg catalog requires use-credential-chain");
+      }
+      path = StringUtils.defaultIfBlank(catalog.getAccount(), ":");
+      options = "ENDPOINT_TYPE 'glue', SECRET " + sqlString(CREDENTIAL_CHAIN_SECRET);
+    } else if (IcebergCatalogConfig.TYPE_REST.equals(catalog.getType())) {
+      if (StringUtils.isBlank(catalog.getUri())) {
+        throw new IllegalArgumentException("A REST Iceberg catalog needs a uri");
+      }
+      path = StringUtils.defaultString(catalog.getWarehouse());
+      // Without an authorization type, DuckDB asks the catalog for an OAuth2 token
+      options = "URI " + sqlString(catalog.getUri()) + ", AUTHORIZATION_TYPE 'none'";
+    } else {
+      throw new IllegalArgumentException(
+          "Unknown Iceberg catalog type '%s' of catalog '%s'"
+              .formatted(catalog.getType(), catalog.getAlias()));
+    }
+
+    var staleness =
+        StringUtils.isBlank(config.getMaxTableStaleness())
+            ? ""
+            : ", MAX_TABLE_STALENESS " + sqlString(config.getMaxTableStaleness());
+
+    return "ATTACH IF NOT EXISTS "
+        + sqlString(path)
+        + " AS "
+        + sqlIdentifier(catalog.getAlias())
+        + " (TYPE iceberg, "
+        + options
+        + ", ACCESS_DELEGATION_MODE 'none'"
+        + staleness
+        + ")";
+  }
+
+  private static String sqlIdentifier(String name) {
+    return '"' + name.replace("\"", "\"\"") + '"';
   }
 
   private static String sqlString(String value) {

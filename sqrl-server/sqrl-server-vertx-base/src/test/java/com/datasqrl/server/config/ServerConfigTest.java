@@ -17,7 +17,9 @@ package com.datasqrl.server.config;
 
 import static com.datasqrl.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
+import com.datasqrl.util.JsonUtils;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -325,6 +327,49 @@ class ServerConfigTest {
         parseDuckDbConfig(Map.of("url", "jdbc:duckdb:", "s3-endpoint", "http://s3mock:9090"));
 
     assertThat(duckDbConfig.getS3Endpoint()).isEqualTo("http://s3mock:9090");
+  }
+
+  @Test
+  void given_duckDbConfigWithoutIcebergCatalogs_when_parsed_then_listIsEmpty() {
+    var duckDbConfig = parseDuckDbConfig(Map.of("url", "jdbc:duckdb:"));
+
+    assertThat(duckDbConfig.getIcebergCatalogs()).isEmpty();
+    assertThat(duckDbConfig.getMaxTableStaleness()).isNull();
+  }
+
+  @Test
+  void given_duckDbConfigWithIcebergCatalogs_when_readWithEnv_then_resolvesPlaceholders()
+      throws Exception {
+    var configJson =
+        """
+        {"duckDbConfig": {
+          "url": "jdbc:duckdb:",
+          "use-credential-chain": true,
+          "max-table-staleness": "5 seconds",
+          "iceberg-catalogs": [
+            {"alias": "lake", "type": "glue", "account": ":", "region": "${GLUE_REGION}"},
+            {"alias": "sqrl_rest", "type": "rest", "uri": "${REST_URI}", "warehouse": "s3://wh"}
+          ]}}
+        """;
+    var env = Map.of("GLUE_REGION", "eu-west-1", "REST_URI", "http://rest:8181");
+
+    // The server reads vertx-config.json this way
+    Map<String, Object> configMap =
+        JsonUtils.getMapperWithEnvVarResolver(env).readValue(configJson, Map.class);
+    var duckDbConfig = ServerConfigUtil.fromConfigMap(configMap).getDuckDbConfig();
+
+    assertThat(duckDbConfig.getMaxTableStaleness()).isEqualTo("5 seconds");
+    assertThat(duckDbConfig.getIcebergCatalogs())
+        .extracting(
+            JdbcConfig.IcebergCatalogConfig::getAlias,
+            JdbcConfig.IcebergCatalogConfig::getType,
+            JdbcConfig.IcebergCatalogConfig::getAccount,
+            JdbcConfig.IcebergCatalogConfig::getRegion,
+            JdbcConfig.IcebergCatalogConfig::getUri,
+            JdbcConfig.IcebergCatalogConfig::getWarehouse)
+        .containsExactly(
+            tuple("lake", "glue", ":", "eu-west-1", null, null),
+            tuple("sqrl_rest", "rest", null, null, "http://rest:8181", "s3://wh"));
   }
 
   private static JdbcConfig.DuckDbConfig parseDuckDbConfig(Map<String, Object> duckDbConfig) {

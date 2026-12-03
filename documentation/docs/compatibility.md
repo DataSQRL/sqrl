@@ -19,6 +19,19 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 
 ## Upgrade Notes
 
+### Upgrading from 0.12
+
+DataSQRL 0.13 reads the Iceberg tables of an AWS Glue catalog, and of a REST catalog without authentication, through the catalog: the DuckDB engine attaches it when the server starts. 0.12 read each table with `iceberg_scan` from its directory under `warehouse`. See [Catalogs](configuration-engine/iceberg-query#catalogs) for which catalogs DuckDB attaches.
+
+After the upgrade, a server that reads one of these catalogs with DuckDB needs:
+
+- `DUCKDB_EXTENSIONS_DIR` pointing to the DuckDB extensions, as in the official images. Without it, 0.12 logged a warning and started.
+- A connection to the catalog: the connector's `uri` for REST, `glue.<region>.amazonaws.com/iceberg` for Glue.
+- For Glue, a region: the connector's `client.region`, or `AWS_REGION` or `AWS_DEFAULT_REGION` of the server.
+- For Glue, `glue:GetCatalog` on the catalog and `glue:GetTable` on the catalog, the database and the tables for the server's role. A database that Lake Formation governs needs more, see [Catalogs](configuration-engine/iceberg-query#catalogs).
+
+Without the extensions, the catalog, the Glue region or `glue:GetCatalog`, the server fails to start. For a Glue catalog the compiler now turns on `use-credential-chain`, and neither catalog needs `use-version-guessing` any more.
+
 ### Upgrading from 0.11
 
 DataSQRL 0.12.2+ computes the generated `__pk_hash` primary key column with `hash_key` instead of `hash_columns`, which 0.11 used.
