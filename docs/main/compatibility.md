@@ -11,6 +11,7 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 | 0.10.x   | 2.2.x     | 2.2+ <br /> 2.2.1 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.10+ <br /> 1.11.0 tested | 3+ <br /> 4.2.0 tested |
 | 0.11.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.11+ <br /> 1.11.0 tested | 3+ <br /> 4.2.0 tested |
 | 0.12.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.12+ <br /> 1.12.0 tested | 3+ <br /> 4.2.0 tested |
+| 0.13.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 18+ <br /> 18 tested | 0.8.0    | 1.12+ <br /> 1.12.0 tested | 4+ <br /> 4.2.0 tested |
 
 ## Upgrade Notes
 
