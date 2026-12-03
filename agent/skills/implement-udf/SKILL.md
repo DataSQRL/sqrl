@@ -26,7 +26,7 @@ You cannot build a Maven or Gradle project, so you cannot follow such a requirem
 ## Implement New UDF
 
 Follow these steps:
-- Initialize function with `/opt/agent/cmd.sh add-func -r <project-root> <function-name>` to create a scalar UDF. Append `--aggregate` to create an aggregate function. For a table or process table function, write the file yourself with the same two first lines. `-r` is the project root relative to `/workspace`, the same value you pass to `compile` and `test`, and not the current directory. It must stay inside `/workspace`: a root such as `../other` is rejected with `Project root must be inside the workspace`. Without `-r` the project root is `/workspace`.
+- Initialize function with `/opt/agent/cmd.sh add-func -r <project-root> <function-name>` to create a scalar UDF. Append `--aggregate` to create an aggregate function. For an async scalar, table or process table function, write the file yourself with the same two first lines. `-r` is the project root relative to `/workspace`, the same value you pass to `compile` and `test`, and not the current directory. It must stay inside `/workspace`: a root such as `../other` is rejected with `Project root must be inside the workspace`. Without `-r` the project root is `/workspace`.
 - New function implementation is added in the project's `functions/` folder with the name `<function-name>.java`
 - The generated file declares `//DEPS org.apache.flink:flink-table-common:<version>` with the compiler's Flink version. Keep this line: the UDF does not compile without it.
 - Import the function into the SQRL script as [Import a UDF](#import-a-udf) shows.
@@ -35,7 +35,7 @@ Follow these steps:
 
 Follow these steps:
 - Edit the `.java` file in the `functions/` folder
-- Try to use standard java libraries
+- Use the Java standard library, or a library that you declare with `//DEPS`, as [Libraries](#libraries) says
 - Use JBANG `//DEPS` to include dependencies, next to the generated `flink-table-common` one. Declare every library you import, even one that Flink already depends on: Flink's own dependencies are not bundled, and the compiler warns with `JBang UDFs use libraries that only come with the provided Flink dependencies` when a UDF uses one without declaring it
 - `compile`, `test` and `run` build the UDFs with JBang. A build failure stops the command with `[FATAL] Failed to build JBang UDF(s) [...]` followed by the javac output: fix the reported file and line before anything else
 - Implement tests for the function in the `main` method
@@ -59,6 +59,9 @@ The name of the jar file is not part of the import.
 ## Share Code Between UDFs
 
 Put shared code in a helper `.java` file in `functions/`, and name it in each UDF that uses it with `//SOURCES`. Write the helper without the `///usr/bin/env jbang` first line: DataSQRL treats only a file with that line as a UDF, and ignores the helper.
+
+- Declare each library of the helper with `//DEPS` in each UDF that names the helper, not in the helper. DataSQRL bundles only the `//DEPS` of UDF scripts, so a `//DEPS` line in the helper compiles, but the job fails with `NoClassDefFoundError`.
+- After you change a helper, delete `jbang-udfs.jar` next to the UDF scripts before `compile` or `test`. DataSQRL checks only the UDF scripts for changes, so it otherwise reuses the jar with the old helper code and shows `Skip building JBang UDFs, as a valid JBang JAR is already present`.
 
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
@@ -132,8 +135,8 @@ _Decisions := SELECT * FROM FirstStartReady(
 
 - `TABLE ... PARTITION BY <key>` gives the input table and the state key. The argument needs `SET_SEMANTIC_TABLE`.
 - `on_time => DESCRIPTOR(<time-column>)` names the event-time column. The argument needs `REQUIRE_ON_TIME` for timers.
-- The output starts with the partition column, then the PTF columns, then the time column.
-- Add a `primary_key` hint on the output. The planner cannot infer a key for PTF output, and a table without a key cannot be stored in the database.
+- The output starts with the partition column, then the PTF columns, then the time column `rowtime`. The `on_time` column (`log_time` in the example) is not in the output under its own name.
+- Add a `primary_key` hint on the output, with columns that are unique for each output row. The planner cannot infer a key for PTF output, and a table without a key cannot be stored in the database. The partition column alone is unique only when the PTF emits at most one row for each key, as in the example. Otherwise, give the PTF output a column that tells the rows of one key apart, such as the id of the input row, and add it to the key. Rows with the same key replace each other with no error. `rowtime` alone does not tell the rows apart, because two rows can have the same time.
 
 ## Where a Java Function Runs
 
