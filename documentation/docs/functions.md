@@ -39,8 +39,8 @@ SQRL discovers functions in your project and makes them available through `IMPOR
 
 Choose the authoring workflow that fits your function:
 
-* [JBang scripts](#jbang-scripts) are the quickest option for self-contained functions or functions with a small number of dependencies. DataSQRL builds them during compilation.
-* [Java projects](#java-projects) are appropriate for larger UDFs, shared source code, extensive testing, or an existing Maven or Gradle build. The JAR must be built and packaged manually!
+* [JBang scripts](#jbang-scripts) are the quickest option for self-contained functions, functions with a small number of dependencies, or functions that [share helper code](#shared-code). DataSQRL builds them during compilation.
+* [Java projects](#java-projects) are appropriate for larger UDFs, extensive testing, or an existing Maven or Gradle build. The JAR must be built and packaged manually!
 
 In both workflows, the function is imported by its project directory and class name, not by its Java package name. For example, a function placed in `usrlib/` is imported as:
 
@@ -118,7 +118,44 @@ public class TitleCase extends ScalarFunction {
 
 JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
 
-DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. Delete `jbang-udfs.jar` to force a rebuild. An [included project](configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
+DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. A change to a [helper file](#shared-code) alone does not trigger a rebuild. Delete `jbang-udfs.jar` to force a rebuild. An [included project](configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
+
+#### Shared Code
+
+To share code between JBang UDFs, put it in a helper `.java` file next to the scripts, and name the helper in each UDF that uses it with JBang's `//SOURCES` directive. Write the helper without the `///usr/bin/env jbang` first line, so that DataSQRL does not treat it as a UDF:
+
+```java
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//DEPS org.apache.flink:flink-table-common:2.3.0
+//SOURCES TextUtils.java
+
+import org.apache.flink.table.functions.ScalarFunction;
+
+public class Slug extends ScalarFunction {
+
+  public String eval(String value) {
+    return TextUtils.slug(value);
+  }
+}
+```
+
+DataSQRL reads `//DEPS` only from the UDF scripts, not from the helpers. Declare each library that a helper imports in each UDF that names the helper, or the deployed JAR does not bundle it. DataSQRL also checks only the UDF scripts for changes: delete `jbang-udfs.jar` after you change a helper.
+
+#### Process Table Functions
+
+A process table function (PTF) extends `ProcessTableFunction`. It reads a table, keeps state for each partition key, and can set event-time timers. Call it with named arguments, and give the partition key and the event-time column:
+
+```sql
+IMPORT usrlib.FirstStartReady;
+
+-- FirstStartReady emits at most one row for each workflow_id
+/*+primary_key(workflow_id) */
+Decisions := SELECT * FROM FirstStartReady(
+               event => TABLE WorkflowEvents PARTITION BY workflow_id,
+               on_time => DESCRIPTOR(log_time));
+```
+
+The output has the partition columns, then the columns of the PTF, then the event-time column `rowtime`. The planner cannot infer a primary key for the output, so add a `primary_key` hint with columns that are unique for each output row. The partition key alone is unique only when the PTF emits at most one row for each key. Otherwise, add a column of the PTF output that tells the rows of one key apart, such as the id of the input row. Rows with the same key replace each other in the database. `rowtime` alone does not tell the rows apart, because two rows can have the same time.
 
 ### Java Projects
 
