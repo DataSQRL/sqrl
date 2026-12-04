@@ -53,10 +53,12 @@ Apache Kafka is a streaming data platform that serves as the log engine in DataS
 
 ## Feedback Loops
 
-An `EXPORT` statement without the `log.` or `logger.` prefix writes directly into a table, for example `EXPORT Orders TO Events` when `Events` is a mutation table. The exported query can also read the table that it writes. This works for a mutation table and for an external `kafka-safe` table. Flink then reads its own output again, so make sure that the loop stops:
+An `EXPORT` statement without the `log.`, `logger.` or `print.` prefix writes directly into a table, for example `EXPORT Orders TO Events` when `Events` is a mutation table. The exported query can also read the table that it writes. This works for a mutation table and for an external `kafka-safe` table. Flink then reads its own output again, so make sure that the loop stops:
 
-- The loop stops when each step writes a different kind of row than it reads, or writes only rows that do not exist yet.
-- The loop never stops when the query writes rows that pass its own filter again. The compiler does not detect this case. The compile passes, and the topic grows without limit.
+- Follow each kind of row through every export that reads the table. The loop stops when no path leads back to a kind that an earlier step reads. For example, `PLACED` → `CONFIRMED` → `SHIPPED` stops.
+- The loop never stops when a path leads back. This includes one query that writes rows that pass its own filter again, such as `_Echo` below. It also includes two steps such as `PLACED` → `CONFIRMED` and `CONFIRMED` → `PLACED`, although each step writes a different kind than it reads. The compiler does not detect either case. The compile passes, and the topic grows without limit.
+- With a `PRIMARY KEY`, make sure that each step writes a new key. A step that writes the key of the row that it reads replaces that row, and the loop can delete it. The `test` command still passes. Export a `DISTINCT` table on the new key, because Flink rejects a direct export whose upsert key differs from the primary key. For an event log where each step writes a new event for the same entity, use a table without a `PRIMARY KEY`.
+- The export does not fill a `uuid` metadata column. The server fills it only for API writes, so a step that selects the id column copies the id of the row that it reads. Give the new row its own id, or leave the id column out.
 
 ```sql
 /*+engine(kafka) */
@@ -81,9 +83,16 @@ Choose the table of the loop from what the design needs:
 | The design needs | Use |
 |---|---|
 | Only the API and the script write the table. Order by the record timestamp is enough. | A mutation table. The API writes into it directly, and the script exports into it. |
-| Other jobs also write the topic, or the design orders ties by Kafka offset, needs the broker's append time (`LogAppendTime`), or needs the idle advance of the `kafka-safe` source watermark | An external `kafka-safe` table. API writes go into a mutation table, and an `EXPORT` statement copies them into the external table. |
+| Other jobs also write the topic, or the design orders ties by Kafka offset | An external `kafka-safe` table. API writes go into a mutation table, and an `EXPORT` statement copies them into the external table. |
 
-A mutation table cannot read the Kafka offset: its metadata columns accept only `uuid`, `timestamp` and `auth.<claim>`. The Kafka engine sets only `cleanup.policy` and `retention.ms` on the topics that it creates, so a mutation topic keeps the broker's default timestamp type, normally `CreateTime`. Its `timestamp` column then holds the time that each writer sets, not the time that the broker appends the record.
+A mutation table has no column for the Kafka offset. Its `METADATA FROM` columns accept only `uuid`, `timestamp` and `auth.<claim>`, so `METADATA FROM 'offset'` fails the compile. Use an external `kafka-safe` table when the design needs the offset.
+
+The `timestamp` column of a mutation table holds the Kafka record timestamp. Its value depends on where the topic runs:
+
+- In DataSQRL Cloud, mutation topics use `LogAppendTime`. The broker sets the timestamp when it stores the record, also for the rows that an `EXPORT` writes.
+- In the local `run` and `test` commands, the topics use the broker default, usually `CreateTime`. The writer sets the timestamp. An `EXPORT` that selects `event_time` gives the new row the time of the row that it reads.
+
+A mutation table uses the `kafka-safe` connector, so `use-source-watermark` and idle advance also work on it.
 
 ## Key and Value Formats
 
