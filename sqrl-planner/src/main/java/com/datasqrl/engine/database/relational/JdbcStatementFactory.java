@@ -20,6 +20,7 @@ import com.datasqrl.planner.dag.plan.MaterializationStagePlan.Query;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import org.apache.calcite.sql.SqlOperator;
 
 public interface JdbcStatementFactory {
 
@@ -34,6 +35,14 @@ public interface JdbcStatementFactory {
   }
 
   default boolean supportsQueries() {
+    return true;
+  }
+
+  /**
+   * @param operator the operator of a function call in a table or query
+   * @return whether the database can execute a call of the given function as this factory writes it
+   */
+  default boolean supportsFunction(SqlOperator operator) {
     return true;
   }
 

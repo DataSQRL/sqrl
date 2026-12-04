@@ -17,11 +17,17 @@ package com.datasqrl.engine.pipeline;
 
 import com.datasqrl.engine.EngineFeature;
 import com.datasqrl.engine.ExecutionEngine;
+import org.apache.calcite.sql.SqlOperator;
 
 public record EngineStage(String name, ExecutionEngine engine) implements ExecutionStage {
 
   @Override
   public boolean supportsFeature(EngineFeature capability) {
     return engine.supports(capability);
+  }
+
+  @Override
+  public boolean supportsFunction(SqlOperator operator) {
+    return engine.supportsFunction(operator);
   }
 }

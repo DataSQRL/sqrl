@@ -640,7 +640,7 @@ END
     {
       "name" : "jsonObjectAggTable",
       "type" : "VIEW",
-      "sql" : "CREATE OR REPLACE VIEW \"jsonObjectAggTable\"(\"agg\") AS SELECT \"jsonb_object_agg\"('key', \"name\") AS \"agg\"\nFROM \"Customer_1\"\nGROUP BY \"name\"",
+      "sql" : "CREATE OR REPLACE VIEW \"jsonObjectAggTable\"(\"agg\") AS SELECT JSONB_OBJECT_AGG('key', \"name\") AS \"agg\"\nFROM \"Customer_1\"\nGROUP BY \"name\"",
       "fields" : [
         {
           "name" : "agg",
@@ -922,7 +922,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"jsonb_object_agg\"('key', \"name\") AS \"agg\"\nFROM \"Customer_1\"\nGROUP BY \"name\"",
+              "sql" : "SELECT JSONB_OBJECT_AGG('key', \"name\") AS \"agg\"\nFROM \"Customer_1\"\nGROUP BY \"name\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,

@@ -26,6 +26,7 @@ import com.datasqrl.engine.database.relational.ddl.CreateIndexDDL;
 import com.datasqrl.engine.database.relational.ddl.InsertStatement;
 import com.datasqrl.engine.database.relational.ddl.PostgresCreateTableDdlFactory;
 import com.datasqrl.engine.database.relational.ddl.notify.CreateNotifyTriggerDDL;
+import com.datasqrl.function.CalciteFunctionUtil;
 import com.datasqrl.plan.index.IndexDefinition;
 import com.datasqrl.planner.dag.plan.MaterializationStagePlan.Query;
 import com.datasqrl.planner.hint.DataTypeHint;
@@ -44,6 +45,7 @@ import java.util.stream.Collectors;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.sql.SqlAlienSystemTypeNameSpec;
 import org.apache.calcite.sql.SqlDataTypeSpec;
+import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.parser.SqlParserPos;
 
 public class PostgresStatementFactory extends AbstractJdbcStatementFactory {
@@ -52,6 +54,16 @@ public class PostgresStatementFactory extends AbstractJdbcStatementFactory {
 
   private final int partitionTtlDivisor;
   private final EngineConfig engineConfig;
+
+  /**
+   * Calcite quotes the name of a Flink built-in function unless it is a SQL standard function name,
+   * and Postgres resolves a quoted name case-sensitively, so it never finds its own lower-case
+   * function for such a call.
+   */
+  @Override
+  protected boolean supportsUntranslatedBuiltInFunction(SqlOperator operator) {
+    return CalciteFunctionUtil.isNameWrittenUnquoted(operator);
+  }
 
   public PostgresStatementFactory(EngineConfig engineConfig) {
     super(Dialect.POSTGRES, new PostgresCreateTableDdlFactory(true));

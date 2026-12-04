@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import lombok.Getter;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.RelShuttleImpl;
 import org.apache.calcite.rel.logical.LogicalAggregate;
@@ -43,14 +44,21 @@ import org.apache.calcite.tools.Programs;
  */
 public class OperatorRuleTransformer {
 
+  @Getter private final Dialect dialect;
   private final Map<Name, OperatorRuleTransform> transformMap;
 
   public OperatorRuleTransformer(Dialect dialect) {
+    this.dialect = dialect;
     // Lookup all transformations for this dialect by service discovery
     this.transformMap =
         ServiceLoaderDiscovery.getAll(OperatorRuleTransform.class).stream()
             .filter(transform -> transform.getDialect() == dialect)
             .collect(Collectors.toMap(t -> Name.lower(t.getRuleOperatorName()), t -> t));
+  }
+
+  /** Whether this transformer rewrites calls of the given operator for its dialect. */
+  public boolean transforms(SqlOperator operator) {
+    return transformMap.containsKey(Name.lower(operator.getName()));
   }
 
   public RelNode convert(RelNode relNode) {

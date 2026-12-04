@@ -32,6 +32,6 @@ public class ConvertTzSqlTranslation extends DuckDbSqlTranslation {
 
   @Override
   public void unparse(SqlCall call, SqlWriter writer, int leftPrec, int rightPrec) {
-    PostgresLikeTranslations.convertTz(call, writer);
+    PostgresLikeTranslations.convertTz(call, writer, "STRFTIME", "%Y-%m-%d %H:%M:%S");
   }
 }

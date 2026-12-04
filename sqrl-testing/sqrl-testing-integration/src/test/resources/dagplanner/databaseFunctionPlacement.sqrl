@@ -1,0 +1,9 @@
+IMPORT ecommerceTs.customer;
+
+-- Postgres has no translation for REGEXP_COUNT, so Flink computes it before the table is stored
+CustomerEmail := SELECT customerid, email, REGEXP_COUNT(email, '\.') AS dots FROM Customer;
+
+-- TRANSLATE has a Postgres translation, so the query function can run in the database
+CustomerByTranslatedEmail(email STRING NOT NULL) :=
+    SELECT customerid, TRANSLATE(email, '.', '_') AS email FROM CustomerEmail
+    WHERE TRANSLATE(email, '.', '_') = :email;

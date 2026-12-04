@@ -32,6 +32,6 @@ public class ConvertTzSqlTranslation extends PostgresSqlTranslation {
 
   @Override
   public void unparse(SqlCall call, SqlWriter writer, int leftPrec, int rightPrec) {
-    PostgresLikeTranslations.convertTz(call, writer);
+    PostgresLikeTranslations.convertTz(call, writer, "TO_CHAR", "YYYY-MM-DD HH24:MI:SS");
   }
 }
