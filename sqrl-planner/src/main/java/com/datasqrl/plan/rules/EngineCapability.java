@@ -16,6 +16,7 @@
 package com.datasqrl.plan.rules;
 
 import com.datasqrl.engine.EngineFeature;
+import com.datasqrl.util.FunctionUtil;
 import org.apache.calcite.sql.SqlOperator;
 
 public interface EngineCapability {
@@ -39,7 +40,7 @@ public interface EngineCapability {
 
     @Override
     public String getName() {
-      return function.getName() + " (function)";
+      return FunctionUtil.getSqlName(function) + " (function)";
     }
 
     @Override

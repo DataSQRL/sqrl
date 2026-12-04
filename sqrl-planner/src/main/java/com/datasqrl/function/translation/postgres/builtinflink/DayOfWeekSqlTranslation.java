@@ -33,9 +33,14 @@ public class DayOfWeekSqlTranslation extends PostgresSqlTranslation {
   @Override
   public void unparse(SqlCall call, SqlWriter writer, int leftPrec, int rightPrec) {
     var typeLit = (SqlLiteral) call.operand(0);
-    SqlStdOperatorTable.EXTRACT.unparse(writer, call, leftPrec, rightPrec);
-    if ("DOW".equals(typeLit.toValue())) {
-      writer.print("+ 1");
+    if (!"DOW".equals(typeLit.toValue())) {
+      SqlStdOperatorTable.EXTRACT.unparse(writer, call, leftPrec, rightPrec);
+      return;
     }
+    // Flink counts the days of the week from 1, Postgres from 0
+    var frame = writer.startList("(", ")");
+    SqlStdOperatorTable.EXTRACT.unparse(writer, call, 0, 0);
+    writer.print("+ 1");
+    writer.endList(frame);
   }
 }

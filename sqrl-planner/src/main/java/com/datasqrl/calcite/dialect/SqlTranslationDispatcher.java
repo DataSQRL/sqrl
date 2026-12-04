@@ -24,10 +24,11 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.SqlWriter;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
-final class SqlTranslationDispatcher {
+public final class SqlTranslationDispatcher {
 
   private static final Map<Dialect, Map<String, SqlTranslation>> DIALECT_TRANSLATIONS =
       Map.copyOf(
@@ -41,6 +42,13 @@ final class SqlTranslationDispatcher {
                               translation -> operatorKey(translation.getOperator().getName()),
                               translation -> translation),
                           Map::copyOf))));
+
+  /** Whether calls of the given operator are translated when they are written in the dialect. */
+  public static boolean hasTranslation(Dialect dialect, SqlOperator operator) {
+    return DIALECT_TRANSLATIONS
+        .getOrDefault(dialect, Map.of())
+        .containsKey(operatorKey(operator.getName()));
+  }
 
   static boolean tryUnparseTranslatedCall(
       Dialect dialect, SqlCall call, SqlWriter writer, int leftPrec, int rightPrec) {

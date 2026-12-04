@@ -19,12 +19,15 @@ import com.datasqrl.function.CalciteFunctionUtil;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.calcite.sql.SqlBasicCall;
+import org.apache.calcite.sql.SqlBasicTypeNameSpec;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlDataTypeSpec;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlWriter;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
+import org.apache.calcite.sql.type.SqlTypeName;
 
 public final class PostgresLikeTranslations {
 
@@ -36,18 +39,34 @@ public final class PostgresLikeTranslations {
     writer.endFunCall(arrayPrepend);
   }
 
-  public static void convertTz(SqlCall call, SqlWriter writer) {
+  /**
+   * Flink's {@code CONVERT_TZ(dt, srcTz, destTz)} reads the string {@code dt} as a timestamp in
+   * {@code srcTz} and returns it in {@code destTz} as a {@code yyyy-MM-dd HH:mm:ss} string, which
+   * the given function writes with the given format.
+   */
+  public static void convertTz(
+      SqlCall call, SqlWriter writer, String formatFunction, String format) {
     var dt = call.operand(0);
     var srcTz = call.operand(1);
     var destTz = call.operand(2);
+    var formatCall = writer.startFunCall(formatFunction);
     var paren = writer.startList("(", ")");
-    writer.keyword("TIMESTAMP");
-    dt.unparse(writer, 0, 0);
+    SqlStdOperatorTable.CAST
+        .createCall(
+            SqlParserPos.ZERO,
+            dt,
+            new SqlDataTypeSpec(
+                new SqlBasicTypeNameSpec(SqlTypeName.TIMESTAMP, SqlParserPos.ZERO),
+                SqlParserPos.ZERO))
+        .unparse(writer, 0, 0);
     writer.keyword("AT TIME ZONE");
     srcTz.unparse(writer, 0, 0);
     writer.endList(paren);
     writer.keyword("AT TIME ZONE");
     destTz.unparse(writer, 0, 0);
+    writer.sep(",", true);
+    SqlLiteral.createCharString(format, SqlParserPos.ZERO).unparse(writer, 0, 0);
+    writer.endFunCall(formatCall);
   }
 
   public static void e(SqlWriter writer, int leftPrec, int rightPrec) {

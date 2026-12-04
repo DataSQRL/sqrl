@@ -29,6 +29,17 @@ import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class FunctionUtil {
 
+  /**
+   * The name that SQL calls the operator by, which differs from its name for a few Flink built-in
+   * functions, e.g. {@code TRANSLATE} is {@code TRANSLATE3}.
+   */
+  public static String getSqlName(SqlOperator operator) {
+    return getBridgedFunction(operator)
+        .filter(BuiltInFunctionDefinition.class::isInstance)
+        .map(definition -> ((BuiltInFunctionDefinition) definition).getSqlName())
+        .orElse(operator.getName());
+  }
+
   public static String getFunctionName(FunctionDefinition fnDef) {
     if (fnDef instanceof BuiltInFunctionDefinition builtInFnDef) {
       return builtInFnDef.getName();
