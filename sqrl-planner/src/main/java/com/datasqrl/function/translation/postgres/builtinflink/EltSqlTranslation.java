@@ -20,10 +20,14 @@ import com.datasqrl.function.translation.PostgresSqlTranslation;
 import com.datasqrl.function.translation.SqlTranslation;
 import com.google.auto.service.AutoService;
 import java.util.ArrayList;
+import org.apache.calcite.sql.SqlBasicTypeNameSpec;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlDataTypeSpec;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlWriter;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
+import org.apache.calcite.sql.type.SqlTypeName;
 
 @AutoService(SqlTranslation.class)
 public class EltSqlTranslation extends PostgresSqlTranslation {
@@ -35,13 +39,19 @@ public class EltSqlTranslation extends PostgresSqlTranslation {
   @Override
   public void unparse(SqlCall call, SqlWriter writer, int leftPrec, int rightPrec) {
     var operands = new ArrayList<>(call.getOperandList());
-    var idx = (SqlLiteral) operands.remove(0);
-    var idxVal = idx.intValue(false);
+    var idx = operands.remove(0);
+    // A Postgres array subscript has to be an integer, and ELT also takes a BIGINT index
+    if (!(idx instanceof SqlLiteral)) {
+      idx =
+          SqlStdOperatorTable.CAST.createCall(
+              SqlParserPos.ZERO,
+              idx,
+              new SqlDataTypeSpec(
+                  new SqlBasicTypeNameSpec(SqlTypeName.INTEGER, SqlParserPos.ZERO),
+                  SqlParserPos.ZERO));
+    }
 
-    // Postgres idx starts at 1
-    var idxLit = SqlLiteral.createExactNumeric(String.valueOf(idxVal + 1), SqlParserPos.ZERO);
-
-    // (ARRAY[...])[idx]
+    // (ARRAY[...])[idx], both ELT and Postgres arrays start at 1
     var paren = writer.startList("(", ")");
     writer.keyword("ARRAY");
     var argBrack = writer.startList("[", "]");
@@ -49,7 +59,7 @@ public class EltSqlTranslation extends PostgresSqlTranslation {
     writer.endList(argBrack);
     writer.endList(paren);
     var idxBrack = writer.startList("[", "]");
-    idxLit.unparse(writer, 0, 0);
+    idx.unparse(writer, 0, 0);
     writer.endList(idxBrack);
   }
 }

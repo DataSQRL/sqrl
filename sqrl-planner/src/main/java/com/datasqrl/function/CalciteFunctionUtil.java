@@ -24,23 +24,47 @@ import org.apache.calcite.sql.SqlAsOperator;
 import org.apache.calcite.sql.SqlBasicCall;
 import org.apache.calcite.sql.SqlBinaryOperator;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlFunction;
 import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.SqlOperatorBinding;
 import org.apache.calcite.sql.SqlUnresolvedFunction;
 import org.apache.calcite.sql.SqlWriter;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
 import org.apache.calcite.sql.type.ReturnTypes;
 import org.apache.calcite.sql.type.SqlReturnTypeInference;
 import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.calcite.sql.validate.SqlUserDefinedAggFunction;
+import org.apache.calcite.sql.validate.SqlValidatorUtil;
 import org.apache.calcite.util.Optionality;
 import org.apache.flink.table.functions.FunctionDefinition;
 
 @UtilityClass
 public class CalciteFunctionUtil {
+
+  /**
+   * Whether Calcite writes the operator's name without quotes when it unparses a call of it, as
+   * {@link org.apache.calcite.sql.SqlUtil#unparseFunctionSyntax} does for a function without an
+   * identifier and for a SQL standard function name.
+   */
+  public static boolean isNameWrittenUnquoted(SqlOperator operator) {
+    if (!(operator instanceof SqlFunction function)) {
+      return true;
+    }
+
+    var identifier = function.getSqlIdentifier();
+    if (identifier == null) {
+      return true;
+    }
+
+    var isUnquotedSimple = identifier.isSimple() && !identifier.getParserPosition().isQuoted();
+
+    return isUnquotedSimple && isStandardFunctionName(identifier);
+  }
 
   /**
    * Operator that is used generally for rex planning where no operand inference or return type
@@ -128,5 +152,12 @@ public class CalciteFunctionUtil {
         writer.print(")");
       }
     };
+  }
+
+  private static boolean isStandardFunctionName(SqlIdentifier identifier) {
+    var standardFunction =
+        SqlValidatorUtil.lookupSqlFunctionByID(SqlStdOperatorTable.instance(), identifier, null);
+
+    return standardFunction != null;
   }
 }

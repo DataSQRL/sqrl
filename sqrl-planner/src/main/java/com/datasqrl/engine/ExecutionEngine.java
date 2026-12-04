@@ -20,6 +20,7 @@ import java.util.EnumSet;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NonNull;
+import org.apache.calcite.sql.SqlOperator;
 
 /** Describes a physical execution engine and it's capabilities. */
 public interface ExecutionEngine extends IExecutionEngine {
@@ -29,6 +30,14 @@ public interface ExecutionEngine extends IExecutionEngine {
    * @return whether the engine supports the given {@link EngineFeature}
    */
   boolean supports(EngineFeature capability);
+
+  /**
+   * @param operator the operator of a function call in a table or query
+   * @return whether the engine can execute a call of the given function
+   */
+  default boolean supportsFunction(SqlOperator operator) {
+    return true;
+  }
 
   @AllArgsConstructor
   @Getter

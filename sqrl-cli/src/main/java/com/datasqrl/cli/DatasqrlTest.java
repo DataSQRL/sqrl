@@ -26,6 +26,13 @@ import com.datasqrl.compile.TestPlan;
 import com.datasqrl.config.PackageJson;
 import com.datasqrl.config.ProjectPaths;
 import com.datasqrl.engine.database.relational.JdbcStatement;
+import com.datasqrl.server.graphql.ModelContainer;
+import com.datasqrl.server.graphql.RootGraphQLModel.ArgumentLookupQueryCoords;
+import com.datasqrl.server.graphql.RootGraphQLModel.ArgumentParameter;
+import com.datasqrl.server.graphql.RootGraphQLModel.ParentParameter;
+import com.datasqrl.server.graphql.RootGraphQLModel.QueryParameterHandler;
+import com.datasqrl.server.graphql.RootGraphQLModel.SqlQuery;
+import com.datasqrl.server.jdbc.DatabaseType;
 import com.datasqrl.util.CmdUtils;
 import com.datasqrl.util.FlinkOperatorStatusChecker;
 import com.datasqrl.util.JsonUtils;
@@ -38,12 +45,16 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -79,6 +90,35 @@ public class DatasqrlTest {
 
   private static final String GRAPHQL_ENDPOINT = "http://localhost:8888/%s/graphql";
   private static final String SNAPSHOT_EXT = ".snapshot";
+  // Postgres' error codes for a parameter whose type it cannot determine (indeterminate datatype)
+  // or deduces inconsistently (ambiguous parameter)
+  private static final Set<String> UNDETERMINED_PARAMETER_TYPE = Set.of("42P18", "42P08");
+
+  /**
+   * The Postgres type of a parameter with the given SQL type, as the server binds it: the server
+   * converts the value to the Java class of the SQL type ({@code VertxParamArgumentTypeMapper}),
+   * and the Vert.x client prepares the query with the Postgres type of that class. Any other
+   * parameter is {@code unknown}, which Postgres infers from the query, because its class depends
+   * on the value or the client has no Postgres type for it.
+   */
+  private static final Map<String, String> POSTGRES_PARAMETER_TYPES =
+      Map.ofEntries(
+          Map.entry("SMALLINT", "int2"),
+          Map.entry("INTEGER", "int4"),
+          Map.entry("BIGINT", "int8"),
+          Map.entry("FLOAT", "float4"),
+          Map.entry("REAL", "float4"),
+          Map.entry("DOUBLE", "float8"),
+          Map.entry("BOOLEAN", "bool"),
+          Map.entry("DATE", "date"),
+          // The Postgres converter binds a TIMESTAMP as an OffsetDateTime
+          Map.entry("TIMESTAMP", "timestamptz"),
+          Map.entry("TIMESTAMP_WITH_LOCAL_TIME_ZONE", "timestamptz"),
+          Map.entry("TIMESTAMP_WITH_TIME_ZONE", "timestamptz"),
+          Map.entry("CHAR", "varchar"),
+          Map.entry("VARCHAR", "varchar"));
+
+  private static final String UNKNOWN_PARAMETER_TYPE = "unknown";
   private static final String CHECKPOINT_FAILURE_MANAGER_LOGGER =
       "org.apache.flink.runtime.checkpoint.CheckpointFailureManager";
 
@@ -280,7 +320,7 @@ public class DatasqrlTest {
       return;
     }
 
-    var jdbcResList = validateJdbcViews(testPlan.getJdbcViews());
+    var jdbcResList = validateJdbc(testPlan.getJdbcViews());
     testResults.addAll(jdbcResList);
 
     var gqlResList = executeAndSnapshotGraphqlQueries(testPlan.getQueries(), snapshotDir, 0);
@@ -373,8 +413,14 @@ public class DatasqrlTest {
     }
   }
 
-  private List<TestResult> validateJdbcViews(List<JdbcStatement> jdbcViews) {
-    if (jdbcViews.isEmpty()) {
+  /**
+   * Checks the Postgres views and prepares every Postgres query of the server, so that a query
+   * which Postgres cannot plan, e.g. because it calls a function that Postgres does not have, fails
+   * the test even when no test query reaches it.
+   */
+  private List<TestResult> validateJdbc(List<JdbcStatement> jdbcViews) {
+    var queries = readPostgresQueries(planDir, env);
+    if (jdbcViews.isEmpty() && queries.isEmpty()) {
       return List.of();
     }
 
@@ -396,11 +442,106 @@ public class DatasqrlTest {
           results.add(TestResult.Failure.jdbc(e));
         }
       }
+
+      queries.forEach((sql, query) -> prepareQuery(conn, sql, query).ifPresent(results::add));
     } catch (Exception e) {
       results.add(TestResult.Failure.jdbc(e));
     }
 
     return results;
+  }
+
+  /** A Postgres query of the server: the API field that runs it and its parameter types. */
+  record PostgresQuery(String field, List<String> parameterTypes) {}
+
+  /**
+   * @return the SQL of every Postgres query in vertx.json, mapped to the API field that runs it and
+   *     the Postgres types the server binds its parameters as
+   */
+  @SneakyThrows
+  static Map<String, PostgresQuery> readPostgresQueries(Path planDir, Map<String, String> env) {
+    var vertxJson = planDir.resolve("vertx.json");
+    var queries = new LinkedHashMap<String, PostgresQuery>();
+    if (!Files.exists(vertxJson)) {
+      return queries;
+    }
+
+    var models =
+        JsonUtils.getMapperWithEnvVarResolver(env)
+            .readValue(vertxJson.toFile(), ModelContainer.class)
+            .models;
+    if (models == null) {
+      return queries;
+    }
+
+    for (var model : models.values()) {
+      for (var coords : model.getQueries()) {
+        if (coords instanceof ArgumentLookupQueryCoords lookup
+            && lookup.getExec().getQuery() instanceof SqlQuery query
+            && query.getDatabase() == DatabaseType.POSTGRES) {
+          var postgresQuery =
+              new PostgresQuery(
+                  coords.getParentType() + "." + coords.getFieldName(),
+                  Objects.requireNonNullElse(
+                          query.getParameters(), List.<QueryParameterHandler>of())
+                      .stream()
+                      .map(DatasqrlTest::postgresParameterType)
+                      .toList());
+          Stream.of(
+                  query.getSql(),
+                  query.getEventTimesSql(),
+                  query.getCountSql(),
+                  query.getCountWithEventTimesSql())
+              .filter(Objects::nonNull)
+              .forEach(sql -> queries.putIfAbsent(sql, postgresQuery));
+        }
+      }
+    }
+
+    return queries;
+  }
+
+  private static String postgresParameterType(QueryParameterHandler parameter) {
+    String sqlType = null;
+    if (parameter instanceof ArgumentParameter argument) {
+      sqlType = argument.getSqlType();
+    } else if (parameter instanceof ParentParameter parent) {
+      sqlType = parent.getSqlType();
+    }
+    return sqlType == null
+        ? UNKNOWN_PARAMETER_TYPE
+        : POSTGRES_PARAMETER_TYPES.getOrDefault(sqlType, UNKNOWN_PARAMETER_TYPE);
+  }
+
+  /**
+   * @return the statement that prepares the query with the parameter types the server binds
+   */
+  static String prepareStatement(String sql, PostgresQuery query) {
+    var parameterTypes =
+        query.parameterTypes().isEmpty()
+            ? ""
+            : query.parameterTypes().stream().collect(Collectors.joining(", ", " (", ")"));
+    return "PREPARE sqrl_test_query" + parameterTypes + " AS " + sql;
+  }
+
+  /**
+   * Postgres parses the query and resolves its functions and types without running it. A parameter
+   * of unknown type that Postgres cannot infer from the query does not fail the test, as the server
+   * binds it with the type of its value.
+   */
+  private static Optional<TestResult> prepareQuery(
+      Connection conn, String sql, PostgresQuery query) {
+    try (var stmt = conn.createStatement()) {
+      stmt.execute(prepareStatement(sql, query));
+      stmt.execute("DEALLOCATE sqrl_test_query");
+      return Optional.empty();
+
+    } catch (SQLException e) {
+      if (UNDETERMINED_PARAMETER_TYPE.contains(e.getSQLState())) {
+        return Optional.empty();
+      }
+      return Optional.of(TestResult.Failure.jdbcQuery(query.field(), e));
+    }
   }
 
   private String getRequiredEnv(String envVarName) {
