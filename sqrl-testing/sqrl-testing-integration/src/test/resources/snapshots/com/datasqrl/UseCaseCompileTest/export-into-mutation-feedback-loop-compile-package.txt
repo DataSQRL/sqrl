@@ -1,0 +1,318 @@
+>>>inferred_schema.graphqls
+"An RFC-3339 compliant Full Date Scalar"
+scalar Date
+
+"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats"
+scalar DateTime
+
+"A JSON scalar"
+scalar JSON
+
+"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`."
+scalar LocalTime
+
+"A 64-bit signed integer"
+scalar Long
+
+type Mutation {
+  OrderEvents(event: OrderEventsInput!): OrderEventsResultOutput!
+}
+
+type OrderEvents {
+  order_id: String!
+  status: String!
+  event_time: DateTime!
+}
+
+input OrderEventsInput {
+  order_id: String!
+  status: String!
+}
+
+type OrderEventsResultOutput {
+  order_id: String!
+  status: String!
+  event_time: DateTime!
+}
+
+type Query {
+  OrderEvents(limit: Int = 10, offset: Int = 0): [OrderEvents!]
+}
+
+enum _McpMethodType {
+  NONE
+  TOOL
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
+}
+
+enum _RestMethodType {
+  NONE
+  GET
+  POST
+}
+
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
+
+>>>pipeline_explain.txt
+=== OrderEvents
+ID:          OrderEvents
+Type:        export
+Stage:       flink
+Connector:   kafka-safe
+--- definition ---
+Inputs:
+ - default_catalog.default_database._Confirmed
+
+=== OrderEvents
+ID:          default_catalog.default_database.OrderEvents
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   event_time
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - order_id: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - status: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.OrderEvents__base
+--- physical ---
+Table OrderEvents (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== _Confirmed
+ID:          default_catalog.default_database._Confirmed
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   event_time
+Row count:   ~2e7
+--- definition ---
+Schema:
+ - order_id: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - status: CHAR(9) CHARACTER SET "UTF-16LE" NOT NULL
+ - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.OrderEvents
+
+>>>flink-sql-no-functions.sql
+CREATE TABLE `OrderEvents` (
+  `order_id` STRING NOT NULL,
+  `status` STRING NOT NULL,
+  `event_time` TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+  WATERMARK FOR `event_time` AS `event_time` - INTERVAL '0.0' SECOND
+)
+WITH (
+  'connector' = 'kafka-safe',
+  'flexible-json.timestamp-format.standard' = 'ISO-8601',
+  'format' = 'flexible-json',
+  'properties.auto.offset.reset' = 'earliest',
+  'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_SERVERS}',
+  'properties.compression.type' = 'zstd',
+  'properties.group.id' = '${KAFKA_GROUP_ID}',
+  'topic' = 'OrderEvents'
+);
+CREATE VIEW `_Confirmed`
+AS
+SELECT `order_id`, 'CONFIRMED' AS `status`, `event_time`
+FROM `OrderEvents`
+WHERE `status` = 'PLACED';
+CREATE TABLE `OrderEvents_1` (
+  `order_id` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `status` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'IGNORE',
+  'table-name' = 'OrderEvents',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`OrderEvents_1`
+SELECT `order_id`, `status`, `event_time`, `hash_key`(`order_id`, `status`, `event_time`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`OrderEvents`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`OrderEvents`
+SELECT *
+FROM `default_catalog`.`default_database`.`_Confirmed`
+;
+END
+>>>kafka.json
+{
+  "topics" : [
+    {
+      "topicName" : "OrderEvents",
+      "tableName" : "OrderEvents",
+      "logicalName" : "OrderEvents",
+      "format" : "flexible-json",
+      "numPartitions" : 1,
+      "replicationFactor" : 3,
+      "type" : "MUTATION",
+      "messageKeys" : [ ],
+      "messageSchema" : "",
+      "config" : { }
+    }
+  ],
+  "testRunnerTopics" : [ ]
+}
+>>>postgres-schema.sql
+CREATE TABLE IF NOT EXISTS "OrderEvents" ("order_id" TEXT NOT NULL, "status" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"))
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "OrderEvents",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"order_id\", \"status\", \"event_time\"\nFROM \"OrderEvents\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        }
+      ],
+      "mutations" : [
+        {
+          "type" : "kafka",
+          "fieldName" : "OrderEvents",
+          "returnList" : false,
+          "topic" : "OrderEvents",
+          "keyColumns" : [ ],
+          "computedColumns" : {
+            "event_time" : {
+              "metadataType" : "TIMESTAMP",
+              "name" : "",
+              "required" : true
+            }
+          },
+          "transactional" : false,
+          "sinkConfig" : { }
+        }
+      ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetOrderEvents",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query OrderEvents($limit: Int = 10, $offset: Int = 0) {\nOrderEvents(limit: $limit, offset: $offset) {\norder_id\nstatus\nevent_time\n}\n\n}",
+            "queryName" : "OrderEvents",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/OrderEvents{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "order_id" : {
+                  "type" : "string"
+                },
+                "status" : {
+                  "type" : "string"
+                },
+                "event_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "AddOrderEvents",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "order_id" : {
+                  "type" : "string"
+                },
+                "status" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "order_id",
+                "status"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "mutation OrderEvents($order_id: String!, $status: String!) {\nOrderEvents(event: { order_id: $order_id, status: $status }) {\norder_id\nstatus\nevent_time\n}\n\n}",
+            "queryName" : "OrderEvents",
+            "operationType" : "MUTATION"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "POST",
+          "uriTemplate" : "mutations/OrderEvents",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "object",
+            "properties" : {
+              "order_id" : {
+                "type" : "string"
+              },
+              "status" : {
+                "type" : "string"
+              },
+              "event_time" : {
+                "type" : "string",
+                "format" : "date-time"
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Mutation {\n  OrderEvents(event: OrderEventsInput!): OrderEventsResultOutput!\n}\n\ntype OrderEvents {\n  order_id: String!\n  status: String!\n  event_time: DateTime!\n}\n\ninput OrderEventsInput {\n  order_id: String!\n  status: String!\n}\n\ntype OrderEventsResultOutput {\n  order_id: String!\n  status: String!\n  event_time: DateTime!\n}\n\ntype Query {\n  OrderEvents(limit: Int = 10, offset: Int = 0): [OrderEvents!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}
