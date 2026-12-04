@@ -17,8 +17,6 @@ package com.datasqrl.engine.database.relational;
 
 import static com.datasqrl.config.SqrlConstants.FLINK_DEFAULT_DATABASE;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_DATABASE_KEY;
-import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_IMPL_KEY;
-import static com.datasqrl.config.SqrlConstants.ICEBERG_GLUE_CATALOG_IMPL;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_WAREHOUSE_KEY;
 import static com.datasqrl.function.CalciteFunctionUtil.lightweightOp;
 import static com.google.common.base.Preconditions.checkArgument;
@@ -60,7 +58,11 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
 
   private final DuckDbMaterializedScanCtePlanner materializedScanCtePlanner;
 
-  public DuckDbStatementFactory(EngineConfig engineConfig) {
+  /** The Iceberg catalog that the server attaches, if any. */
+  private final Optional<DuckDbIcebergCatalog> attachedCatalog;
+
+  public DuckDbStatementFactory(
+      EngineConfig engineConfig, Optional<DuckDbIcebergCatalog> attachedCatalog) {
     super(
         Dialect.DUCKDB,
         new GenericCreateTableDdlFactory(
@@ -73,6 +75,7 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
         "'%s' must be a positive finite number",
         SCAN_CTE_CARDINALITY_DIVISOR);
     materializedScanCtePlanner = new DuckDbMaterializedScanCtePlanner(scanCteCardinalityDivisor);
+    this.attachedCatalog = attachedCatalog;
   }
 
   @Override
@@ -81,13 +84,10 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
   }
 
   /**
-   * DuckDB requires that we replace the tablescan with a function call that loads the iceberg
-   * table. This is done at the RelNode level.
-   *
-   * @param query
-   * @param withView
-   * @param tableIdMap
-   * @return
+   * DuckDB reads an Iceberg table in one of two ways. A table of the attached catalog keeps its
+   * table scan and is named {@code <alias>.<database>.<table>} by {@link #getTableNameMapping}.
+   * Every other table scan is replaced at the RelNode level with an {@code iceberg_scan} call on
+   * the table's directory.
    */
   @Override
   public QueryResult createQuery(
@@ -139,6 +139,48 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
         query.function());
   }
 
+  /** Names the tables of the attached catalog by catalog, database and table. */
+  @Override
+  protected Map<String, SqlIdentifier> getTableNameMapping(
+      Map<String, JdbcEngineCreateTable> tableIdMap) {
+    return tableIdMap.entrySet().stream()
+        .collect(
+            Collectors.toMap(Map.Entry::getKey, entry -> getTableIdentifier(entry.getValue())));
+  }
+
+  private SqlIdentifier getTableIdentifier(JdbcEngineCreateTable table) {
+    var connector = table.table().getConnectorOptions();
+
+    return getCatalog(table)
+        .map(
+            catalog ->
+                new SqlIdentifier(
+                    List.of(
+                        catalog.alias(),
+                        connector.getOrDefault(
+                            ICEBERG_CATALOG_DATABASE_KEY, FLINK_DEFAULT_DATABASE),
+                        table.tableName()),
+                    SqlParserPos.ZERO))
+        .orElseGet(() -> new SqlIdentifier(table.tableName(), SqlParserPos.ZERO));
+  }
+
+  /**
+   * Returns the catalog a table is read through, or empty when it is read by path. The server
+   * attaches the catalog of the Iceberg connector only, so a table whose own options name another
+   * catalog cannot be read.
+   */
+  private Optional<DuckDbIcebergCatalog> getCatalog(JdbcEngineCreateTable table) {
+    var tableCatalog = DuckDbIcebergCatalog.of(table.table().getConnectorOptions());
+    checkArgument(
+        tableCatalog.isEmpty() || tableCatalog.equals(attachedCatalog),
+        "Table '%s' is in another Iceberg catalog than the '%s' connector configures. The DuckDB"
+            + " engine attaches the catalog of the connector only.",
+        table.tableName(),
+        IcebergEngineFactory.ENGINE_NAME);
+
+    return tableCatalog;
+  }
+
   private String toSql(RelNode relNode, Map<String, SqlIdentifier> tableNameMapping) {
     var rewrittenRelNode = dialectCallConverter.convert(relNode);
     return sqlConverters.convert(sqlConverters.convert(rewrittenRelNode, tableNameMapping));
@@ -149,7 +191,7 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
     throw new UnsupportedOperationException("DuckDB does not support indexes");
   }
 
-  private static class IcebergTableScanRewriter extends RelShuttleImpl {
+  private class IcebergTableScanRewriter extends RelShuttleImpl {
 
     private final Map<String, JdbcEngineCreateTable> tableIdMap;
     private final Set<String> materializedTableIds;
@@ -175,14 +217,15 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
         return scan;
       }
       var createTable = tableIdMap.get(tableId);
+      if (getCatalog(createTable).isPresent()) {
+        // Read through the attached catalog, under the name getTableNameMapping gives it
+        return scan;
+      }
       var connector = createTable.table().getConnectorOptions();
 
       var warehouse = connector.get(ICEBERG_WAREHOUSE_KEY);
       var databaseName =
           connector.getOrDefault(ICEBERG_CATALOG_DATABASE_KEY, FLINK_DEFAULT_DATABASE);
-      if (ICEBERG_GLUE_CATALOG_IMPL.equals(connector.get(ICEBERG_CATALOG_IMPL_KEY))) {
-        databaseName += ".db";
-      }
       var rexBuilder = new RexBuilder(new TypeFactory());
       if (warehouse.startsWith("file://")) {
         warehouse = warehouse.substring(7);

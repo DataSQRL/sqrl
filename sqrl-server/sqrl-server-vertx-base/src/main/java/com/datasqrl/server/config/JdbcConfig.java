@@ -19,6 +19,9 @@ import static com.google.common.base.Preconditions.checkNotNull;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+import java.util.List;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -73,5 +76,49 @@ public class JdbcConfig {
 
     @JsonProperty("max-temp-directory-size")
     private String maxTempDirectorySize = "4GB";
+
+    /**
+     * How long DuckDB reuses the table metadata it got from an attached catalog, as a DuckDB
+     * interval such as {@code 5 seconds}. {@code null} asks the catalog on every query.
+     */
+    @JsonProperty("max-table-staleness")
+    private String maxTableStaleness;
+
+    /**
+     * Iceberg catalogs to attach at startup. The compiler writes this list from the Iceberg
+     * connector; it is not a key of the package file.
+     */
+    @JsonProperty("iceberg-catalogs")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    private List<IcebergCatalogConfig> icebergCatalogs = List.of();
+  }
+
+  /** An Iceberg catalog that DuckDB reads tables through as {@code <alias>.<database>.<table>}. */
+  @Getter
+  @Setter
+  @NoArgsConstructor
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public static class IcebergCatalogConfig {
+
+    public static final String TYPE_GLUE = "glue";
+    public static final String TYPE_REST = "rest";
+
+    /** Name the catalog is attached under. */
+    private String alias;
+
+    /** {@link #TYPE_GLUE} or {@link #TYPE_REST}. */
+    private String type;
+
+    /** Glue: the AWS account id of the catalog, or {@code :} for the account of the caller. */
+    private String account;
+
+    /** Glue: region of the catalog; {@code null} takes the region of the AWS environment. */
+    private String region;
+
+    /** REST: URL of the catalog. */
+    private String uri;
+
+    /** REST: warehouse the catalog is asked for; may be {@code null}. */
+    private String warehouse;
   }
 }

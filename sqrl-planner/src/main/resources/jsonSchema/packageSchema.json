@@ -293,6 +293,10 @@
             "max-temp-directory-size": {
               "type": "string"
             },
+            "max-table-staleness": {
+              "description": "How long DuckDB reuses the table metadata it got from an attached Iceberg catalog, as a DuckDB interval such as '5 seconds'",
+              "type": "string"
+            },
             "scan-cte-cardinality-divisor": {
               "type": "integer",
               "exclusiveMinimum": 0

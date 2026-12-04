@@ -41,7 +41,10 @@ public class QueryEngineConfigConverter implements ServerConfigConverter {
       if (engineConf.get() instanceof EngineConfigImpl impl) {
         var engineConfigMap = impl.sqrlConfig.toMap();
 
-        var configNode = JsonUtils.MAPPER.valueToTree(engineConfigMap);
+        ObjectNode configNode = JsonUtils.MAPPER.valueToTree(engineConfigMap);
+        queryEngine
+            .derivedServerConfig()
+            .forEach((key, value) -> configNode.set(key, JsonUtils.MAPPER.valueToTree(value)));
         queryEngine
             .serverConfigName()
             .ifPresent(engineConfigName -> serverConfig.set(engineConfigName, configNode));

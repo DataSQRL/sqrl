@@ -18,6 +18,7 @@ package com.datasqrl.engine.database;
 import com.datasqrl.engine.EnginePhysicalPlan;
 import com.datasqrl.engine.ExecutionEngine;
 import com.datasqrl.planner.dag.plan.MaterializationStagePlan;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -30,4 +31,12 @@ public interface QueryEngine extends ExecutionEngine {
   EnginePhysicalPlan plan(MaterializationStagePlan stagePlan);
 
   Optional<String> serverConfigName();
+
+  /**
+   * Keys the engine derives at compile time for its server config. They are added to the engine
+   * config of the package under {@link #serverConfigName()} and replace keys of the same name.
+   */
+  default Map<String, Object> derivedServerConfig() {
+    return Map.of();
+  }
 }

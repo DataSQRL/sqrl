@@ -20,17 +20,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import com.datasqrl.config.ConnectorFactoryFactory;
+import com.datasqrl.config.ConnectorFactoryFactoryImpl;
 import com.datasqrl.error.CollectedException;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.util.ConfigLoaderUtils;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The check of {@code s3-endpoint} against {@code use-credential-chain} on merged packages. */
+/**
+ * The check of {@code s3-endpoint} against {@code use-credential-chain} on merged packages, and
+ * what the engine derives from the catalog of the Iceberg connector.
+ */
 class DuckDBEngineTest {
 
   @TempDir private Path tempDir;
@@ -62,6 +68,101 @@ class DuckDBEngineTest {
     createEngine("{\"url\": \"jdbc:duckdb:\", \"s3-endpoint\": \"\"}");
 
     assertThat(errors).isEmpty();
+  }
+
+  @Test
+  void givenGlueCatalog_whenDerivedServerConfig_thenAttachesItAndTurnsOnCredentialChain() {
+    var engine =
+        createEngineWithIcebergConnector(
+            "{\"catalog-impl\": \"org.apache.iceberg.aws.glue.GlueCatalog\","
+                + " \"catalog-name\": \"lake\", \"client.region\": \"${AWS_GLUE_REGION}\"}");
+
+    assertThat(engine.derivedServerConfig())
+        .containsOnly(
+            Map.entry(
+                "iceberg-catalogs",
+                List.of(
+                    Map.of(
+                        "alias", "lake",
+                        "type", "glue",
+                        "account", ":",
+                        "region", "${AWS_GLUE_REGION}"))),
+            Map.entry("use-credential-chain", true));
+    assertThat(errors).isEmpty();
+  }
+
+  @Test
+  void givenRestCatalog_whenDerivedServerConfig_thenAttachesItWithoutCredentialChain() {
+    var engine =
+        createEngineWithIcebergConnector(
+            "{\"catalog-type\": \"rest\", \"uri\": \"http://rest:8181\","
+                + " \"warehouse\": \"s3://warehouse/wh\"}");
+
+    assertThat(engine.derivedServerConfig())
+        .containsOnly(
+            Map.entry(
+                "iceberg-catalogs",
+                List.of(
+                    Map.of(
+                        "alias", "default_catalog",
+                        "type", "rest",
+                        "uri", "http://rest:8181",
+                        "warehouse", "s3://warehouse/wh"))));
+    assertThat(errors).isEmpty();
+  }
+
+  @Test
+  void givenHadoopCatalog_whenDerivedServerConfig_thenEmptyWithoutWarning() {
+    var engine = createEngineWithIcebergConnector("{\"warehouse\": \"/tmp/duckdb\"}");
+
+    assertThat(engine.derivedServerConfig()).isEmpty();
+    assertThat(errors).isEmpty();
+  }
+
+  @Test
+  void givenCatalogDuckDbCannotAttach_whenEngineCreated_thenWarnsAboutVersionGuessing() {
+    var engine =
+        createEngineWithIcebergConnector(
+            "{\"catalog-type\": \"hive\", \"uri\": \"thrift://metastore:9083\"}");
+
+    assertThat(engine.derivedServerConfig()).isEmpty();
+    assertThat(errors)
+        .singleElement()
+        .satisfies(
+            warning -> {
+              assertThat(warning.isWarning()).isTrue();
+              assertThat(warning.getMessage())
+                  .contains("'catalog-type': 'hive'")
+                  .contains("use-version-guessing");
+            });
+  }
+
+  @Test
+  void givenCatalogNamedLikeADuckDbCatalog_whenEngineCreated_thenRejected() {
+    assertThatThrownBy(
+            () ->
+                createEngineWithIcebergConnector(
+                    "{\"catalog-impl\": \"org.apache.iceberg.aws.glue.GlueCatalog\","
+                        + " \"catalog-name\": \"memory\"}"))
+        .isInstanceOf(CollectedException.class)
+        .hasMessageContaining("'memory'")
+        .hasMessageContaining("'catalog-name'");
+  }
+
+  /** Loads a package with the duckdb engine and the given iceberg connector. */
+  @SneakyThrows
+  private DuckDBEngine createEngineWithIcebergConnector(String icebergConnector) {
+    var packageFile = tempDir.resolve("package.json");
+    Files.writeString(
+        packageFile,
+        "{\"version\": \"1\", \"engines\": {\"duckdb\": {\"url\": \"jdbc:duckdb:\"}},"
+            + " \"connectors\": {\"iceberg\": "
+            + icebergConnector
+            + "}}");
+
+    var packageJson = ConfigLoaderUtils.loadUnresolvedConfig(errors, List.of(packageFile));
+
+    return new DuckDBEngine(packageJson, new ConnectorFactoryFactoryImpl(packageJson), errors);
   }
 
   /** Loads the package files as {@code sqrl compile} does, each with the given duckdb engine. */
