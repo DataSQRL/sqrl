@@ -94,6 +94,7 @@ Rules for writing the configuration files:
 * **Every independently compiled or tested project and sub-project MUST have a named package file for each environment it uses:** `<project-or-sub-project>-<env>-package.json` (for example, `fraud_store-test-package.json`). Do not use an unqualified standalone package file for a deployable sub-project. The name lets the agent's package-discovery fallback identify the package that belongs to each build.
 * If settings are common across environments or sibling sub-projects, share them through a `*-shared-package.json` base; keep only environment- or sub-project-specific settings in the named package files.
 * **Fix duplicated configuration:** move common settings to `<project>-shared-package.json` and retain only differing fields in `<project>-<env>-package.json`.
+* **Give every compiled combination an auth provider when the script reads a claim.** The compiler checks the merged files of each compile. A script with `METADATA FROM 'auth.<claim>'` fails to compile when the merged `engines.vertx.config` has no `auth` block. So put `auth` in the shared base, or in each overlay that compiles the script. Use `${...}` placeholders for values that differ per environment. This also applies when a deployment mounts its own `vertx-config.json`.
 
 ## Sub-projects (multiple deployments in one project)
 
@@ -221,7 +222,8 @@ Always read [Cloud Deployment Configuration](cloud-deployment.md) when configuri
       "v1": { //default API version
         "schema": "fraud_store-api/schema.v1.graphqls", // GraphQL schema defines the API
         "operations": ["fraud_store-api/operations.v1.graphql"], //List of GraphQL queries that define operations which are exposed as API endpoints
-        "openapi": "fraud_store-api/openapi.v1.json" //Optional OpenAPI baseline. See the /from-api skill
+        "openapi": "fraud_store-api/openapi.v1.json", //Optional OpenAPI baseline. See the /from-api skill
+        "mcp-apps": "fraud_store-api/apps-v1" //Optional directory of MCP apps (HTML UIs for MCP tools). See the /design-api skill
       }
     },
     "config": { //Arbitrary JSON object used by the mustache templating engine to instantiate SQRL file templating variables
@@ -231,11 +233,21 @@ Always read [Cloud Deployment Configuration](cloud-deployment.md) when configuri
 }
 ```
 
+### Paths
+
+Every path in `script` (`main`, `graphql`, `operations`, `database`, and the `schema`, `operations`, `openapi` and `mcp-apps` of an API version), the `package` of an include, and the test runner's `snapshot-folder` and `test-folder` is relative to the project root and must stay inside `/workspace`.
+
+* A path may leave the project to reach a sibling project in `/workspace`, e.g. `../shared/schema.graphqls`. Use `script.include` for the SQRL scripts of another project.
+* Never write an absolute path, and never a path that leads out of `/workspace`. The compile fails with `Value [<path>] for key [<key>] is not valid. A path must be relative to the project root and stay inside the workspace.` Fix the path in the package file.
+* The project root, given with `-r` or inferred from the package paths, must be inside `/workspace` too, and so must the package files you pass to the command.
+* Symbolic links are followed while they stay inside `/workspace`. A link that leads outside is skipped with `Skipped the symbolic link '<path>', because it leads outside the workspace` (without the warning in a hidden folder such as `.claude`), and its file is missing from the build. A path in the package file that points at such a link fails the compile like any path outside `/workspace`.
+* When a project includes or references a sibling project, the folder that holds both must be the mounted `/workspace`, and commands select the project with `-r <project>`. Tell the user to mount that folder when they run the `datasqrl/cmd` image themselves.
+
 ### API Versioning and Compatibility
 
-`script.api` serves one or more versioned APIs. Version keys must be `v` followed by a number (`v1`, `v2`); each version requires a `schema`, `operations`, or an `openapi` compatibility specification. SQRL infers the schema from the SQRL script when one is not configured, and generates an OpenAPI specification for every version. Set `openapi` to a previously generated specification when compilation must reject backward-incompatible API changes.
+`script.api` serves one or more versioned APIs. Version keys must be `v` followed by a number (`v1`, `v2`); each version requires a `schema`, `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. SQRL infers the schema from the SQRL script when one is not configured, and generates an OpenAPI specification for every version. Set `openapi` to a previously generated specification when compilation must reject backward-incompatible API changes. Set `mcp-apps` to the directory with the self-contained `.html` files of the version's MCP apps; there is no top-level `script.mcp-apps`.
 
-For one `v1` API only, the legacy top-level fields are also supported:
+For one `v1` API only, the legacy top-level fields are also supported. The top-level `operations` field is deprecated, so configure operations under `script.api` in new projects:
 
 ```json
 {
@@ -253,7 +265,7 @@ Use **either** top-level `graphql`/`operations` or `script.api`, never both. `sc
 ### Included Projects (`script.include`)
 
 Reuse scripts from **another SQRL project** (e.g. a shared data catalog) by declaring it under `script.include`. 
-Each key under `script.include` is the **namespace** the consumer imports it under; `package` is the path, **relative to the current project root**, to **any package JSON file at the included project's top level** (`package.json`, `<name>-shared-package.json`, …). DataSQRL takes that file's parent directory as the include root and walks it and all its subfolders, loading every `.sqrl` script under the namespace.
+Each key under `script.include` is the **namespace** the consumer imports it under; `package` is the path, **relative to the current project root**, to **any package JSON file at the included project's top level** (`package.json`, `<name>-shared-package.json`, …). DataSQRL takes that file's parent directory as the include root and walks it and all its subfolders, loading every `.sqrl` script under the namespace. The included project must be inside `/workspace` (see Paths).
 
 ```json
 "script": {
@@ -283,6 +295,7 @@ Example:
 - **Template values for the included scripts.** An included project's scripts may use `{{...}}` placeholders — variables such as `{{environment}}`, sections such as `{{#is_batch}}…{{/is_batch}}`. DataSQRL renders them from two sources: the `script.config` of the package file named in `package`, and the include entry's own `config`, which overrides it. Add `config` only when you have values to pass: it must hold at least one property, so an empty `{}` is rejected (`must have at least 1 properties at location [/script/include/<namespace>/config]`).
 - **Declare `script.include` in the config that declares `script.main`** — the base config (or, with a base shared by several sub-projects, each sub-project's file that declares its `script.main`). Overlays that only add engine or test-runner settings need no `script.include`.
 - **Declare only the projects this project actually needs**, not everything the repository happens to contain: every declared project is copied into `build/` at compile time, so an unnecessary declaration are expensive.
+- **`standalone` includes.** By default the consumer owns the included project's internal tables like its own. Set `"standalone": true` on the include entry only when the included project has its own deployment; it can go in the deployment's package file alone, but that entry must repeat the include's `package`, because every include entry requires it. Then the included project owns its internal **Kafka** tables, and its deployment writes what the statements it plans write: the compiler follows the imports of the `script.main` in the include's `package` file, so point `package` at the file that sets the deployment's `script.main`, not at a `<name>-shared-package.json` without one (the compiler then warns, and the consumer writes everything itself). That `script.main` must be a path inside the included project. The consumer reads the topics of the subscriptions that deployment exposes (`SUBSCRIBE` tables and the tables `SUBSCRIBE` functions read, in its main script and inline imports) instead of writing them, and skips the include's `EXPORT`/`INSERT` statements into the log, its internal Kafka tables and external tables, with a notice per statement. `kafka.json` lists the topics the consumer uses by name under `includedTopics`; their settings, such as the partition count, belong in the included project's own package files. Both projects must resolve the same topic names and key/value formats, and the `kafka` topic template must not use `${sqrl:table-id}`. Internal Iceberg tables are not covered yet. See *Standalone Includes* in the configuration docs.
 - At compile time the included project is **copied into `build/<namespace>/`** from which IMPORT statements are resolved. Invoke the `/implement-sqrl` skill (SQRL Language Spec → IMPORT Statement → Included projects / multi-project).
 
 ## Test Runner (`test-runner`)
@@ -341,7 +354,7 @@ Note that these connector templates apply to table definition managed by DataSQR
 }
 ```
 
-`logger` is `print` or `none`. `extended-scalar-types` enables extended generated GraphQL scalars. `compile-flink-plan` controls Flink physical-plan generation and is not supported for batch pipelines. `cost-model` is `DEFAULT`, `READ`, or `WRITE`.
+`logger` is `print` or `none`. `extended-scalar-types` enables extended generated GraphQL scalars. `compile-flink-plan` controls Flink physical-plan generation and is not supported for batch pipelines. `cost-model` is `DEFAULT`, `READ`, or `WRITE`, and the default is `DEFAULT`. `DEFAULT` favors Flink unless joins make Flink too expensive, `WRITE` always favors Flink, and `READ` always favors the database. The compiler assigns each table to the cheapest engine. An `/*+ engine(...) */` hint limits the engines that the compiler can pick. With `DEFAULT`, Flink and the database can have the same cost for a table. Then the compiler assigns the table to Flink. To see the engine of each table, read its `Stage:` line in `build/pipeline_explain.txt`.
 
 `explain` controls plan output under `build/`: use `sql`, `logical`, or `physical` to include each representation, and `sorted` for deterministic order. Although the current schema accepts `text` and `visual`, the current compiler configuration interface does not consume them; do not rely on those keys.
 
@@ -363,6 +376,24 @@ DataSQRL's authoritative API model is GraphQL; REST and MCP are generated from i
 * `OPS_ONLY`: explicit GraphQL operations only.
 
 `add-prefix` prefixes generated operation names to avoid collisions. `max-result-depth` controls generated REST/MCP result traversal depth, `default-limit` is the generated query limit, and `paginated-results: true` wraps multi-row query results in a page with pagination metadata.
+
+### Tags (`compiler.tags`)
+
+Configure tags only when the requirements ask the compiler to enforce data classification or similar tags, and use the tag names and values they define. When `compiler.tags` is present, the compiler validates the `@name` and `@name=value` tags in doc strings and propagates them from the tables a query reads to the table it defines. Without it, doc strings are plain text.
+
+```json
+{
+  "compiler": {
+    "tags": {
+      "classification": { "values": ["unclassified", "secret", "top_secret"] },
+      "gdpr": {},
+      "jurisdiction": { "required-columns": { "jurisdiction": "STRING" } }
+    }
+  }
+}
+```
+
+Each key is a tag name. `values` lists the allowed values from lowest to highest; a tag without `values`, like `gdpr`, is a boolean tag that is written `@gdpr`. `required-columns` maps each column that every table carrying the tag must have to its type. Tag names and values may only contain letters, digits, underscores and dashes, and are case-insensitive. A required column name matches a column ignoring case, unless it is in backticks, such as ``"`jurisdiction`": "STRING"``, which only matches the column with exactly that name. A plain name that matches several columns whose names differ only in case is a compile error. Values must be unique within a tag, also ignoring case, and so must required column names, unless both are in backticks. Put the tags in the shared base: combined package files merge them per tag. To write tags and `declassify` hints in scripts, invoke the `/implement-sqrl` skill (Tags in doc-strings). The compiler lists the tags of every table in `build/pipeline_explain.txt` and in the deployment plans of the database and Kafka, and the tags of the source, sink and public tables in the data contracts in `build/deploy/contracts`.
 
 ## Environment Variables (`${VAR}`)
 

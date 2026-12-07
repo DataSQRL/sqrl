@@ -15,7 +15,11 @@
  */
 package com.datasqrl.packager.preprocess;
 
-import static com.datasqrl.packager.preprocess.JBangPreprocessor.JBANG_FILE_SHA256;
+import static com.datasqrl.packager.preprocess.JBangJars.JBANG_FILE_SHA256;
+import static com.datasqrl.packager.preprocess.JBangJars.JBANG_JAR_FORMAT;
+import static com.datasqrl.packager.preprocess.JBangJars.JBANG_JAR_FORMAT_VERSION;
+import static com.datasqrl.packager.preprocess.JBangJars.JBANG_JAR_NAME;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -26,17 +30,22 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.datasqrl.error.ErrorCollector;
+import com.datasqrl.error.ErrorMessage;
 import com.datasqrl.packager.FilePreprocessingPipeline;
 import com.datasqrl.util.JBangRunner;
+import com.datasqrl.util.JBangRunner.UndeclaredDependency;
 import com.google.common.hash.Hashing;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import java.util.stream.StreamSupport;
 import org.apache.commons.exec.ExecuteException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +64,7 @@ class JBangPreprocessorTest {
   @Mock private FilePreprocessingPipeline.Context context;
 
   private JBangPreprocessor underTest;
+  private ErrorCollector errors;
   private Path libDir;
 
   @TempDir Path tempDir;
@@ -69,7 +79,8 @@ class JBangPreprocessorTest {
         .thenAnswer(inv -> tempDir.resolve((Path) inv.getArgument(0)));
     when(jBangRunner.isJBangAvailable()).thenReturn(true);
 
-    underTest = new JBangPreprocessor(jBangRunner, ErrorCollector.root());
+    errors = ErrorCollector.root();
+    underTest = new JBangPreprocessor(jBangRunner, errors);
   }
 
   @Test
@@ -81,7 +92,7 @@ class JBangPreprocessorTest {
     underTest.complete();
 
     verifyNoInteractions(context);
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
   }
 
   @Test
@@ -93,7 +104,7 @@ class JBangPreprocessorTest {
     underTest.complete();
 
     verifyNoInteractions(context);
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
   }
 
   @Test
@@ -114,7 +125,8 @@ class JBangPreprocessorTest {
   }
 
   @Test
-  void givenJbangJarWithMatchingFileHash_whenProcess_thenSkipsExport() throws IOException {
+  void givenJbangJarWithMatchingFileHash_whenProcess_thenSkipsExportAndRegistersCachedJar()
+      throws IOException {
     var content = validScalarFunctionContent();
     var javaFile = createJavaFile("TestClass.java", content);
     createJbangJar("SimpleUDF", sha256Hash(content));
@@ -122,7 +134,9 @@ class JBangPreprocessorTest {
     underTest.process(javaFile, context);
     underTest.complete();
 
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
+    verify(context).createNewBuildFile(Path.of("SimpleUDF.function.json"));
+    verify(context).copyToLib(tempDir.resolve(JBANG_JAR_NAME), JBANG_JAR_NAME);
   }
 
   @Test
@@ -134,6 +148,51 @@ class JBangPreprocessorTest {
     underTest.complete();
 
     verifyExportedFiles(javaFile);
+  }
+
+  @Test
+  void givenJbangJarWithMatchingFileHashInOlderFormat_whenProcess_thenExportsJar()
+      throws IOException {
+    var content = validScalarFunctionContent();
+    var javaFile = createJavaFile("TestClass.java", content);
+    // JARs built before the format was introduced bundle the provided dependencies
+    createJbangJar("SimpleUDF", sha256Hash(content), null);
+
+    underTest.process(javaFile, context);
+    underTest.complete();
+
+    verifyExportedFiles(javaFile);
+  }
+
+  @Test
+  void givenUdfUsingUndeclaredDependencies_whenComplete_thenWarns() throws IOException {
+    var javaFile = createJavaFile("SimpleUDF.java", validScalarFunctionContent());
+    when(jBangRunner.buildJar(any(), any()))
+        .thenReturn(
+            List.of(
+                new UndeclaredDependency(
+                    "commons-lang3-3.18.0.jar",
+                    new TreeSet<>(Set.of("org.apache.commons.lang3")),
+                    new TreeSet<>(Set.of("SimpleUDF"))),
+                new UndeclaredDependency(
+                    "icu4j-67.1.jar",
+                    new TreeSet<>(Set.of("com.ibm.icu.lang", "com.ibm.icu.text")),
+                    new TreeSet<>(Set.of("OtherUDF", "SimpleUDF")))));
+
+    underTest.process(javaFile, context);
+    underTest.complete();
+
+    assertThat(StreamSupport.stream(errors.spliterator(), false))
+        .filteredOn(ErrorMessage::isWarning)
+        .singleElement()
+        .extracting(ErrorMessage::getMessage)
+        .isEqualTo(
+            "JBang UDFs use libraries that only come with the provided Flink dependencies:"
+                + " commons-lang3-3.18.0.jar (org.apache.commons.lang3, used by SimpleUDF),"
+                + " icu4j-67.1.jar (com.ibm.icu.lang, com.ibm.icu.text, used by OtherUDF,"
+                + " SimpleUDF). The JBang JAR does not bundle them, and the Flink runtime might not"
+                + " provide them, so declare them with //DEPS.");
+    verify(context).createNewBuildFile(Path.of("SimpleUDF.function.json"));
   }
 
   @Test
@@ -203,7 +262,7 @@ class JBangPreprocessorTest {
     underTest.process(javaFile, context);
     underTest.complete();
 
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
     verifyNoInteractions(context);
   }
 
@@ -223,7 +282,7 @@ class JBangPreprocessorTest {
     underTest.process(javaFile, context);
     underTest.complete();
 
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
     verifyNoInteractions(context);
   }
 
@@ -240,7 +299,7 @@ class JBangPreprocessorTest {
     underTest.process(javaFile, context);
     underTest.complete();
 
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
     verifyNoInteractions(context);
   }
 
@@ -257,7 +316,7 @@ class JBangPreprocessorTest {
     underTest.process(javaFile, context);
     underTest.complete();
 
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
     verifyNoInteractions(context);
   }
 
@@ -266,7 +325,7 @@ class JBangPreprocessorTest {
     var javaFile = createJavaFile("FailingUDF.java", validScalarFunctionContent());
     doThrow(new ExecuteException("error: package org.apache.flink does not exist", 1))
         .when(jBangRunner)
-        .exportFatJar(any(), any());
+        .buildJar(any(), any());
 
     underTest.process(javaFile, context);
 
@@ -281,7 +340,7 @@ class JBangPreprocessorTest {
   @Test
   void givenIoExceptionDuringExport_whenComplete_thenThrowsFatalError() throws IOException {
     var javaFile = createJavaFile("IOFailUDF.java", validScalarFunctionContent());
-    doThrow(new IOException("IO failure")).when(jBangRunner).exportFatJar(any(), any());
+    doThrow(new IOException("IO failure")).when(jBangRunner).buildJar(any(), any());
 
     underTest.process(javaFile, context);
 
@@ -342,7 +401,7 @@ class JBangPreprocessorTest {
     underTest.process(javaFile, context);
     underTest.complete();
 
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
     verifyNoInteractions(context);
   }
 
@@ -358,7 +417,7 @@ class JBangPreprocessorTest {
     underTest.process(javaFile, context);
     underTest.complete();
 
-    verify(jBangRunner, never()).exportFatJar(any(), any());
+    verify(jBangRunner, never()).buildJar(any(), any());
     verifyNoInteractions(context);
   }
 
@@ -397,7 +456,7 @@ class JBangPreprocessorTest {
 
   private void verifyExportedFiles(Path... expectedFiles) throws IOException {
     verify(jBangRunner)
-        .exportFatJar(
+        .buildJar(
             argThat(
                 jBangFiles ->
                     jBangFiles.stream()
@@ -408,14 +467,21 @@ class JBangPreprocessorTest {
   }
 
   private void createJbangJar(String udfClassName, String sha256Hash) throws IOException {
+    createJbangJar(udfClassName, sha256Hash, JBANG_JAR_FORMAT_VERSION);
+  }
+
+  private void createJbangJar(String udfClassName, String sha256Hash, String format)
+      throws IOException {
     var manifest = new Manifest();
     manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+    if (format != null) {
+      manifest.getMainAttributes().putValue(JBANG_JAR_FORMAT, format);
+    }
     var attributes = new Attributes();
     attributes.putValue(JBANG_FILE_SHA256, sha256Hash);
     manifest.getEntries().put(udfClassName, attributes);
     try (var ignored =
-        new JarOutputStream(
-            Files.newOutputStream(tempDir.resolve(JBangPreprocessor.JBANG_JAR_NAME)), manifest)) {
+        new JarOutputStream(Files.newOutputStream(tempDir.resolve(JBANG_JAR_NAME)), manifest)) {
       // The manifest is sufficient for JBang JAR validity checks.
     }
   }

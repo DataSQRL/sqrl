@@ -1,3 +1,8 @@
+---
+title: "Default DataSQRL package.json Configuration"
+description: "The default DataSQRL package.json configuration that user configuration files are merged on top of, with the default value of every option."
+---
+
 # Default DataSQRL `package.json` Configuration
 
 The following is the [default configuration file](https://raw.githubusercontent.com/DataSQRL/sqrl/refs/heads/main/sqrl-planner/src/main/resources/default-package.json) that user provided configuration files are merged on top of. It provides the default values for all configuration options.
@@ -41,7 +46,15 @@ The following is the [default configuration file](https://raw.githubusercontent.
     },
     "postgres": {
       "partition-ttl-divisor": 100,
-      "partition-premake": 4
+      "partition-premake": 4,
+      "index-selection": {
+        "max-indexes": 8,
+        "max-index-columns": 3,
+        "max-filter-patterns": 50,
+        "min-cost-reduction": 0.05,
+        "small-table-row-limit": 100,
+        "min-distinct-count": 20
+      }
     },
     "kafka": {
       "retention": null,

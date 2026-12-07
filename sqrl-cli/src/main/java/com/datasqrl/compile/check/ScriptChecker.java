@@ -95,7 +95,9 @@ public class ScriptChecker {
               // Excluded from the sources, so that the build of the CLI is not copied
               request.projectRoot().resolve(SqrlConstants.BUILD_DIR_NAME),
               buildDir,
-              buildDir.resolve(SqrlConstants.DEPLOY_DIR_NAME));
+              buildDir.resolve(SqrlConstants.DEPLOY_DIR_NAME),
+              // The editor does not know the workspace that the CLI runs in
+              request.projectRoot().getRoot());
 
       try (var ctx = CompilerContexts.create(errors, dirs, config, request.goal(), false)) {
         sourceFiles = ctx.getBean(SourceFiles.class);
@@ -109,7 +111,7 @@ public class ScriptChecker {
               var testDir =
                   config
                       .getTestConfig()
-                      .getTestDir(request.projectRoot())
+                      .getTestDir(ctx.getBean(WorkspacePaths.class).projectPaths())
                       .filter(Files::isDirectory);
               ctx.getBean(CompilationProcess.class).executeCompilation(testDir);
             } else {
@@ -160,7 +162,8 @@ public class ScriptChecker {
         new Sqrl2FlinkSQLTranslator(
             ctx.getBean(WorkspacePaths.class),
             (FlinkStreamEngine) planner.getStreamStage().engine(),
-            config.getCompilerConfig());
+            config.getCompilerConfig(),
+            ctx.getBean(ErrorCollector.class));
     var catalog = Optional.<PlannedCatalog>empty();
     try {
       try {

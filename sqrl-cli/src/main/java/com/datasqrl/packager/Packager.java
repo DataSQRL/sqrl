@@ -15,9 +15,9 @@
  */
 package com.datasqrl.packager;
 
-import com.datasqrl.canonicalizer.NamePath;
 import com.datasqrl.compile.TestPlan;
 import com.datasqrl.config.PackageJson;
+import com.datasqrl.config.PackageJson.IncludeConfig;
 import com.datasqrl.config.SqrlConstants;
 import com.datasqrl.config.WorkspacePaths;
 import com.datasqrl.engine.EnginePhysicalPlan;
@@ -25,6 +25,7 @@ import com.datasqrl.engine.EnginePhysicalPlan.DeploymentArtifact;
 import com.datasqrl.engine.PhysicalPlan;
 import com.datasqrl.engine.PhysicalPlan.PhysicalStagePlan;
 import com.datasqrl.error.ErrorCollector;
+import com.datasqrl.packager.preprocess.JBangJars;
 import com.datasqrl.plan.MainScript;
 import com.datasqrl.util.FlinkCompileException;
 import com.datasqrl.util.SqrlObjectMapper;
@@ -39,6 +40,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.SneakyThrows;
@@ -59,8 +61,8 @@ public class Packager {
   private final SourceFiles sourceFiles;
 
   public void preprocess(ErrorCollector errors) {
-    // Validate main script
-    config.getScriptConfig().getMainScript();
+    // Check every configured path before the first one is read
+    workspacePaths.projectPaths().validate(config, errors);
     sourceFiles.clearBuildFiles();
     try {
       cleanDir(workspacePaths.buildDir());
@@ -71,12 +73,16 @@ public class Packager {
       // Preprocess included project(s) first if there are any
       var includes = config.getScriptConfig().getIncludeConfigs();
       for (var include : includes) {
-        var includePackage = basePath.resolve(include.getPackage());
-        var includePath = includePackage.getParent();
-        preprocessingPipeline.run(includePath, NamePath.of(include.getNamespace()), errors);
+        preprocessingPipeline.runInclude(
+            includeDir(include, errors), include.getNamespace(), errors);
       }
 
       preprocessingPipeline.run(basePath, errors);
+
+      var libDir = workspacePaths.getUdfPath();
+      var namespaces = includes.stream().map(IncludeConfig::getNamespace).toList();
+      JBangJars.warnIfBundledSeparately(libDir, externalIncludes(includes, errors), errors);
+      JBangJars.failOnConflictingUdfs(libDir, namespaces, errors);
 
       writePackageConfig();
     } catch (IOException e) {
@@ -84,8 +90,32 @@ public class Packager {
     }
   }
 
+  /**
+   * Returns the root directory of an included project, the directory of its package file, which
+   * must be inside the workspace.
+   */
+  private Path includeDir(IncludeConfig include, ErrorCollector errors) {
+    var key = "script.include.%s.package".formatted(include.getNamespace());
+    workspacePaths.projectPaths().resolve(key, include.getPackage(), errors);
+    // Not normalized: the SqrlPreprocessor finds the include of a script by the configured path
+    return workspacePaths.projectRoot().resolve(include.getPackage()).getParent();
+  }
+
+  /** Returns the namespaces of the included projects outside the project folder. */
+  private List<String> externalIncludes(List<IncludeConfig> includes, ErrorCollector errors) {
+    var projectDir = workspacePaths.projectRoot().toAbsolutePath().normalize();
+    return includes.stream()
+        .filter(
+            include ->
+                !includeDir(include, errors).toAbsolutePath().normalize().startsWith(projectDir))
+        .map(IncludeConfig::getNamespace)
+        .toList();
+  }
+
   @SneakyThrows
   public void postprocess(Path targetDir, PhysicalPlan plan, TestPlan testPlan) {
+    writeDataContracts(targetDir.resolve(SqrlConstants.CONTRACTS_DIR), plan.getDataContracts());
+
     Path planDir = targetDir.resolve(SqrlConstants.PLAN_DIR);
     Files.createDirectories(planDir);
     // We'll write a single asset for each folder in the physical plan stage, plus any deployment
@@ -99,6 +129,18 @@ public class Packager {
       SqrlObjectMapper.INSTANCE
           .writerWithDefaultPrettyPrinter()
           .writeValue(path.toFile(), testPlan);
+    }
+  }
+
+  /** Writes one file per data contract. A compilation without tables writes none. */
+  private void writeDataContracts(Path contractsDir, Map<String, String> contracts)
+      throws IOException {
+    if (contracts.isEmpty()) {
+      return;
+    }
+    Files.createDirectories(contractsDir);
+    for (var contract : contracts.entrySet()) {
+      writeTextToFile(contractsDir.resolve(contract.getKey()), contract.getValue());
     }
   }
 

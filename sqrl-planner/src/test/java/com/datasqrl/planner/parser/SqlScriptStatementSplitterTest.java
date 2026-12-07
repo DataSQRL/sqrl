@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.datasqrl.error.ErrorLocation.FileLocation;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SqlScriptStatementSplitterTest {
 
@@ -541,6 +543,47 @@ class SqlScriptStatementSplitterTest {
   }
 
   @Test
+  void givenReturnsOnItsOwnLine_whenSplitStatements_thenDoesNotSplitTheHeader() {
+    var script =
+        """
+        Recent(id BIGINT)
+          RETURNS (id BIGINT) := SELECT * FROM T WHERE id = :id;
+        Fn(
+          id BIGINT
+        )
+        RETURNS (id BIGINT) := SELECT * FROM T WHERE id = :id;
+        """;
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
+
+    assertThat(statements)
+        .extracting(ParsedObject::getFileLocation)
+        .containsExactly(new FileLocation(1, 1), new FileLocation(3, 1));
+    assertThat(missingDelimiters).isEmpty();
+  }
+
+  @Test
+  void givenMissingDelimiterBeforeTableNamedReturns_whenSplitStatements_thenSplitsAndReportsIt() {
+    var script =
+        """
+        A := SELECT * FROM T
+        Returns := SELECT * FROM A;
+        """;
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
+
+    assertThat(statements)
+        .extracting(ParsedObject::get)
+        .containsExactly("A := SELECT * FROM T;\n", "Returns := SELECT * FROM A;\n");
+    assertThat(missingDelimiters)
+        .containsExactly(
+            new SqlScriptStatementSplitter.MissingDelimiter(
+                new FileLocation(1, 1), new FileLocation(1, 21)));
+  }
+
+  @Test
   void givenDefinitionAfterTerminatedStatement_whenSplitStatements_thenReportsNoMissingDelimiter() {
     var script =
         """
@@ -552,6 +595,173 @@ class SqlScriptStatementSplitterTest {
     var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
 
     assertThat(statements).hasSize(2);
+    assertThat(missingDelimiters).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/*+ exec(database) */ B := SELECT * FROM A;",
+        "/* first */ /* second */ B := SELECT * FROM A;",
+        "B /* copy of A */ := SELECT * FROM A;",
+        "B(x INT /* the id */) := SELECT * FROM A WHERE id = :x;"
+      })
+  void givenCommentOnDefinitionLine_whenSplitStatements_thenSplitsAndReportsIt(String definition) {
+    var script = "A := SELECT * FROM T\n" + definition + "\n";
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
+
+    assertThat(statements)
+        .extracting(ParsedObject::get)
+        .containsExactly("A := SELECT * FROM T;\n", definition + "\n");
+    assertThat(missingDelimiters)
+        .containsExactly(
+            new SqlScriptStatementSplitter.MissingDelimiter(
+                new FileLocation(1, 1), new FileLocation(1, 21)));
+  }
+
+  @Test
+  void givenHintEndingOnDefinitionLine_whenSplitStatements_thenNextStatementStartsAtTheHint() {
+    var script =
+        """
+        A := SELECT * FROM T
+        /*+ exec(database)
+        */ B := SELECT * FROM A;
+        """;
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
+
+    assertThat(statements)
+        .extracting(ParsedObject::get)
+        .containsExactly(
+            "A := SELECT * FROM T;\n", "/*+ exec(database)\n*/ B := SELECT * FROM A;\n");
+    assertThat(statements)
+        .extracting(ParsedObject::getFileLocation)
+        .containsExactly(new FileLocation(1, 1), new FileLocation(2, 1));
+    assertThat(missingDelimiters)
+        .containsExactly(
+            new SqlScriptStatementSplitter.MissingDelimiter(
+                new FileLocation(1, 1), new FileLocation(1, 21)));
+  }
+
+  @Test
+  void givenCommentEndingOnDefinitionAfterDelimiter_whenSplitStatements_thenReportsNothing() {
+    var script =
+        """
+        A := SELECT * FROM T; /* note
+        */ B := SELECT * FROM A;
+        """;
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
+
+    assertThat(statements)
+        .extracting(ParsedObject::get)
+        .containsExactly("A := SELECT * FROM T;\n", "/* note\n*/ B := SELECT * FROM A;\n");
+    assertThat(statements)
+        .extracting(ParsedObject::getFileLocation)
+        .containsExactly(new FileLocation(1, 1), new FileLocation(1, 23));
+    assertThat(missingDelimiters).isEmpty();
+  }
+
+  @Test
+  void givenCommentAfterMissingDelimiter_whenSplitStatements_thenNextStatementStartsAtIt() {
+    var script =
+        """
+        A := SELECT * FROM T /* TODO: filter
+           by date */
+        B := SELECT * FROM A;
+        """;
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
+
+    assertThat(statements)
+        .extracting(ParsedObject::get)
+        .containsExactly(
+            "A := SELECT * FROM T;\n", "/* TODO: filter\n   by date */\nB := SELECT * FROM A;\n");
+    assertThat(statements)
+        .extracting(ParsedObject::getFileLocation)
+        .containsExactly(new FileLocation(1, 1), new FileLocation(1, 22));
+    assertThat(missingDelimiters)
+        .containsExactly(
+            new SqlScriptStatementSplitter.MissingDelimiter(
+                new FileLocation(1, 1), new FileLocation(1, 21)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "B(\n  id INT\n) := SELECT * FROM A WHERE id = :id;",
+        "Fn(id BIGINT)\nRETURNS (id BIGINT) := SELECT * FROM A WHERE id = :id;",
+        "Fn RETURNS (id BIGINT) := SELECT id FROM A;",
+        "B\n  := SELECT * FROM A;",
+        "`My Table` := SELECT * FROM A;",
+        "Customer.orders(x INT) := SELECT * FROM A WHERE id = :x;",
+        "B(x STRING, y AS LEFT(UPPER(x), 5)) := SELECT * FROM A WHERE name = :y;",
+        "Fn\nRETURNS (id BIGINT) := SELECT id FROM A;",
+        "Returns(x INT) := SELECT * FROM A WHERE id = :x;"
+      })
+  void givenDefinitionHeader_whenSplitStatements_thenKeepsOneStatement(String definition) {
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(definition, missingDelimiters);
+
+    assertThat(statements).extracting(ParsedObject::get).containsExactly(definition + "\n");
+    assertThat(missingDelimiters).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "B(\n  id INT\n) := SELECT * FROM A WHERE id = :id;",
+        "Fn(id BIGINT)\nRETURNS (id BIGINT) := SELECT * FROM A WHERE id = :id;",
+        "Fn RETURNS (id BIGINT) := SELECT id FROM A;",
+        "B\n  := SELECT * FROM A;",
+        "`My Table` := SELECT * FROM A;",
+        "Customer.orders(x INT) := SELECT * FROM A WHERE id = :x;",
+        "B(x STRING, y AS LEFT(UPPER(x), 5)) := SELECT * FROM A WHERE name = :y;",
+        "Fn\nRETURNS (id BIGINT) := SELECT id FROM A;",
+        "Returns(x INT) := SELECT * FROM A WHERE id = :x;"
+      })
+  void givenDefinitionHeaderAfterMissingDelimiter_whenSplitStatements_thenSplitsBeforeIt(
+      String definition) {
+    var script = "A := SELECT * FROM T\n" + definition + "\n";
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
+
+    assertThat(statements)
+        .extracting(ParsedObject::get)
+        .containsExactly("A := SELECT * FROM T;\n", definition + "\n");
+    assertThat(statements)
+        .extracting(ParsedObject::getFileLocation)
+        .containsExactly(new FileLocation(1, 1), new FileLocation(2, 1));
+    assertThat(missingDelimiters)
+        .containsExactly(
+            new SqlScriptStatementSplitter.MissingDelimiter(
+                new FileLocation(1, 1), new FileLocation(1, 21)));
+  }
+
+  @Test
+  void givenSqlAfterDelimiterAndCommentEnd_whenSplitStatements_thenSplitsWithoutReportingIt() {
+    var script =
+        """
+        IMPORT a.b; /* note
+        */ IMPORT a.c;
+        """;
+    var missingDelimiters = new ArrayList<SqlScriptStatementSplitter.MissingDelimiter>();
+
+    var statements = SqlScriptStatementSplitter.splitStatements(script, missingDelimiters);
+
+    assertThat(statements)
+        .extracting(ParsedObject::get)
+        .containsExactly("IMPORT a.b;\n", "/* note\n*/ IMPORT a.c;\n");
+    assertThat(statements)
+        .extracting(ParsedObject::getFileLocation)
+        .containsExactly(new FileLocation(1, 1), new FileLocation(1, 13));
     assertThat(missingDelimiters).isEmpty();
   }
 }

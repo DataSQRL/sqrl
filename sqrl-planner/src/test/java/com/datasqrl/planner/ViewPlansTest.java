@@ -75,7 +75,7 @@ class ViewPlansTest {
   @Test
   void givenView_whenAdded_thenQueriesUseItsPlanWithItsSchema() {
     try (var translator = createTranslator()) {
-      translator.addView(VIEWS.get(0), HintsAndDoc.EMPTY, ErrorCollector.root());
+      translator.addView(VIEWS.get(0), HintsAndDoc.EMPTY, false, ErrorCollector.root());
 
       var view = translator.getCatalogManager().getTableOrError(identifier("Recent"));
       var definition = catalogView(translator, "Recent");
@@ -95,7 +95,7 @@ class ViewPlansTest {
     try (var reusing = createTranslator();
         var expanding = createTranslator()) {
       for (var view : VIEWS) {
-        reusing.addView(view, HintsAndDoc.EMPTY, ErrorCollector.root());
+        reusing.addView(view, HintsAndDoc.EMPTY, false, ErrorCollector.root());
         // The views as the planner adds them to Flink, without their top-level sort
         expanding.executeSQL(view.replace(" ORDER BY ts DESC", ""));
       }
@@ -110,10 +110,14 @@ class ViewPlansTest {
   void givenAlteredView_whenAddedAgain_thenQueriesUseItsNewPlan() {
     try (var translator = createTranslator()) {
       translator.addView(
-          "CREATE VIEW Amounts AS SELECT id FROM Orders", HintsAndDoc.EMPTY, ErrorCollector.root());
+          "CREATE VIEW Amounts AS SELECT id FROM Orders",
+          HintsAndDoc.EMPTY,
+          false,
+          ErrorCollector.root());
       translator.addView(
           "ALTER VIEW Amounts AS SELECT id, amount FROM Orders",
           HintsAndDoc.EMPTY,
+          false,
           ErrorCollector.root());
 
       var plan = plan(translator, "CREATE VIEW BigOrders AS SELECT amount FROM Amounts");
@@ -124,11 +128,45 @@ class ViewPlansTest {
   }
 
   @Test
+  void givenNewView_whenCreatedIfNotExists_thenQueriesUseItsPlan() {
+    try (var translator = createTranslator()) {
+      translator.addView(
+          "CREATE VIEW IF NOT EXISTS Amounts AS SELECT id, amount FROM Orders",
+          HintsAndDoc.EMPTY,
+          false,
+          ErrorCollector.root());
+
+      assertThat(isTemporary(translator, "Amounts")).isTrue();
+    }
+  }
+
+  @Test
+  void givenViewWithReusedPlan_whenCreatedAgainIfNotExists_thenQueriesUseTheExistingView() {
+    try (var translator = createTranslator()) {
+      translator.addView(
+          "CREATE VIEW Amounts AS SELECT id, amount FROM Orders",
+          HintsAndDoc.EMPTY,
+          false,
+          ErrorCollector.root());
+      translator.addView(
+          "CREATE VIEW IF NOT EXISTS Amounts AS SELECT id FROM Orders",
+          HintsAndDoc.EMPTY,
+          false,
+          ErrorCollector.root());
+
+      var plan = plan(translator, "CREATE VIEW Totals AS SELECT * FROM Amounts");
+
+      assertThat(plan.getRowType().getFieldNames()).containsExactly("id", "amount");
+    }
+  }
+
+  @Test
   void givenTemporaryView_whenAdded_thenQueriesUseThatView() {
     try (var translator = createTranslator()) {
       translator.addView(
           "CREATE TEMPORARY VIEW Amounts AS SELECT id, amount FROM Orders",
           HintsAndDoc.EMPTY,
+          false,
           ErrorCollector.root());
 
       var plan = plan(translator, "CREATE VIEW Totals AS SELECT SUM(amount) AS total FROM Amounts");
@@ -145,7 +183,64 @@ class ViewPlansTest {
   }
 
   @Test
-  void givenReusedPlan_whenViewsAreRestored_thenQueriesExpandTheViewsForGood() {
+  void givenViewWithReusedPlan_whenTemporaryViewOfItsNameAdded_thenQueriesUseTheTemporaryView() {
+    try (var translator = createTranslator()) {
+      translator.addView(
+          "CREATE VIEW Amounts AS SELECT id FROM Orders",
+          HintsAndDoc.EMPTY,
+          false,
+          ErrorCollector.root());
+      translator.addView(
+          "CREATE TEMPORARY VIEW Amounts AS SELECT id, amount FROM Orders",
+          HintsAndDoc.EMPTY,
+          false,
+          ErrorCollector.root());
+
+      var plan = plan(translator, "CREATE VIEW BigOrders AS SELECT amount FROM Amounts");
+
+      assertThat(plan.getRowType().getFieldNames()).containsExactly("amount");
+      assertThat(
+              translator
+                  .getCatalogManager()
+                  .getTableOrError(identifier("Amounts"))
+                  .getResolvedTable()
+                  .getOrigin())
+          .isNotInstanceOf(QueryOperationCatalogView.class);
+    }
+  }
+
+  @Test
+  void givenViewWithReusedPlan_whenTemporaryTableOfItsNameCreated_thenQueriesUseTheTable() {
+    try (var translator = createTranslator()) {
+      translator.addView(VIEWS.get(0), HintsAndDoc.EMPTY, false, ErrorCollector.root());
+      translator.createTable(
+          "CREATE TEMPORARY TABLE Recent (code STRING) WITH ('connector'='datagen')",
+          Optional.empty(),
+          mock(SchemaLoader.class),
+          HintsAndDoc.EMPTY,
+          ErrorCollector.root());
+
+      var plan = plan(translator, "CREATE VIEW Codes AS SELECT code FROM Recent");
+
+      assertThat(plan.getRowType().getFieldNames()).containsExactly("code");
+    }
+  }
+
+  @Test
+  void givenViewWithReusedPlan_whenRemovedAsFailed_thenTheViewIsGone() {
+    try (var translator = createTranslator()) {
+      translator.addView(VIEWS.get(0), HintsAndDoc.EMPTY, false, ErrorCollector.root());
+      var failure = new IllegalStateException("The table failed");
+
+      translator.removeFailedView(identifier("Recent"), failure);
+
+      assertThat(failure.getSuppressed()).isEmpty();
+      assertThat(translator.getCatalogManager().getTable(identifier("Recent"))).isEmpty();
+    }
+  }
+
+  @Test
+  void givenReusedPlan_whenViewsAreRestored_thenQueriesExpandTheViews() {
     try (var translator = createTranslator()) {
       var plans = new ViewPlans(translator.getCatalogManager());
       translator.executeSQL("CREATE VIEW BigOrders AS " + LARGE);
@@ -154,7 +249,6 @@ class ViewPlansTest {
       assertThat(isTemporary(translator, "BigOrders")).isTrue();
 
       plans.restoreViews();
-      plans.reuse(identifier("BigOrders"), plan);
 
       assertThat(isTemporary(translator, "BigOrders")).isFalse();
     }
@@ -212,8 +306,13 @@ class ViewPlansTest {
     when(flink.getStreamingSpecificConfig()).thenReturn(new Configuration());
     var config = mock(CompilerConfig.class);
     when(config.predicatePushdownRules()).thenReturn(PredicatePushdownRules.DEFAULT);
-    var translator = new Sqrl2FlinkSQLTranslator(paths, flink, config);
-    translator.createTable(ORDERS, Optional.empty(), mock(SchemaLoader.class), HintsAndDoc.EMPTY);
+    var translator = new Sqrl2FlinkSQLTranslator(paths, flink, config, ErrorCollector.root());
+    translator.createTable(
+        ORDERS,
+        Optional.empty(),
+        mock(SchemaLoader.class),
+        HintsAndDoc.EMPTY,
+        ErrorCollector.root());
     return translator;
   }
 }

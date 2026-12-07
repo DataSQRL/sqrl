@@ -1,11 +1,21 @@
+---
+title: "Getting Started with DataSQRL"
+description: "Run the DataSQRL agent for operational data engineering with Docker and an LLM API key, or run the advanced agent from Claude Code, Codex, Cursor, or GitHub Copilot with the DataSQRL plugin."
+---
+
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
 # Getting Started with DataSQRL
 
-## Basic DataSQRL Agent
+<iframe className="video-float-right" src="https://www.youtube-nocookie.com/embed/7UZGNK5YTyI?rel=0" title="Build an Operational Data Pipeline in 3 Steps with DataSQRL and Your Coding Agent" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen></iframe>
 
-The basic DataSQRL agent runs as a Docker image on your local machine. It wraps the Pi coding agent with the DataSQRL framework, an `AGENTS.md` file, and skills.
+You will have an agent build a real-time pipeline with a data API, then verify it.
+Follow the step-by-step instructions below or follow along in the video.
+
+## DataSQRL Core Agent
+
+The DataSQRL core agent runs as the `datasqrl/core-agent` Docker image on your local machine. It wraps the Pi coding agent with the DataSQRL harness, an `AGENTS.md` file, and skills.
 All you need is a recent version of [Docker](https://www.docker.com/products/docker-desktop/) and an API key from the LLM provider you'd like to use. If you don't have an API key or want to see how the agent works step-by-step, [follow this tutorial](getting-started-no-key) instead.
 
 <Tabs groupId="os">
@@ -67,15 +77,15 @@ Passing `-e ANTHROPIC_API_KEY` without a value copies the variable from your cur
 
 Once the Pi terminal is running, give the coding agent a prompt like:
 
-> Build a pipeline that ingests our order data from Kafka in real time and serves hourly revenue per product through an API.
+> Build a pipeline that ingests order confirmations that have an id, timestamp, customerid, and nested list of items with productid, quantity, and total amount through an API and serves hourly revenue per product as well as a total count per product.
 
-The [agent README on GitHub](https://github.com/DataSQRL/sqrl/blob/main/agent/README.md) shows how to customize the basic agent to use a different coding agent, skills, AGENTS.md, and more.
+The [agent README on GitHub](https://github.com/DataSQRL/sqrl/blob/main/agent/README.md) shows how to customize the core agent to use a different coding agent, skills, AGENTS.md, and more.
 
-## Advanced DataSQRL Agent
+## DataSQRL Advanced Agent
 
-You can also run DataSQRL as a sub-agent with planning mode, iterative improvement, and deployment workflows. It plugs into your existing coding agent and GitHub to act as your data engineering sidekick.
+The advanced agent extends the core agent with verifiers, judges, and implementation loops, plus planning and deployment workflows. You run it from your existing coding agent (Claude Code, Codex, Cursor, or GitHub Copilot) through the DataSQRL plugin, which works with GitHub to act as your data engineering sidekick.
 
-Install the DataSQRL plugin, describe the pipeline you want in plain English, review the plan, and let the DataSQRL agent build it. The DataSQRL agent implements, compiles, tests, verifies, and refines the pipeline until the tests pass. It is more thorough and complete than the basic agent but takes more time and resources to run.
+Install the DataSQRL plugin, describe the pipeline you want in plain English, review the plan, and let the advanced agent build it. It implements, compiles, tests, verifies, and refines the pipeline until the tests pass. It is more thorough and complete than the core agent but takes more time and resources to run.
 
 ### Prerequisites
 
@@ -133,7 +143,7 @@ This copies the skills into `.github/skills/` and `.agents/skills/`. The skills 
 
 In your project repository, tell your coding agent what you want to build in plain English:
 
-> Build a pipeline that ingests our order data from Kafka in real time and serves hourly revenue per product through an API.
+> Build a pipeline that ingests order confirmations that have an id, timestamp, customerid, and nested list of items with productid, quantity, and total amount through an API and serves hourly revenue per product as well as a total count per product.
 
 You rarely need to type a skill command. When you describe pipeline work, the DataSQRL workflow starts on its own. In Claude Code, you can also start it explicitly with `/datasqrl:start`.
 
@@ -143,11 +153,11 @@ Your agent asks clarifying questions about sources, payloads, entities, time sem
 
 #### 3. Review the plan
 
-The DataSQRL agent turns the requirements into a checkbox-tracked plan at `adr/plan_<ts>.md`. Read through it. This is the point where you steer the design, before anything is built. Ask for changes, or tell your agent the plan looks good to proceed.
+The advanced agent turns the requirements into a checkbox-tracked plan at `adr/plan_<ts>.md`. Read through it. This is the point where you steer the design, before anything is built. Ask for changes, or tell your agent the plan looks good to proceed.
 
 #### 4. Let the agent implement
 
-Once you approve the plan, the DataSQRL agent runs the full implement → compile → test → verify → refine loop. An implementation run takes 30–60+ minutes, so it runs **detached**:
+Once you approve the plan, the advanced agent runs the full implement → compile → test → verify → refine loop. An implementation run takes 30–60+ minutes, so it runs **detached**:
 
 - The run belongs to Docker, not to your session. You can close the session, interrupt your agent, or restart your editor, and the run still finishes.
 - The launch prints a `tail -f` command you can run in another terminal to follow the agent's progress live.
@@ -165,13 +175,13 @@ Compiling the project also writes files for inspection to the `build` directory:
 - `pipeline_explain.txt`: a text version of the DAG with table types, keys, timestamps, and engine assignments.
 - `deploy/plan`: the deployment assets, including Flink plans, Kafka topics, Postgres schemas, and API definitions.
 
-![DataSQRL Pipeline Visualization](/img/screenshots/dag_messenger.png)
+![DataSQRL Pipeline Visualization](/img/screenshots/dag_order_revenue.png)
 
 To run the pipeline and its API locally, use the [`run` command](/docs/compiler#run-command). The API is then available at [http://localhost:8888/v1/graphiql/](http://localhost:8888/v1/graphiql/), and via REST and MCP.
 
 ### Make Changes
 
-For a small, well-scoped change to an existing project, you don't need the full requirements and planning workflow. Ask your agent for a patch (`/datasqrl:patch` in Claude Code). It sends the request straight to the implementing agent, which makes the change, updates the affected tests and documentation, and runs the tests until they pass.
+For a small, well-scoped change to an existing project, you don't need the full requirements and planning workflow. Ask your agent for a patch (`/datasqrl:patch` in Claude Code). It sends the request straight to the advanced agent, which makes the change, updates the affected tests and documentation, and runs the tests until they pass.
 
 > Add an endpoint that returns the total order count and the timestamp of the most recent order.
 

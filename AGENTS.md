@@ -4,10 +4,17 @@ This file provides guidance to coding agents (e.g., Claude Code, Codex) when wor
 
 ## Project Overview
 
-DataSQRL is an open-source data engineering harness for building data engineering agents designed around
-human control, correctness, and safety. It extends coding agents with a SQL compiler, a validator, an
-event-time simulator, and skills. The compiler turns SQL-like scripts (SQRL) into complete data pipelines
-that integrate Kafka, Flink, PostgreSQL, Iceberg, GraphQL APIs, and LLM tooling. Built with Java 17 and Maven.
+DataSQRL is an open-source harness for agentic data engineering on operational data: agents build real-time
+pipelines, data APIs, and data products; a compiler verifies them. It extends coding agents with a SQL compiler,
+a validator, an event-time simulator, and skills. The compiler turns SQL-like scripts (SQRL) into complete data
+pipelines that integrate Kafka, Flink, PostgreSQL, Iceberg, GraphQL APIs, and LLM tooling. Built with Java 17 and Maven.
+
+## Positioning and Naming
+
+[`POSITIONING.md`](POSITIONING.md) holds the canonical tagline, definition, boilerplate, fit triggers, and naming
+glossary. When writing or editing any description of DataSQRL (READMEs, documentation, site metadata, `llms.txt`,
+package descriptions), copy or derive the text from `POSITIONING.md` and use the glossary terms. Change
+`POSITIONING.md` first when the positioning changes.
 
 ## External Dependencies
 
@@ -46,7 +53,7 @@ mvn verify
 mvn test -pl sqrl-planner
 
 # Test specific test method in module
-mvn test -pl sqrl-tools/sqrl-config -Dtest=TestClassName#testMethodName
+mvn test -pl sqrl-planner -Dtest=TestClassName#testMethodName
 
 # Container tests (requires Docker images to be built)
 mvn -B install -DonlyContainerE2E -pl :sqrl-testing-container -Dit.test=TestClassName
@@ -55,13 +62,13 @@ mvn -B install -DonlyContainerE2E -pl :sqrl-testing-container -Dit.test=TestClas
 mvn -B install -Pdev -Dit.test=TestClassName
 
 # Run all container tests (omit -pl when testing container code changes)
-mvn -B install -DonlyContainerE2E -Dit.test=*ContainerIT
+mvn -B install -DonlyContainerE2E -Dit.test='*IT'
 ```
 
 ### Code Quality
 ```bash
 # Check code formatting
-mvn validate-code-format
+mvn com.cosium.code:git-code-format-maven-plugin:validate-code-format
 
 # Format code (Google Java Format)
 mvn -P dev initialize
@@ -94,7 +101,7 @@ Multi-module Maven project (versions live in the root `pom.xml` properties, not 
 - **sqrl-testing/** - Integration and end-to-end tests:
   - `sqrl-testing-integration/` - Compiler and pipeline integration tests, including snapshot tests
   - `sqrl-testing-container/` - Docker image end-to-end tests
-- **agent/** - DataSQRL data engineering agent image and its skills
+- **agent/** - DataSQRL core agent image (`datasqrl/core-agent`) and its skills
 - **documentation/** - User documentation site
 
 ## Development Workflow
@@ -225,7 +232,7 @@ sudo ln -s $HOME/.docker/run/docker.sock /var/run/docker.sock
 ```
 
 ## Server Runtime Model
-The server loads the compiler-generated `server-model.json` at startup; no SQL is generated at runtime, so GraphQL schema changes require recompiling.
+The server loads the compiler-generated `vertx.json` (the server model) and `vertx-config.json` (the server configuration) at startup; no SQL is generated at runtime, so GraphQL schema changes require recompiling.
 
 ## JBang UDF Files
 
@@ -234,3 +241,4 @@ JBang-based user-defined functions (UDFs) are detected by the `JBangPreprocessor
 - JBang UDF files **must** start with `///usr/bin/env jbang "$0" "$@" ; exit $?` as their first line
 - `.java` files without the shebang are ignored by the preprocessor, even if they extend a Flink UDF class
 - Flink dependencies are **not** on JBang's classpath: every JBang UDF must declare `//DEPS org.apache.flink:flink-table-common:<flink.version>` (see `documentation/docs/functions.md`)
+- `jbang-udfs.jar` does not bundle the Flink artifacts that the runtime ships, nor what only they pull in: `JBangDependencies` lists them as provided, as JBang has no provided scope

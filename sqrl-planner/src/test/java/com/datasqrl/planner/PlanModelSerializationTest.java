@@ -22,7 +22,9 @@ import com.datasqrl.deployment.model.JdbcPlanModel;
 import com.datasqrl.deployment.model.JdbcStatementModel;
 import com.datasqrl.deployment.model.JdbcStatementModel.Field;
 import com.datasqrl.deployment.model.JdbcStatementModel.Type;
+import com.datasqrl.deployment.model.KafkaIncludedTopicModel;
 import com.datasqrl.deployment.model.KafkaNewTopicModel;
+import com.datasqrl.deployment.model.KafkaPlanModel;
 import com.datasqrl.engine.database.relational.CreateTableJdbcStatement;
 import com.datasqrl.engine.database.relational.GenericJdbcStatement;
 import com.datasqrl.engine.database.relational.JdbcEngineCreateTable;
@@ -30,6 +32,10 @@ import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
 import com.datasqrl.engine.database.relational.JdbcPhysicalPlan;
 import com.datasqrl.engine.log.kafka.KafkaNewTopic;
 import com.datasqrl.engine.log.kafka.KafkaPhysicalPlan;
+import com.datasqrl.planner.analyzer.TableAnalysis;
+import com.datasqrl.planner.tags.TableTags;
+import com.datasqrl.planner.tags.TagDefinition;
+import com.datasqrl.planner.tags.TagValue;
 import com.datasqrl.util.SqrlObjectMapper;
 import java.time.Duration;
 import java.util.List;
@@ -127,7 +133,8 @@ class PlanModelSerializationTest {
             null,
             List.of(),
             null,
-            List.of("dev_customerspend_1", "dev_orders_2"));
+            List.of("dev_customerspend_1", "dev_orders_2"),
+            null);
     var plan = JdbcPhysicalPlan.builder().statement(view).tableIdMap(Map.of()).build();
 
     var viewModel = plan.toModel().statements().get(0);
@@ -135,6 +142,34 @@ class PlanModelSerializationTest {
     assertThat(viewModel.referencedTables()).containsExactly("dev_customerspend_1", "dev_orders_2");
     assertThat(viewModel.logicalName()).isNull();
     assertThat(viewModel.role()).isNull();
+  }
+
+  @Test
+  void givenViewWithTags_whenMapped_thenModelListsTagsAndSerializesThem() throws Exception {
+    var view =
+        new GenericJdbcStatement(
+            "Customers",
+            Type.VIEW,
+            "CREATE VIEW Customers",
+            null,
+            null,
+            List.of(),
+            null,
+            null,
+            Map.of("classification", "secret", "gdpr", "true"));
+    var untagged = new GenericJdbcStatement("Orders", Type.VIEW, "CREATE VIEW Orders");
+    var plan =
+        JdbcPhysicalPlan.builder().statement(view).statement(untagged).tableIdMap(Map.of()).build();
+
+    var model = plan.toModel();
+
+    assertThat(model.statements().get(0).tags())
+        .containsExactlyInAnyOrderEntriesOf(Map.of("classification", "secret", "gdpr", "true"));
+    assertThat(model.statements().get(1).tags()).isNull();
+    var json = SqrlObjectMapper.INSTANCE.writeValueAsString(model);
+    assertThat(json).contains("\"tags\":{").containsOnlyOnce("\"tags\"");
+    var roundTrip = SqrlObjectMapper.INSTANCE.readValue(json, JdbcPlanModel.class);
+    assertThat(roundTrip.statements().get(0).tags()).isEqualTo(model.statements().get(0).tags());
   }
 
   @Test
@@ -213,6 +248,32 @@ class PlanModelSerializationTest {
   }
 
   @Test
+  void givenCreateTableOfTaggedTable_whenMapped_thenModelListsTheTableTags() {
+    var pii = TagDefinition.of("pii", List.of("masked", "raw"), List.of());
+    var tableAnalysis =
+        TableAnalysis.buildPlaceholder().tags(TableTags.of(List.of(new TagValue(pii, 1)))).build();
+    var engineTable =
+        new JdbcEngineCreateTable(
+            "sqrl_dev_orders", "Orders", Role.MATERIALIZATION, null, null, tableAnalysis);
+    var createTable =
+        new GenericJdbcStatement(
+            "sqrl_dev_orders",
+            Type.TABLE,
+            "CREATE TABLE sqrl_dev_orders",
+            null,
+            null,
+            null,
+            engineTable,
+            null,
+            null);
+    var plan = JdbcPhysicalPlan.builder().statement(createTable).tableIdMap(Map.of()).build();
+
+    var model = plan.toModel();
+
+    assertThat(model.statements().get(0).tags()).containsExactly(Map.entry("pii", "raw"));
+  }
+
+  @Test
   void givenStatementJsonWithoutLogicalName_whenDeserialized_thenLogicalNameAndRoleAreNull()
       throws Exception {
     var model =
@@ -229,6 +290,64 @@ class PlanModelSerializationTest {
   }
 
   @Test
+  void givenMutationTableWithTags_whenMapped_thenModelListsTheTags() {
+    var pii = TagDefinition.of("pii", List.of("masked", "raw"), List.of());
+    var engineTable =
+        new JdbcEngineCreateTable(
+                "sqrl_dev_orders",
+                "Orders",
+                Role.MUTATION,
+                null,
+                null,
+                TableAnalysis.buildPlaceholder().build())
+            .withTags(TableTags.of(List.of(new TagValue(pii, 1))));
+    var createTable =
+        new GenericJdbcStatement(
+            "sqrl_dev_orders",
+            Type.TABLE,
+            "CREATE TABLE sqrl_dev_orders",
+            null,
+            null,
+            null,
+            (JdbcEngineCreateTable) engineTable,
+            null,
+            null);
+    var plan = JdbcPhysicalPlan.builder().statement(createTable).tableIdMap(Map.of()).build();
+
+    var model = plan.toModel();
+
+    assertThat(model.statements().get(0).tags()).containsExactly(Map.entry("pii", "raw"));
+  }
+
+  @Test
+  void givenTopicsWithAndWithoutTags_whenSerialized_thenOnlyTheTaggedTopicListsTags() {
+    var tagged =
+        new KafkaNewTopicModel(
+            "orders",
+            "Orders_1",
+            "Orders",
+            "flexible-json",
+            1,
+            (short) 1,
+            KafkaNewTopicModel.Type.MUTATION,
+            List.of(),
+            "",
+            Map.of(),
+            Map.of("pii", "raw"));
+    var untagged = new KafkaNewTopicModel("items", "Items_2", "Items", 1, (short) 1);
+    var plan =
+        KafkaPhysicalPlan.builder()
+            .topic(new KafkaNewTopic(tagged))
+            .topic(new KafkaNewTopic(untagged))
+            .build();
+
+    var json = SqrlObjectMapper.INSTANCE.valueToTree(plan.toModel());
+
+    assertThat(json.get("topics").get(0).get("tags").get("pii").asText()).isEqualTo("raw");
+    assertThat(json.get("topics").get(1).has("tags")).isFalse();
+  }
+
+  @Test
   void givenPrefixedKafkaTopic_whenSerialized_thenLogicalNameKeepsUnprefixedName() {
     var topic =
         new KafkaNewTopicModel(
@@ -241,6 +360,7 @@ class PlanModelSerializationTest {
             KafkaNewTopicModel.Type.MUTATION,
             List.of(),
             "",
+            Map.of(),
             Map.of());
     var testRunnerTopic = new KafkaNewTopicModel("test-orders", "test-orders");
     var plan =
@@ -259,6 +379,90 @@ class PlanModelSerializationTest {
   }
 
   @Test
+  void givenIncludedTopic_whenSerialized_thenListsItSeparatelyWithoutSettings() {
+    var projectTopic = new KafkaNewTopicModel("orders", "Orders_1", "Orders", 1, (short) 1);
+    var plan =
+        KafkaPhysicalPlan.builder()
+            .topic(new KafkaNewTopic(projectTopic))
+            .includedTopic(
+                new KafkaIncludedTopicModel("customers", "Customers_2", "Customers", "core"))
+            .build();
+
+    var json = SqrlObjectMapper.INSTANCE.valueToTree(plan.toModel());
+
+    assertThat(json.get("topics")).hasSize(1);
+    assertThat(json.get("topics").get(0).has("numPartitions")).isTrue();
+    var includedTopic = json.get("includedTopics").get(0);
+    assertThat(json.get("includedTopics")).hasSize(1);
+    assertThat(includedTopic.get("topicName").asText()).isEqualTo("customers");
+    assertThat(includedTopic.get("include").asText()).isEqualTo("core");
+    assertThat(includedTopic.has("numPartitions")).isFalse();
+    assertThat(includedTopic.has("replicationFactor")).isFalse();
+    assertThat(includedTopic.has("config")).isFalse();
+  }
+
+  @Test
+  void givenNoIncludedTopic_whenSerialized_thenOmitsTheIncludedTopics() {
+    var plan =
+        KafkaPhysicalPlan.builder()
+            .topic(new KafkaNewTopic(new KafkaNewTopicModel("orders", "orders")))
+            .build();
+
+    var json = SqrlObjectMapper.INSTANCE.valueToTree(plan.toModel());
+
+    assertThat(json.has("includedTopics")).isFalse();
+    assertThat(json.has("testRunnerTopics")).isTrue();
+  }
+
+  @Test
+  void givenKafkaFileWithoutIncludedTopics_whenRead_thenIncludedTopicsIsEmpty() throws Exception {
+    var model =
+        SqrlObjectMapper.INSTANCE.readValue(
+            "{\"topics\":[{\"topicName\":\"orders\"}],\"testRunnerTopics\":[]}",
+            KafkaPlanModel.class);
+
+    assertThat(model.topics()).hasSize(1);
+    assertThat(model.includedTopics()).isEmpty();
+  }
+
+  @Test
+  void givenKafkaFileWithOnlyIncludedTopics_whenRead_thenThePlanIsNotEmpty() throws Exception {
+    var model =
+        SqrlObjectMapper.INSTANCE.readValue(
+            "{\"includedTopics\":[{\"topicName\":\"customers\",\"include\":\"core\"}]}",
+            KafkaPlanModel.class);
+
+    assertThat(model.topics()).isEmpty();
+    assertThat(model.testRunnerTopics()).isEmpty();
+    assertThat(model.includedTopics())
+        .singleElement()
+        .extracting(KafkaIncludedTopicModel::include)
+        .isEqualTo("core");
+    assertThat(model.isEmpty()).isFalse();
+  }
+
+  @Test
+  void givenTopicsOfEveryKind_whenAllTopicNames_thenNamesEachOfThem() {
+    var model =
+        KafkaPhysicalPlan.builder()
+            .topic(new KafkaNewTopic(new KafkaNewTopicModel("orders", "orders")))
+            .testRunnerTopic(
+                new KafkaNewTopic(new KafkaNewTopicModel("test-orders", "test-orders")))
+            .includedTopic(
+                new KafkaIncludedTopicModel("customers", "Customers_2", "Customers", "core"))
+            .build()
+            .toModel();
+
+    assertThat(model.allTopicNames())
+        .containsExactlyInAnyOrder("orders", "test-orders", "customers");
+  }
+
+  @Test
+  void givenEmptyKafkaFile_whenRead_thenThePlanIsEmpty() throws Exception {
+    assertThat(SqrlObjectMapper.INSTANCE.readValue("{}", KafkaPlanModel.class).isEmpty()).isTrue();
+  }
+
+  @Test
   void givenSnowflakeTableStatement_whenMapped_thenCarriesLogicalNameAndRole() {
     var engineTable =
         new JdbcEngineCreateTable("sqrl_dev_orders", "Orders", Role.MUTATION, null, null, null);
@@ -271,6 +475,7 @@ class PlanModelSerializationTest {
             null,
             null,
             engineTable,
+            null,
             null);
     var plan = JdbcPhysicalPlan.builder().statement(table).tableIdMap(Map.of()).build();
 

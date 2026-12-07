@@ -52,6 +52,37 @@
         "extended-scalar-types": {
           "type": "boolean"
         },
+        "tags": {
+          "description": "Tag definitions keyed by tag name. Tags in doc strings are validated and propagated through the pipeline when this is present.",
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z0-9_-]+$": {
+              "type": "object",
+              "properties": {
+                "values": {
+                  "description": "Allowed values ordered from lowest to highest. A tag without values is a boolean tag.",
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  }
+                },
+                "required-columns": {
+                  "description": "The type of each column that every table carrying this tag must have, keyed by column name.",
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
         "cost-model": {
           "type": "string",
           "enum": ["DEFAULT", "READ", "WRITE"],
@@ -148,13 +179,17 @@
                 },
                 "openapi": {
                   "type": "string"
+                },
+                "mcp-apps": {
+                  "type": "string"
                 }
               },
               "additionalProperties": false,
               "anyOf": [
                 { "required": ["schema"] },
                 { "required": ["operations"] },
-                { "required": ["openapi"] }
+                { "required": ["openapi"] },
+                { "required": ["mcp-apps"] }
               ]
             }
           },
@@ -180,6 +215,9 @@
                   "type": "object",
                   "minProperties": 1,
                   "additionalProperties": true
+                },
+                "standalone": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false,
@@ -228,6 +266,10 @@
             "url": {
               "type": "string"
             },
+            "pool-size": {
+              "type": "integer",
+              "minimum": 1
+            },
             "memory-limit": {
               "type": "string"
             },
@@ -236,6 +278,20 @@
             },
             "use-version-guessing": {
               "type": "boolean"
+            },
+            "use-credential-chain": {
+              "type": "boolean"
+            },
+            "s3-endpoint": {
+              "description": "An http:// or https:// URL, a value with a ${VAR} placeholder that the server resolves at startup, or blank to unset an endpoint of an earlier package file",
+              "type": "string",
+              "pattern": "^(\\s*$|https?://[^/?#]|.*\\$\\{)"
+            },
+            "temp-directory": {
+              "type": "string"
+            },
+            "max-temp-directory-size": {
+              "type": "string"
             },
             "scan-cte-cardinality-divisor": {
               "type": "integer",
@@ -301,7 +357,7 @@
           "type": "object",
           "properties": {
             "authKind": {
-              "description": "List of enabled authentication methods.",
+              "description": "Not read by the server. Authentication is configured in config.auth (or the deprecated config.jwtAuth and config.oauthConfig).",
               "type": "array",
               "items": {
                 "type": "string",
@@ -330,6 +386,44 @@
             "partition-premake": {
               "description": "Number of future partitions pg_partman pre-creates ahead of the current one (p_premake).",
               "type": "integer"
+            },
+            "index-selection": {
+              "description": "How the compiler selects the indexes for the API queries.",
+              "type": "object",
+              "properties": {
+                "max-indexes": {
+                  "description": "The most indexes to create for one table.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "max-index-columns": {
+                  "description": "The most columns of one index.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "max-filter-patterns": {
+                  "description": "The most distinct filter patterns on one table before the compiler creates a single-column index for each filtered column instead of composite indexes.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "min-cost-reduction": {
+                  "description": "The fraction by which an index must at least cut the cost of the queries it serves, like 0.05 for 5%.",
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "small-table-row-limit": {
+                  "description": "A table that holds at most this many rows, by its definition or a row_count hint, gets no automatic index.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "min-distinct-count": {
+                  "description": "A filtered column with fewer distinct values than this, by a row_count hint, gets no place in an automatic index.",
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
             },
             "config": {
               "type": "object",

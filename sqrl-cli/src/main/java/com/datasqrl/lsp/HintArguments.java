@@ -18,7 +18,7 @@ package com.datasqrl.lsp;
 import com.datasqrl.compile.check.QueryHints;
 import com.datasqrl.config.EngineFactory;
 import com.datasqrl.lsp.CompletionContext.Kind;
-import com.datasqrl.plan.global.IndexType;
+import com.datasqrl.plan.index.IndexType;
 import com.datasqrl.planner.hint.EngineHint;
 import com.datasqrl.planner.hint.IndexHint;
 import com.datasqrl.planner.hint.MaintenanceHint;

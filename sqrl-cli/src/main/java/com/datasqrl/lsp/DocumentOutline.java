@@ -75,7 +75,11 @@ class DocumentOutline {
     List<ParsedStatement> statements;
     try {
       var errors = ErrorCollector.root().withScript(Optional.of(file), script.text());
-      statements = parser.parseScript(script.text(), errors).statements();
+      statements =
+          parser.parseScript(script.text(), errors).statements().stream()
+              .filter(ParsedStatement.class::isInstance)
+              .map(ParsedStatement.class::cast)
+              .toList();
     } catch (RuntimeException e) {
       return List.of(); // e.g. an empty script
     }

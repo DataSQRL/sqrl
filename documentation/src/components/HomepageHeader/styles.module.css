@@ -29,6 +29,16 @@
   text-align: center;
 }
 
+/* Fills the column at 16:9, about the height of the 350px header image on desktop. The rounded
+   corners match the SVG diagrams. */
+.video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 16px;
+}
+
 
 .bannerSvg {
   height: 200px;

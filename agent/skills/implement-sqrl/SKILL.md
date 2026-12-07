@@ -29,7 +29,7 @@ EXPORT MyTable TO ... -- write table data to sinks
 ```
 
 At compile time the statements form a *directed-acyclic graph* (DAG).  
-Each node is then assigned to an enabled execution engine according to the optimizer and the compiler generates the data processing code for that engine.
+Each node is then assigned to an enabled execution engine according to the optimizer and the compiler generates the data processing code for that engine. See [Where a table runs](#where-a-table-runs).
 
 ## Flink SQL
 
@@ -82,6 +82,7 @@ Otherwise, imports are available within a namespace that's equal to the name of 
 * `IMPORT my.custom.script`: Tables are imported into the `script` namespace and can be referenced as `script.MyTable`
 * `IMPORT my.custom.script AS myNamespace`: Tables are imported into the `myNamespace` namespace and can be referenced as `myNamespace.MyTable`
 * `IMPORT connectors.sources-{{environment}} AS sources`: Imports the connector file selected by the `environment` config variable (`sources-test.sqrl`, `sources-prod.sqrl`, …) into the `sources` namespace
+* `IMPORT connectors.crm-{{environment}} AS crm`: A source with a data contract has its own base file (`crm.sqrl` with `crm.odcs.yaml`) and its own environment files, so the main script has one such import per base file, next to the `sources` import (invoke the `/manage-connector` skill).
 * `IMPORT functions.*` / `IMPORT functions.my_func`: Imports Java UDFs from the project's `functions/` folder (invoke the `/implement-udf` skill); `IMPORT stdlib.math.*` imports built-in functions (see [functions.md](functions.md))
 
 ### Import style controls API exposure
@@ -110,6 +111,7 @@ A project can import scripts from **another SQRL project**, e.g. a shared data c
 * At compile time the included project (the directory holding the top-level package file, together with all its subfolders, every `.sqrl` in them is loaded) is **copied into `build/<namespace>/`**, alongside the consumer's own scripts, where `<namespace>` is the key of its `script.include` entry in the configuration file. A script reaches it with a plain **relative** import, like `IMPORT <namespace>.sources AS sources;`, and that is the preferred form. Name include namespaces with underscores (`data_catalog`), because a dash has a different meaning in SQL. When the importing script is in a subdirectory (e.g. `./my-module/module-script.sqrl`), use `IMPORT root.<namespace>.sources;` (see *Path resolution*). Below the namespace the path follows the included project's own directory structure at any depth. Example:`IMPORT data_catalog.customer.customer_data.customer_master-{{environment}} AS cs;`.
 * `{{...}}` in the *consumer's* import statement is substituted from the consumer's own `script.config`; `{{...}}` inside the *included project's* scripts (e.g. a catalog's `{{environment}}` or a `{{^is_batch}}…{{/is_batch}}` section) is rendered with the `script.config` of the package file named by `package`, overridden by `script.include.<namespace>.config`.
 * **Inside an included project, reference sibling scripts with *relative* imports**, so they travel with the copied files. A `root.` import inside an included project breaks once it is consumed: `root` then points at the consumer's build root, not the included project's.
+* A **`standalone`** include (see `/configure-sqrl`) is deployed on its own, so the consumer does not repeat what that deployment writes: the consumer's subscriptions on tables that the include's main script (or its inline imports) subscribes to read the include's topics, and the include's `EXPORT`/`INSERT` statements into the log, its internal Kafka tables and external tables do not run in the consumer (a NOTICE names each). Write your own subscriptions and exports in the consumer's scripts; those always run.
 
 ## CREATE TABLE (internal vs external)
 
@@ -121,9 +123,11 @@ Internal tables are managed by SQRL through an engine hint (`kafka` or `iceberg`
 |-------------------|---------------------------------------------------------------------|--------------------------------|
 | Connector options | **omitted**; other engine-specific `WITH (...)` options are allowed | **required**                   |
 | Engine hint       | **required**                                                        | Not used to select a connector |
-| Metadata columns  | `METADATA FROM 'uuid'`, `'timestamp'` are recognised by planner     | Passed through                 |
+| Metadata columns  | `METADATA FROM 'uuid'`, `'timestamp'`, `'auth.<claim>'` only        | Passed through                 |
 | Watermark spec    | **generated**                                                       | **required**                   |
 | Primary key       | *Unenforced* upsert semantics                                       | Same as Flink                  |
+
+On an internal table, use only the metadata keys `'uuid'`, `'timestamp'` and `'auth.<claim>'`. A `METADATA` column without `FROM` uses its column name as the key. Any other key stops the compile with an `Unknown metadata key` error, for example `'auht.sub'` or the Flink Kafka key `'offset'`. If you see that error, correct the key to one of the three supported keys.
 
 Example (internal): An internal table managed by DataSQRL as a Kafka topic carries the `engine(kafka)` hint (see the `/manage-connector` skill):
 
@@ -140,8 +144,10 @@ CREATE TABLE Customer (
 The internal table does not need `WATERMARK` declaration. SQRL generates the watermark for it. 
 Declare a `WATERMARK` explicitely on an internal table only when the user asks for one.
 
-With `engine(kafka)`, `PARTITIONED BY (col, ...)` on an internal table without a `PRIMARY KEY` keys each record the server writes by those columns, so records with the same key stay on one Kafka partition in order.
+With `engine(kafka)`, `PARTITIONED BY (col, ...)` on an internal table without a `PRIMARY KEY` keys each record by those columns, both the records the server writes for mutations and the records the pipeline exports into the table, so records with the same key stay on one Kafka partition in order.
+The key columns can be `uuid` or `auth` metadata columns, but not the `timestamp` metadata column.
 The Flink source ignores that key and reads every column from the message value, so adding `PARTITIONED BY` to an existing internal table is safe: records written before the table had a key are still read, also when the topic is read again from the earliest offset.
+This relies on the default `kafka-safe` connector. Do not switch internal Kafka tables to the plain `kafka` connector, which drops records that have no key.
 Use `PARTITIONED BY` when records only need a Kafka key for partitioning and ordering. A `PRIMARY KEY` also keys the records, but it makes the table an upsert table (`VERSIONED_STATE`), and its upsert source drops records that were written without a key.
 
 Example (external): An external table connects to a data system through a `WITH (...)` clause and declares its own `WATERMARK`:
@@ -345,8 +351,16 @@ CustomerByEmail(email STRING) := SELECT * FROM Customer WHERE email = :email;
 
 #### Accessing JWT payload
 
-To access the JWT payload included in the Authorization HTTP header, you can use the `METADATA` expression within the
-function definition. The JWT payload is available via the auth object, and nested fields can be accessed directly.
+To access the JWT payload included in the Authorization HTTP header, you can use the `METADATA` expression within the function definition. The text after `auth.` is the name of a claim in the JWT payload:
+
+* `'auth.val'` reads the top-level claim `val`.
+* `'auth.org.id'` reads the field `id` of the object claim `org`. A path can go to any depth, for example `'auth.org.location.zip'`.
+* A key can contain dots, at the top level and inside an object, for example the namespaced claim `https://example.com/org`. At each level, the server uses the longest key that it finds, and then follows the rest of the path. So `'auth.https://example.com/org_id'` reads a top-level claim, and `'auth.https://example.com/org.id'` reads the field `id` of the claim `https://example.com/org`. In the same way, `'auth.resource_access.com.example.app.roles'` reads the field `roles` of the key `com.example.app` inside the claim `resource_access`.
+* A path can end on an array. In the SQRL script, declare the function argument with an `ARRAY<...>` type, for example `roles ARRAY<STRING> NOT NULL METADATA FROM 'auth.realm_access.roles'`.
+* Array indexing does not work. For example, `'auth.realm_access.roles.0'` does not read the first role. The server treats it as a missing claim. To check for one item, read the full array and use `array_contains` in the query.
+* Give each segment of the path a name. A key with an empty segment, such as `'auth.org.'` or `'auth.org..id'`, stops the compile with an `Invalid metadata key` or `Unknown metadata key` error.
+* When the token has no claim at the path, a request fails with `403 Forbidden` for a `NOT NULL` argument. A nullable argument gets `null`.
+
 In the example below, the JWT payload contains a val field, which is an integer.
 
 ```sql
@@ -355,6 +369,8 @@ AuthFilter(mySecretId BIGINT NOT NULL METADATA FROM 'auth.val') :=
   FROM Customer c 
   WHERE c.customerId = :mySecretId;
 ```
+
+A script that reads a claim needs an auth provider in `engines.vertx.config`. This applies to a function argument and to a mutation column. The provider is an `auth` block with at least one issuer. The deprecated `jwtAuth`, or `oauthConfig` with `oauth2Options.site`, also gives a provider. Without a provider, the server checks no token. The compile then fails with the error `The script reads JWT claims (...), but engines.vertx.config has no auth provider.` If you see that error, add an `auth` block with the `/configure-sqrl` skill, and keep the `METADATA FROM 'auth.<claim>'` columns. The check also covers a claim function that a custom GraphQL schema leaves out. If the API must not expose that function, start its name with `_`. The `/*+no_query*/` hint does not help here, because it works only on tables.
 
 ### Relationship definition
 
@@ -547,7 +563,7 @@ Hints live in a `/*+ ... */` comment placed **immediately before** the definitio
 
 | Hint                        | Form                                                                       | Applies to     | Effect                                                                                                                                                                             |
 |-----------------------------|----------------------------------------------------------------------------|----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **primary_key**             | `primary_key(col, ...)`                                                    | table          | declare PK when optimiser cannot infer; does not deduplicate (see Primary key columns)                                                                                             |
+| **primary_key**             | `primary_key(col, ...)`                                                    | table          | declare the key when the compile fails with `Could not determine primary key for table [...]`; does not deduplicate (see Primary key columns)                                                                                             |
 | **index**                   | `index(type, col [ASC\|DESC], ...)` <br/> Multiple `index(...)` can be comma-separated | table          | replaces automatic index selection for this table. `type` ∈ `HASH`, `BTREE`, `PBTREE`, `TEXT`, `VECTOR_COSINE`, `VECTOR_EUCLID`; `DESC` is supported only for `BTREE` and `PBTREE`. <br />`index` *alone* disables all automatic indexes, except the row-time index of a table behind a paginated query |
 | **partition_key**           | `partition_key(col, ...)`                                                  | table          | define partition columns for sinks that support partitioning                                                                                                                       |
 | **vector_dim**              | `vector_dim(col, 1536)`                                                    | table          | declare fixed vector length. This is required when using vector indexes.                                                                                                           |
@@ -558,20 +574,46 @@ Hints live in a `/*+ ... */` comment placed **immediately before** the definitio
 | **ttl**                     | `ttl(duration)`                                                            | table          | specifies how long the records for this table are retained in the underlying data system before it can be discarded. Expects a duration string with a unit between minute and day, e.g. `30 min`, `36 hours`, `14 days`. Disabled by default. |
 | **cache**                   | `cache(duration)`                                                          | table          | how long the results retrieved from this table can be cached on the server before they are refreshed. Expects a duration string like `10 seconds`. Disabled by default.            |
 | **filtered_distinct_order** | flag                                                                       | DISTINCT table | eliminate updates on order column only before dedup                                                                                                                                |
-| **engine**                  | `engine(engine_id)`                                                        | table          | pin execution engine (`process`, `database`, `flink`, ...). `exec` is a deprecated alias of `engine`                                                                                                                         |
+| **engine**                  | `engine(engine_id)`                                                        | table          | on a table definition, select the engine that computes the table, such as `flink` or `postgres` (see [Where a table runs](#where-a-table-runs)). On a `CREATE TABLE`, name the engine that manages the internal table, such as `kafka` (see [CREATE TABLE](#create-table-internal-vs-external)). `exec` is a deprecated alias of `engine` |
 | **maintenance**             | `maintenance(type)`                                                        | table          | table maintenance for engines that support it. `type` ∈ `NONE`, `REGULAR`; `REGULAR` on an Iceberg table adds the `iceberg-maintenance` connector options |
-| **row_count**               | `row_count(count)` or `row_count(col, ..., count)`                         | table          | estimated total row count (e.g. `1e6`), or the number of distinct values for the listed column combination. Used for query optimization |
+| **row_count**               | `row_count(count)` or `row_count(col, ..., count)`                         | table          | estimated total row count (e.g. `1e6`), or the number of distinct values for the listed column combination. Index selection uses both: a table with a total row count of at most 100 (`small-table-row-limit` of the `postgres` engine) gets no automatic index, and a distinct count tells how many rows an equality on those columns matches and which columns are worth an index (see "Distinct counts" in [Indexes for API Queries](guides/api-query-indexes.md)) |
 | **test**                    | `test` or `test(no_rows)`                                                  | table          | marks test case, only executed with `test` command.                                                                                                       |
 | **workload**                | `workload`                                                                 | table          | retained as sink for DAG optimization but hidden from interface                                                                                                                    |
 
-Multiple hints are comma-separated inside one comment. This example configures a primary key and a vector index for the `SensorTempByHour` table:
+Multiple hints are comma-separated inside one comment. This example configures the vector length and a vector index for the `SensorTempByHour` table:
 
 ```sql
-/*+primary_key(sensorid, time_hour), index(VECTOR_COSINE, embedding) */
+/*+vector_dim(embedding, 1536), index(VECTOR_COSINE, embedding) */
 SensorTempByHour := SELECT ... ;
 ```
 
+SQL matches column names case-sensitively, but hints do not. A plain column name in a hint matches the column with the same name, ignoring case, so `primary_key(CUSTOMERID)` matches `customerId`. A name in backticks only matches the column with exactly that name. When a table has columns whose names differ only in case, such as `cnt` and `CNT`, a plain name fails the compile with `matches columns that differ only in case`: write the name in backticks, like ``index(BTREE, `CNT`)``, or rename one of the columns. The required columns of a tag in `compiler.tags` match the same way.
+
 For choosing between `query_by_all` (required filter arguments) and `query_by_any` (optional filter arguments) when designing table access, invoke the `/design-api` skill (Table Hints for Table Access).
+
+### Where a table runs
+
+The compiler runs each table in Flink or in the database, and picks the cheaper of the two. The `engine` hint replaces this choice for one table:
+
+- `/*+engine(flink) */`: Flink engine computes the rows when the data arrives. When the API reads the table, Flink writes the rows to a Postgres table, and the compiler can index its columns.
+- `/*+engine(postgres) */`: Postgres engine stores no rows for the table. When the API reads the table directly, the compiler creates a view with the query of the table. Otherwise, it copies the query into each served query that reads the table. Postgres computes the rows on every request.
+
+A table definition accepts only an enabled engine that can compute a table:
+
+| Engine     | Engine type |
+|------------|-------------|
+| `flink`    | `process`   |
+| `postgres` | `database`  |
+| `iceberg`  | `database`  |
+
+The hint also accepts the engine type like `engine(database)`, but compiler selects the engine. Use the engine name. Other engines, such as `kafka`, `vertx`, `duckdb` or `snowflake`, cannot compute a table. For what each engine does and when to enable it, see the `/configure-sqrl` skill.
+
+Leave the choice to the compiler, unless a table needs an index that the compiler cannot give it. A served query can use an index only on rows that the database stores. A table that runs in Postgres stores no rows, so no index can serve a column that it computes, such as a `CONCAT_WS` text for `text_search` or a `CAST` value for a filter. In that case, add `/*+engine(flink) */` to the table: Flink computes the column ahead of time, and Postgres stores it in a table that can have an index. The hint also moves every table that this table reads into Flink, because a table in Flink can read only from Flink or Kafka. So the hint costs Flink state for this table and for each upstream table that ran in Postgres before, plus one more database table. Read the `Stage:` lines of the upstream tables after the compile.
+
+After compile, read the `Stage:` line of the table in `pipeline_explain.txt` in the build folder to see which engine computes it.
+
+Put the `engine` hint on a table definition. An API function always runs in the database, so `engine(flink)` on a function fails with `Provided execution stages could not be found or are not configured`.
+A table in Postgres cannot feed a table in Flink. Pinning such a table to `postgres` fails with `Could not find execution stage for [table ...]`.
 
 ### Filters in API queries
 
@@ -581,16 +623,16 @@ DataSQRL creates the database indexes for the tables that the API queries. The d
 - Do a type conversion or a derived value in a table that Flink computes, then filter on the result: add `/*+engine(flink) */` to the table, select `CAST(c.customer_id AS STRING) AS customer_id` in it, and filter on `customer_id = :customerId`. A table that runs in the database (an `engine(database)` hint, or the planner's choice) is copied into the served query, so its `CAST` ends up in the filter again. A function on the column in the filter, such as `CAST(customer_id AS STRING) = :customerId` or `LOWER(email) = :email`, makes the database read the whole table.
 - Put arithmetic on the parameter side: `day_index = :day - 1`.
 - In a `JOIN`, put the table that the `WHERE` clause filters with a parameter first. With the other order, the database reads every row of the table that the `WHERE` clause does not filter. Write `FROM AccountOwners o JOIN Orders c ON c.customer_id = o.customer_id WHERE o.account_id = :accountId`, not `FROM Orders c JOIN AccountOwners o ON o.customer_id = c.customer_id WHERE o.account_id = :accountId`.
-- Filter on another table with a `JOIN`, not with `EXISTS (...)` or `IN (SELECT ...)` in the `WHERE` clause. With a subquery, the database can read every row of the subquery's table. For example, when the primary key of `AccountOwners` is `(account_id, customer_id)`, replace `FROM Orders c WHERE EXISTS (SELECT 1 FROM AccountOwners o WHERE o.account_id = :accountId AND o.customer_id = c.customer_id)` with `FROM AccountOwners o JOIN Orders c ON c.customer_id = o.customer_id WHERE o.account_id = :accountId`. Use the join only when it adds no duplicate rows: after the filter, the other table has at most one matching row for each row, for example because its primary key consists of the filter and join columns. Otherwise, or when the subquery is part of an `OR`, keep the subquery.
+- To filter on another table, put `EXISTS (...)` or `IN (SELECT ...)` in the `WHERE` clause and combine it with the other conditions by `AND`: `FROM Orders c WHERE EXISTS (SELECT 1 FROM AccountOwners o WHERE o.account_id = :accountId AND o.customer_id = c.customer_id)`. When the subquery compares with the outer columns only by `=`, the compiler indexes both tables, so the database can start from either one. With `NOT EXISTS (...)`, `NOT IN (SELECT ...)`, or a subquery that is part of an `OR`, the database reads every row of the outer table that the other conditions leave.
 
-The compiler does not warn when a filter breaks these rules, so follow them when you write the query.
+The compiler creates no index for a filter that wraps its column in an expression, and warns `The filter ... cannot use an index on table ...`, with the fix. It does not warn about the order of the tables in a `JOIN`.
 
 ### Indexes for API queries
 
 The compiler selects the indexes for the tables that the API queries. An `index` hint replaces the automatic index selection for its whole table, so a hint that one query does not need can remove the indexes that other queries need. Leave the index selection to the compiler. Read [Indexes for API Queries](guides/api-query-indexes.md) and fix the query only in these cases:
 
 - The requirements, the plan or a review issue name a slow query or an index.
-- The compiler warns that query filter patterns of a table "have no supporting index and require a full table scan". Read the guide before you add the `index` hint that the warning suggests.
+- The compiler warns that it "Created the maximum of" indexes for a table, or names "a single-column index for each filtered column". This includes the warning that query filter patterns "have no supporting index and require a full table scan". Read "Index warnings" in the guide to decide whether the warning needs a query change, an `index` hint, or no change.
 
 
 ### Constraints and mutual exclusions
@@ -655,6 +697,7 @@ How DataSQRL publishes a doc-string:
 * A definition without a doc-string takes the doc-string of its base table as its type description. This includes a hidden `_` table.
 * A `CREATE TABLE` doc-string describes the type, the generated query and the mutation.
 * A `# Columns:` section describes the columns of the type that the definition creates. A `# Arguments:` section describes the arguments of a function. Each section has one `- name: text` line for each column or argument. A column note becomes the GraphQL field description and the field description in the REST response schema. An argument note becomes the GraphQL argument description and the MCP parameter description.
+* A line indented under a column describes a field nested in it, to any depth: the fields of a `ROW` column, or of the rows of an `ARRAY<ROW<...>>` column (e.g. `- address: ...` and below it `  - street: ...`).
 
 ```sql
 /** A registered person.
@@ -674,6 +717,17 @@ Write each doc-string for the API consumer, who sees only the API, and this incl
 
 Put requirement IDs and other maintainer notes in `--` or `/* */` comments.
 
+### Tags in doc-strings
+
+When the package configuration defines tags under `compiler.tags`, the `@name` and `@name=value` words in a doc-string are tags that the compiler validates (see the [configuration documentation](https://docs.datasqrl.com/docs/configuration#tags-compilertags)):
+
+* Use only the tags and values defined in `compiler.tags`. A boolean tag is written `@name`; an ordered tag needs a value, e.g. `@pii=raw`.
+* A table inherits the tags of every table it reads, including joined and subquery tables. A public table or function must repeat each inherited tag in its doc-string with the same or a higher value, or the compile fails. Copy the tags from the compile error's `inherited from [...]` tables. Hidden tables, relationships and test tables carry their inherited tags without declaring them.
+* Tags in `# Columns:` notes, including nested ones, count toward the whole table.
+* A tag with `required-columns` in `compiler.tags` requires those columns, with a compatible type, in every table that carries the tag, including hidden tables and tables that are only written into. Keep the column in the `SELECT`, or declassify the tag when the requirements allow it.
+* A `CREATE TABLE` that `INSERT INTO` or `EXPORT` writes into must declare the tags of the written data when other tables read it, it is an internal table with an `engine` hint (e.g. an Iceberg or Kafka table in a separate script), or it has a data contract.
+* To drop or lower an inherited tag, e.g. for an aggregate that no longer contains personal data, add `/*+declassify(tag, ...) */` and declare the lower value or none. Only declassify when the requirements say the data allows it.
+
 ## Validation rules
 
 The following produce compile time errors:
@@ -685,14 +739,19 @@ The following produce compile time errors:
 * `DISTINCT` must reference existing columns; `ORDER BY` column(s) must be monotonically increasing.
 * An `ORDER BY` column that does not also appear in the `SELECT` list — in any table definition, including `/*+test*/` tables (`All sort columns must be part of the SELECT clause`. The `/test-sqrl` skill shows how to sort by a column you do not want in the result).
 * Basetable inference failure for relationships.
-* Invalid or malformed hints (unknown name, wrong delimiter).
+* Malformed or invalid hints (wrong delimiter, other text in the hint block that is not a hint, invalid arguments to a known hint such as `ttl`, or more than one `query_by_*` or `no_query` hint on a table).
+* A column name in a hint that matches no column, or that matches several columns whose names differ only in case (see Hints).
+* Tag violations when `compiler.tags` is configured (see Tags in doc-strings above).
 * A statement without its terminating `;` before the next definition (`Missing ';' at the end of the statement`, reported where the `;` belongs). Both statements are still compiled.
 
+An unknown hint name is **not** an error: the compiler prints the warning `Unrecognized hint: [<name>]` and drops the hint, so a misspelled hint has no effect. Check the compile output for this warning after adding a hint.
+
 A compile reports all errors of the script at once, each with its position, so fix all of them before you compile again. It leaves out the errors that only follow from another error:
-* A table, column or function whose definition failed is not reported again as not found where it is used.
+* A table, column or function whose definition failed is not reported again as not found where it is used. A failed column is recognized by its name, so no table is reported as missing a column of that name until you fix its definition.
 * After an `IMPORT package.*` whose package cannot be loaded, no table or function is reported as not found.
-* A statement that adds a column to, exports or inserts into a table whose definition failed is skipped.
-* After a `USE` statement fails, the rest of the script is skipped.
+* The tables imported from a script that fails to parse report only the script's parse errors.
+* A statement that adds a column to, exports or inserts into a table whose definition failed is skipped, as is a passthrough definition (`RETURNS`) whose query reads from it.
+* After a `USE` statement fails, the rest of the script is skipped. In an imported script, that is the rest of that script, and of the importing script too if the script is imported inline (`IMPORT package.script.*`).
 
 So a fix can bring up new errors in the statements that were skipped or used the failed object. Compile again until no errors are left.
 

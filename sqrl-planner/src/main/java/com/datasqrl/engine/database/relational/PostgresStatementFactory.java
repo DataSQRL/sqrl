@@ -26,7 +26,7 @@ import com.datasqrl.engine.database.relational.ddl.CreateIndexDDL;
 import com.datasqrl.engine.database.relational.ddl.InsertStatement;
 import com.datasqrl.engine.database.relational.ddl.PostgresCreateTableDdlFactory;
 import com.datasqrl.engine.database.relational.ddl.notify.CreateNotifyTriggerDDL;
-import com.datasqrl.plan.global.IndexDefinition;
+import com.datasqrl.plan.index.IndexDefinition;
 import com.datasqrl.planner.dag.plan.MaterializationStagePlan.Query;
 import com.datasqrl.planner.hint.DataTypeHint;
 import com.datasqrl.planner.hint.VectorDimensionHint;
@@ -92,7 +92,8 @@ public class PostgresStatementFactory extends AbstractJdbcStatementFactory {
         partitionKey);
 
     String partitionCol = partitionKey.get(0);
-    var colType = createTable.tableAnalysis().getRowType().getField(partitionCol, false, false);
+    // The partition key hint resolved the column, so its name is exact
+    var colType = createTable.tableAnalysis().getRowType().getField(partitionCol, true, false);
 
     // Look up field reldatatype to determine partition type
     return CalciteUtil.isTimestamp(colType.getType()) ? PartitionType.RANGE : PartitionType.HASH;
@@ -146,7 +147,7 @@ public class PostgresStatementFactory extends AbstractJdbcStatementFactory {
             index.getType(),
             ExtendedPostgresSqlDialect.DEFAULT);
 
-    return new GenericJdbcStatement(ddl.indexName(), Type.INDEX, ddl.getSql());
+    return new CreateIndexJdbcStatement(index, ddl.getSql());
   }
 
   /*
