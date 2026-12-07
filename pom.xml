@@ -144,7 +144,7 @@
     <log4j.version>2.26.1</log4j.version>
     <lombok.version>1.18.48</lombok.version>
     <mcp-sdk.version>2.2.0</mcp-sdk.version>
-    <micrometer.version>1.17.2</micrometer.version>
+    <micrometer.version>1.18.0</micrometer.version>
     <mockito.version>4.8.0</mockito.version>
     <mustache.version>0.9.14</mustache.version>
     <openapi-diff.version>2.1.7</openapi-diff.version>
