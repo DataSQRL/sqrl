@@ -36,7 +36,10 @@ public class PrintfSqlTranslation extends PostgresSqlTranslation {
   @Override
   public void unparse(SqlCall call, SqlWriter writer, int leftPrec, int rightPrec) {
     var operands = new ArrayList<>(call.getOperandList());
-    var template = (SqlLiteral) operands.get(0);
+    if (!(operands.get(0) instanceof SqlLiteral template)) {
+      // Not an UnsupportedOperationException, which the dialect reports as the enclosing call
+      throw new IllegalArgumentException("Postgres can only run PRINTF with a literal format");
+    }
 
     var templateStr = template.toValue();
     var pgTemplateStr =

@@ -1,0 +1,9 @@
+[NOTICE] This table does not propagate the source row time columns: default_catalog.default_database.Customer[timestamp]
+in script:printfParameterFormat-fail.sqrl [4:1]:
+
+-- Postgres has no PRINTF, and its translation can only convert a literal format
+CustomerFormatted(fmt STRING NOT NULL) := SELECT customerid, PRINTF(:fmt, name) AS formatted FROM Customer;
+^
+
+[FATAL] Postgres can only run PRINTF with a literal format
+
