@@ -18,6 +18,7 @@
       "round_double_scale_example" : 1.01,
       "printf_example" : "bob 42",
       "printf_float_bool_example" : "bob 42 0.5 t",
+      "format_null_example" : "a-null",
       "startswith_example" : true,
       "endswith_example" : true,
       "regexp_extract_example" : "123",

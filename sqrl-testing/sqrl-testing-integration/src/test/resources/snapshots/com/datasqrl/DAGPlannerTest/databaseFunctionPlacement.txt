@@ -86,6 +86,25 @@ CREATE VIEW `CustomerEmail` AS  SELECT customerid, email, REGEXP_COUNT(email, '\
 Table CustomerEmail_2 (postgres):
  - primary key: __pk_hash (generated hash key)
 
+=== CustomerGreeting
+ID:          default_catalog.default_database.CustomerGreeting
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: id
+ - base-table: CustomerGreeting
+Plan:
+LogicalProject(customerid=[$0], greeting=[format('Hello %s', $2)])
+  LogicalFilter(condition=[=($0, ?0)])
+    LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerGreeting` AS 
+    SELECT customerid, format('Hello %s', name) AS greeting FROM Customer WHERE customerid = ?  ;
+
 >>>flink-sql-no-functions.sql
 CREATE TABLE `Customer` (
   `customerid` BIGINT NOT NULL,
@@ -388,6 +407,41 @@ END
               "database" : "POSTGRES"
             }
           }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerGreeting",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "id"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\", FORMAT('Hello %s', COALESCE(\"name\", 'null')) AS \"greeting\"\nFROM \"Customer_1\"\nWHERE \"customerid\" = $1",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "id",
+                  "sqlType" : "BIGINT"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
         }
       ],
       "mutations" : [ ],
@@ -530,11 +584,56 @@ END
               }
             }
           }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerGreeting",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "id" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "id"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerGreeting($id: Long!, $limit: Int = 10, $offset: Int = 0) {\nCustomerGreeting(id: $id, limit: $limit, offset: $offset) {\ncustomerid\ngreeting\n}\n\n}",
+            "queryName" : "CustomerGreeting",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerGreeting{?offset,limit,id}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "greeting" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
         }
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerByTranslatedEmail {\n  customerid: Long!\n  email: String!\n}\n\ntype CustomerEmail {\n  customerid: Long!\n  email: String!\n  dots: Int\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerEmail(limit: Int = 10, offset: Int = 0): [CustomerEmail!]\n  CustomerByTranslatedEmail(email: String!, limit: Int = 10, offset: Int = 0): [CustomerByTranslatedEmail!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerByTranslatedEmail {\n  customerid: Long!\n  email: String!\n}\n\ntype CustomerEmail {\n  customerid: Long!\n  email: String!\n  dots: Int\n}\n\ntype CustomerGreeting {\n  customerid: Long!\n  greeting: String!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerEmail(limit: Int = 10, offset: Int = 0): [CustomerEmail!]\n  CustomerByTranslatedEmail(email: String!, limit: Int = 10, offset: Int = 0): [CustomerByTranslatedEmail!]\n  CustomerGreeting(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerGreeting!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

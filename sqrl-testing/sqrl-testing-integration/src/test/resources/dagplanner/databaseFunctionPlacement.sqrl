@@ -7,3 +7,7 @@ CustomerEmail := SELECT customerid, email, REGEXP_COUNT(email, '\.') AS dots FRO
 CustomerByTranslatedEmail(email STRING NOT NULL) :=
     SELECT customerid, TRANSLATE(email, '.', '_') AS email FROM CustomerEmail
     WHERE TRANSLATE(email, '.', '_') = :email;
+
+-- The stdlib function format has a Postgres translation, so the query function can run in the database
+CustomerGreeting(id BIGINT NOT NULL) :=
+    SELECT customerid, format('Hello %s', name) AS greeting FROM Customer WHERE customerid = :id;
