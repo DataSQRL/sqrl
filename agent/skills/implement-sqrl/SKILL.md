@@ -546,7 +546,7 @@ EXPORT source_identifier TO sinkPath.QualifiedName ;
 
 * `sinkPath` maps to a connector table definition when present, or one of the **built-in** sinks:
     * `print.*` – stdout
-    * `logger.*` – uses the logger that the `compiler.logger` setting in `package.json` selects: `print` (stdout, the default) or `none` (the compiler drops the export). In DataSQRL Cloud, `logger.alerts` raises alerts (see *Alerts in DataSQRL Cloud*)
+    * `logger.*` – uses the logger that the `compiler.logger` setting in `package.json` selects: `print` (stdout, the default), `none` (the compiler drops the export), or the name of a configured engine such as `kafka` (a topic). In DataSQRL Cloud, `logger.alerts` raises alerts only with `print` (see *Alerts in DataSQRL Cloud*)
     * `log.*` – topic in configured log engine
 
 ```sql
@@ -558,7 +558,7 @@ An export may also target one table in another script, for example `EXPORT Custo
 
 ### Alerts in DataSQRL Cloud (`logger.alerts`)
 
-Use this export when the requirements ask for an alert in DataSQRL Cloud: an alert that shows on the Alerts page, or that goes to Slack or email. Every row that the exported table emits raises an alert named `custom:<name>` on the deployment, where `<name>` is the row's `name` value.
+Use this export when the requirements ask for an alert in DataSQRL Cloud: an alert that shows on the Alerts page, or that goes to Slack or email. Every row that the exported table inserts or updates raises an alert named `custom:<name>` on the deployment, where `<name>` is the row's `name` value.
 
 The compiler handles `logger.alerts` like any other logger sink: it prints each row to stdout. Only DataSQRL Cloud reads these lines and raises the alerts. A local `run` or `test` only prints the rows, and it does not check the columns.
 
@@ -572,9 +572,10 @@ EXPORT _SensorAlerts TO logger.alerts;
 
 * Select exactly the columns `name STRING NOT NULL, level STRING, message STRING`, in that order. DataSQRL Cloud fails the deployment for any other columns, and the local compile does not check them.
 * Make `name` not null. Use a literal, a `CASE` with an `ELSE` literal, or `COALESCE(..., 'literal')`.
-* Keep `name` stable, for example `high-temp`. Each distinct name is its own alert, so put the changing values, such as an id or a measurement, in `message`. Use no comma in `name`.
+* Keep `name` stable, for example `high-temp`. Each distinct name is its own alert, so put the changing values, such as an id or a measurement, in `message`. Use no comma in `name`. Keep `name` and `message` on one line: wrap each text column from the data in `REGEXP_REPLACE(column, '[\r\n]', ' ')`. A line break splits the output line, and DataSQRL Cloud then loses the alert or raises a fake alert.
 * Set `level` to `NOTICE`, `WARN` or `ERROR`. A null or unknown level becomes `NOTICE`.
 * Filter the table to the rows where the alert condition is true. Every row raises an alert, so never export a metric table or a full stream.
+* For a threshold on a count or a sum, such as "more than 10 readings for one sensor", count in a time window with `TUMBLE`. A plain `GROUP BY` changes its row for each new record, so the counts 11, 12 and 13 raise three alerts. A `TUMBLE` window gives one row for each sensor and window, so it raises one alert.
 * Write the sink as `logger.alerts`, in lowercase. Any other logger name, for example `logger.HighTemp`, only writes log lines and raises no alert.
 * Keep the `compiler.logger` setting in `package.json` at `print`, the default. With `none`, the compiler drops the export without a warning, and no alert is raised.
 * Use a `_` prefix on the alert table, so that it does not become an API query.
