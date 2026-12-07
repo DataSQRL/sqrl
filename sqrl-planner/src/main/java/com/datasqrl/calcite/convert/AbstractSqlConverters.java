@@ -98,6 +98,7 @@ abstract class AbstractSqlConverters implements SqlConverters {
             relNode.getCluster().getRexBuilder(),
             comparedParameters.indexes,
             this::writesArgumentType);
+
     return forEachExpression(relNode, typeWriter);
   }
 
@@ -120,6 +121,7 @@ abstract class AbstractSqlConverters implements SqlConverters {
     if (SqlTypeUtil.equalSansNullability(targetType, type)) {
       return true;
     }
+
     return type.getSqlTypeName() == SqlTypeName.TIMESTAMP
         && targetType.getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE;
   }
@@ -183,6 +185,7 @@ abstract class AbstractSqlConverters implements SqlConverters {
 
   /** Collects the indexes of the parameters compared with a value. */
   private static class ComparedParameterCollector extends SubQueryShuttle {
+
     private final Set<Integer> indexes = new HashSet<>();
 
     @Override
@@ -206,6 +209,7 @@ abstract class AbstractSqlConverters implements SqlConverters {
   /** Casts the parameters, see {@link #writeParameterTypes}. */
   @RequiredArgsConstructor
   private static class ParameterTypeWriter extends SubQueryShuttle {
+
     private final RexBuilder rexBuilder;
     private final Set<Integer> comparedParameters;
     private final Predicate<RelDataType> writesArgumentType;
@@ -224,10 +228,12 @@ abstract class AbstractSqlConverters implements SqlConverters {
           && call.getOperands().get(0) instanceof RexDynamicParam parameter) {
         return visitCastOfParameter(call, parameter);
       }
+
       if (call.getOperator() instanceof SqlFunction) {
         var arguments = call.getOperands().stream().map(this::visitArgument).toList();
         return withOperands(call, arguments);
       }
+
       return super.visitCall(call);
     }
 
@@ -235,6 +241,7 @@ abstract class AbstractSqlConverters implements SqlConverters {
       if (castKeepsType(parameter.getType(), cast.getType())) {
         return cast;
       }
+
       return cast.clone(cast.getType(), List.of(withType(parameter)));
     }
 
@@ -242,9 +249,11 @@ abstract class AbstractSqlConverters implements SqlConverters {
       if (!(argument instanceof RexDynamicParam parameter)) {
         return argument.accept(this);
       }
+
       if (!writesArgumentType.test(parameter.getType()) || isCompared(parameter)) {
         return parameter;
       }
+
       return withType(parameter);
     }
 
@@ -259,14 +268,17 @@ abstract class AbstractSqlConverters implements SqlConverters {
 
   /** Drops the integer widening casts, see {@link #compareIntegersDirectly}. */
   private static class IntegerWideningRemover extends SubQueryShuttle {
+
     @Override
     public RexNode visitCall(RexCall call) {
       var visited = (RexCall) super.visitCall(call);
       if (!visited.getKind().belongsTo(SqlKind.BINARY_COMPARISON)) {
         return visited;
       }
+
       var left = visited.getOperands().get(0);
       var right = visited.getOperands().get(1);
+
       return withOperands(
           visited, List.of(withoutWidening(left, right), withoutWidening(right, left)));
     }
@@ -275,6 +287,7 @@ abstract class AbstractSqlConverters implements SqlConverters {
       if (!CalciteUtil.isIntegerWidening(operand) || other instanceof RexDynamicParam) {
         return operand;
       }
+
       return ((RexCall) operand).getOperands().get(0);
     }
   }

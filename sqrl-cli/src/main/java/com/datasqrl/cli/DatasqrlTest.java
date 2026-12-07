@@ -438,6 +438,7 @@ public class DatasqrlTest {
         JsonUtils.getMapperWithEnvVarResolver(env)
             .readValue(vertxJson.toFile(), ModelContainer.class)
             .models;
+
     if (models == null) {
       return queries;
     }
@@ -447,6 +448,7 @@ public class DatasqrlTest {
         if (coords instanceof ArgumentLookupQueryCoords lookup
             && lookup.getExec().getQuery() instanceof SqlQuery query
             && query.getDatabase() == DatabaseType.POSTGRES) {
+
           var field = coords.getParentType() + "." + coords.getFieldName();
           Stream.of(
                   query.getSql(),
@@ -471,6 +473,7 @@ public class DatasqrlTest {
     try (var stmt = conn.createStatement()) {
       stmt.execute("PREPARE sqrl_test_query AS " + sql);
       stmt.execute("DEALLOCATE sqrl_test_query");
+
       return Optional.empty();
 
     } catch (SQLException e) {
