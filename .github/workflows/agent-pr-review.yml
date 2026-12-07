@@ -1,7 +1,7 @@
 name: Agent PR Review
 
 on:
-  pull_request_target:
+  pull_request:
     types: [ labeled ]
 
 permissions:
@@ -11,9 +11,12 @@ permissions:
 
 jobs:
   pr-review:
-    # pull_request_target runs with secrets and this agent checks out the PR head and runs a
-    # shell-capable agent on it. Never run it automatically: a maintainer reads the PR first and
-    # applies the `agent-review` label (needs triage access).
+    # This job checks out the PR head and runs a shell-capable agent on it with the LLM key and a
+    # write token. Never run it automatically: a maintainer reads the PR first and applies the
+    # `agent-review` label (needs triage access).
+    # GitHub blocks pull_request_target on public repositories by default, so this runs on
+    # pull_request. A PR from a fork gets no secrets and a read-only token there, so the review
+    # only works for branches in this repository.
     if: github.event.label.name == 'agent-review'
     runs-on: ubuntu-latest
     steps:
