@@ -558,7 +558,7 @@ An export may also target one table in another script, for example `EXPORT Custo
 
 ### Alerts in DataSQRL Cloud (`logger.alerts`)
 
-Use this export when the requirements ask for an alert in DataSQRL Cloud: an alert that shows on the Alerts page, or that goes to Slack or email. Every row that the exported table emits raises the alert `custom:<name>` on the deployment.
+Use this export when the requirements ask for an alert in DataSQRL Cloud: an alert that shows on the Alerts page, or that goes to Slack or email. Every row that the exported table emits raises an alert named `custom:<name>` on the deployment, where `<name>` is the row's `name` value.
 
 The compiler handles `logger.alerts` like any other logger sink: it prints each row to stdout. Only DataSQRL Cloud reads these lines and raises the alerts. A local `run` or `test` only prints the rows, and it does not check the columns.
 
