@@ -37,9 +37,21 @@ public class CompilerContexts {
    * @param buildBaseDir the base of the build directory, which is excluded from the sources
    * @param buildDir the build directory, which is cleaned and filled with the preprocessed sources
    * @param targetDir the directory for the deployment artifacts
+   * @param pathsBoundary the directory that the paths the project configures must stay inside
    */
   public record Directories(
-      Path workspaceDir, Path projectRoot, Path buildBaseDir, Path buildDir, Path targetDir) {}
+      Path workspaceDir,
+      Path projectRoot,
+      Path buildBaseDir,
+      Path buildDir,
+      Path targetDir,
+      Path pathsBoundary) {
+
+    public Directories(
+        Path workspaceDir, Path projectRoot, Path buildBaseDir, Path buildDir, Path targetDir) {
+      this(workspaceDir, projectRoot, buildBaseDir, buildDir, targetDir, workspaceDir);
+    }
+  }
 
   /**
    * Creates and refreshes the context, and initializes the enabled engines.
@@ -60,6 +72,7 @@ public class CompilerContexts {
       springCtx.registerBean("buildBaseDir", Path.class, dirs::buildBaseDir);
       springCtx.registerBean("buildDir", Path.class, dirs::buildDir);
       springCtx.registerBean("targetDir", Path.class, dirs::targetDir);
+      springCtx.registerBean("pathsBoundary", Path.class, dirs::pathsBoundary);
       springCtx.registerBean(PackageJson.class, () -> config);
       springCtx.registerBean(ExecutionGoal.class, () -> goal);
       springCtx.registerBean("internalTestExec", Boolean.class, () -> internalTestExec);

@@ -20,11 +20,19 @@ import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.util.NameUtil;
 import java.nio.file.Path;
 
-public record WorkspacePaths(Path workspaceDir, Path buildDir, Path targetDir, Path projectRoot) {
+/**
+ * @param pathsBoundary the directory that the paths the project configures must stay inside
+ */
+public record WorkspacePaths(
+    Path workspaceDir, Path buildDir, Path targetDir, Path projectRoot, Path pathsBoundary) {
+
+  public WorkspacePaths(Path workspaceDir, Path buildDir, Path targetDir, Path projectRoot) {
+    this(workspaceDir, buildDir, targetDir, projectRoot, workspaceDir);
+  }
 
   /** Returns the rule for the paths that the project configures. */
   public ProjectPaths projectPaths() {
-    return new ProjectPaths(workspaceDir, projectRoot);
+    return new ProjectPaths(pathsBoundary, projectRoot);
   }
 
   /**
