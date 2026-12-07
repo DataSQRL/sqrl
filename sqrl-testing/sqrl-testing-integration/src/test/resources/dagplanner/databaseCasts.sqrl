@@ -1,0 +1,8 @@
+IMPORT ecommerceTs.customer;
+
+-- Postgres does not convert a string to a number implicitly, so the view keeps the cast
+/*+engine(postgres) */
+CustomerNumberName := SELECT customerid, name FROM Customer WHERE CAST(name AS BIGINT) = customerid;
+
+-- The server binds a string, which the query casts: Postgres must not take $1 for a BIGINT
+CustomerByTextId(id STRING NOT NULL) := SELECT * FROM Customer WHERE customerid = CAST(:id AS BIGINT);

@@ -18,9 +18,11 @@ package com.datasqrl.calcite.dialect;
 import static org.apache.calcite.sql.SqlKind.COLLECTION_TABLE;
 
 import com.datasqrl.calcite.Dialect;
+import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlWriter;
 import org.apache.calcite.sql.dialect.PostgresqlSqlDialect;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 
 abstract class BasePostgresSqlDialect extends PostgresqlSqlDialect {
 
@@ -29,6 +31,16 @@ abstract class BasePostgresSqlDialect extends PostgresqlSqlDialect {
   }
 
   protected abstract Dialect getTranslationDialect();
+
+  /**
+   * Allows to drop a cast between character types in a comparison. Calcite drops any cast from a
+   * character type, but Postgres and DuckDB do not convert a string to a number or a date
+   * implicitly: without the cast, the comparison fails, as in {@code text = bigint}.
+   */
+  @Override
+  public boolean supportsImplicitTypeCoercion(RexCall call) {
+    return super.supportsImplicitTypeCoercion(call) && SqlTypeUtil.isCharacter(call.getType());
+  }
 
   @Override
   public void unparseCall(SqlWriter writer, SqlCall call, int leftPrec, int rightPrec) {
