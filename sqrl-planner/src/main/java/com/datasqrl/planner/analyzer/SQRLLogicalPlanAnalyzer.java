@@ -194,6 +194,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
       RelNode originalRelnode) {}
 
   public ViewAnalysis analyze(HintsAndDoc hintsAndDoc) {
+    ComparedTypesCheck.checkComparisons(originalRelnode, errors);
     originalRelnode.accept(this);
     var analysis = this.intermediateAnalysis;
 

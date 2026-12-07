@@ -36,6 +36,20 @@ public final class TypeCompatibility {
         FlinkTypeFactory.toLogicalType(required).copy(true));
   }
 
+  /**
+   * Checks if Flink can compare a value of type {@code left} with a value of type {@code right}.
+   * The validator accepts a comparison of a number with a character string, but Flink does not
+   * convert between the two implicitly: its code generator rejects the comparison when the job runs
+   * ({@code ScalarOperatorGens#checkImplicitConversionValidity}).
+   */
+  public static boolean isComparable(RelDataType left, RelDataType right) {
+    return !isNumberAndString(left, right) && !isNumberAndString(right, left);
+  }
+
+  private static boolean isNumberAndString(RelDataType number, RelDataType string) {
+    return SqlTypeUtil.isNumeric(number) && SqlTypeUtil.isCharacter(string);
+  }
+
   /** Checks if newType can read data produced by oldType. */
   public static boolean isBackwardsCompatible(RelDataType newType, RelDataType oldType) {
     // 1. Nullability Check

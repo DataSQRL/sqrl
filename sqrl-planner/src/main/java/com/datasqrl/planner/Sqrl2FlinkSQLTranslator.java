@@ -38,6 +38,7 @@ import com.datasqrl.loaders.schema.SchemaLoader;
 import com.datasqrl.plan.util.PrimaryKeyMap;
 import com.datasqrl.planner.FlinkPhysicalPlan.Builder;
 import com.datasqrl.planner.RelDataTypeParser.ParsedRelDataTypeResult;
+import com.datasqrl.planner.analyzer.ComparedTypesCheck;
 import com.datasqrl.planner.analyzer.SQRLLogicalPlanAnalyzer;
 import com.datasqrl.planner.analyzer.SQRLLogicalPlanAnalyzer.ViewAnalysis;
 import com.datasqrl.planner.analyzer.TableAnalysis;
@@ -715,6 +716,11 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
         viewAnalysis
             .relNode()
             .accept(new DynamicParameterReplacer(argumentIndexMap, declaredTypes));
+    ComparedTypesCheck.checkParameters(
+        updateParameters,
+        arguments.stream().map(argument -> argument.getName().get()).toList(),
+        arguments.stream().map(ParsedArgument::getResolvedRelDataType).toList(),
+        errors);
     var tblBuilder = viewAnalysis.tableAnalysis();
     tblBuilder.collapsedRelnode(updateParameters);
     tblBuilder.objectIdentifier(identifier);
