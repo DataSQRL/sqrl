@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -36,6 +37,7 @@ import com.datasqrl.packager.preprocess.JarPreprocessor;
 import com.datasqrl.packager.preprocess.Preprocessor;
 import com.datasqrl.plan.MainScript;
 import com.datasqrl.util.JBangRunner;
+import com.datasqrl.util.JBangRunner.UndeclaredDependency;
 import com.datasqrl.util.SqrlObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -87,10 +89,12 @@ class PackagerTest {
         new FilePreprocessingPipeline(workspacePaths, buildDir, preprocessors, sourceFiles);
     underTest = new Packager(workspacePaths, packageJson, pipeline, mainScript, sourceFiles);
 
+    // The packager checks the configured paths first, see ProjectPaths#validate
+    lenient().when(packageJson.getScriptConfig().getMainScript()).thenReturn("main.sqrl");
     when(jBangRunner.isJBangAvailable()).thenReturn(true);
-    doAnswer(invocation -> exportFatJar(invocation.getArgument(0), invocation.getArgument(1)))
+    doAnswer(invocation -> buildJar(invocation.getArgument(0), invocation.getArgument(1)))
         .when(jBangRunner)
-        .exportFatJar(any(), any());
+        .buildJar(any(), any());
   }
 
   @Test
@@ -110,7 +114,7 @@ class PackagerTest {
     }
 
     // The second preprocessing reuses the JAR cached in the deepest common directory
-    verify(jBangRunner).exportFatJar(any(), any());
+    verify(jBangRunner).buildJar(any(), any());
     assertThat(projectDir.resolve("jbang-udfs.jar")).isRegularFile();
     assertThat(warnings()).isEmpty();
   }
@@ -131,7 +135,7 @@ class PackagerTest {
               entry("usrlib/m/Foo.function.json", "jbang-udfs.jar"));
     }
 
-    verify(jBangRunner, times(2)).exportFatJar(any(), any());
+    verify(jBangRunner, times(2)).buildJar(any(), any());
     assertThat(warnings())
         .containsOnly(
             "Several projects bundle JBang UDFs into separate JARs: jbang-udfs.jar,"
@@ -195,7 +199,7 @@ class PackagerTest {
     underTest.preprocess(errors);
 
     assertThat(manifests()).containsOnly(entry("usrlib/Foo.function.json", "jbang-udfs.jar"));
-    verify(jBangRunner).exportFatJar(any(), any());
+    verify(jBangRunner).buildJar(any(), any());
   }
 
   private void givenIncludes(IncludeConfig... includes) {
@@ -224,15 +228,19 @@ class PackagerTest {
             .formatted(className, result));
   }
 
-  /** Stands in for the JBang CLI, which would add the compiled UDFs and their dependencies. */
-  private static Void exportFatJar(Deque<JBangFileInfo> jBangFiles, Path fatJar)
+  /** Stands in for the JBang CLI, which would compile the UDFs and resolve their dependencies. */
+  private static List<UndeclaredDependency> buildJar(Deque<JBangFileInfo> jBangFiles, Path fatJar)
       throws IOException {
-    Files.createDirectories(fatJar.getParent());
-    try (var ignored = new JarOutputStream(Files.newOutputStream(fatJar))) {
-      // An empty JAR, that is rebuilt below as after a JBang export
+    var udfJar = Files.createTempFile("udfs", ".jar");
+    try {
+      try (var ignored = new JarOutputStream(Files.newOutputStream(udfJar))) {
+        // An empty JAR, as if JBang compiled the UDFs without dependencies to bundle
+      }
+      JBangRunner.assembleJar(fatJar, udfJar, List.of(), List.copyOf(jBangFiles));
+    } finally {
+      Files.delete(udfJar);
     }
-    JBangRunner.create().rebuildFatJar(fatJar, List.copyOf(jBangFiles));
-    return null;
+    return List.of();
   }
 
   /** Maps the path of each function manifest in the build directory to its JAR. */

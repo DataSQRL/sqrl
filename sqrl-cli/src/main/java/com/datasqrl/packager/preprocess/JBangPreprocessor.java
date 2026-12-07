@@ -16,6 +16,7 @@
 package com.datasqrl.packager.preprocess;
 
 import static com.datasqrl.packager.preprocess.JBangJars.JBANG_JAR_NAME;
+import static com.datasqrl.packager.preprocess.JBangJars.hasCurrentFormat;
 import static com.datasqrl.packager.preprocess.JBangJars.isJBangJar;
 import static com.datasqrl.packager.preprocess.JBangJars.libJarName;
 import static com.datasqrl.packager.preprocess.JBangJars.udfDigests;
@@ -25,6 +26,7 @@ import com.datasqrl.packager.FilePreprocessingPipeline;
 import com.datasqrl.util.DirectoryUtils;
 import com.datasqrl.util.FilenameAnalyzer;
 import com.datasqrl.util.JBangRunner;
+import com.datasqrl.util.JBangRunner.UndeclaredDependency;
 import com.google.common.hash.Hashing;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -46,11 +49,13 @@ import org.springframework.stereotype.Component;
 
 /**
  * Builds the JBang UDF scripts of a preprocessing run, i.e. of the project or of an included
- * project, into one fat JAR, and registers each function next to its script.
+ * project, into one JBang JAR, and registers each function next to its script. The JAR bundles the
+ * dependencies of the scripts, except the provided ones, see {@link JBangRunner#buildJar}.
  *
  * <p>The JAR is cached as {@value JBangJars#JBANG_JAR_NAME} in the deepest directory that contains
- * all the scripts, and reused as long as it matches them. Every {@value JBangJars#JBANG_JAR_NAME}
- * is registered by this preprocessor instead of the {@link JarPreprocessor}.
+ * all the scripts, and reused as long as it matches them and is built in the current format. Every
+ * {@value JBangJars#JBANG_JAR_NAME} is registered by this preprocessor instead of the {@link
+ * JarPreprocessor}.
  */
 @Component
 @RequiredArgsConstructor
@@ -140,7 +145,8 @@ public class JBangPreprocessor extends UdfManifestPreprocessor {
   private void buildJar(List<JBangFileInfo> fileInfos, Path libJar, Path cachedJar) {
     var classNames = fileInfos.stream().map(JBangFileInfo::udfClassName).toList();
     try {
-      jBangRunner.exportFatJar(new ArrayDeque<>(fileInfos), libJar);
+      var undeclaredDependencies = jBangRunner.buildJar(new ArrayDeque<>(fileInfos), libJar);
+      warnIfUndeclared(undeclaredDependencies);
 
     } catch (ExecuteException e) {
       throw errorCollector.exception(
@@ -156,6 +162,23 @@ public class JBangPreprocessor extends UdfManifestPreprocessor {
     } catch (Exception e) {
       log.warn("Failed to copy JBang JAR to source directory", e);
     }
+  }
+
+  private void warnIfUndeclared(List<UndeclaredDependency> undeclaredDependencies) {
+    if (undeclaredDependencies.isEmpty()) {
+      return;
+    }
+
+    var libraries =
+        undeclaredDependencies.stream()
+            .map(UndeclaredDependency::toString)
+            .collect(Collectors.joining(", "));
+
+    errorCollector.warn(
+        "JBang UDFs use libraries that only come with the provided Flink dependencies: %s. The"
+            + " JBang JAR does not bundle them, and the Flink runtime might not provide them, so"
+            + " declare them with //DEPS.",
+        libraries);
   }
 
   @SneakyThrows
@@ -174,6 +197,11 @@ public class JBangPreprocessor extends UdfManifestPreprocessor {
     }
 
     try {
+      if (!hasCurrentFormat(jbangJar)) {
+        log.info("Rebuild JBang UDFs, as JBang JAR '{}' was built in an older format", jbangJar);
+        return false;
+      }
+
       var udfDigests = udfDigests(jbangJar);
       return jBangFiles.stream()
           .allMatch(

@@ -82,6 +82,7 @@ Otherwise, imports are available within a namespace that's equal to the name of 
 * `IMPORT my.custom.script`: Tables are imported into the `script` namespace and can be referenced as `script.MyTable`
 * `IMPORT my.custom.script AS myNamespace`: Tables are imported into the `myNamespace` namespace and can be referenced as `myNamespace.MyTable`
 * `IMPORT connectors.sources-{{environment}} AS sources`: Imports the connector file selected by the `environment` config variable (`sources-test.sqrl`, `sources-prod.sqrl`, …) into the `sources` namespace
+* `IMPORT connectors.crm-{{environment}} AS crm`: A source with a data contract has its own base file (`crm.sqrl` with `crm.odcs.yaml`) and its own environment files, so the main script has one such import per base file, next to the `sources` import (invoke the `/manage-connector` skill).
 * `IMPORT functions.*` / `IMPORT functions.my_func`: Imports Java UDFs from the project's `functions/` folder (invoke the `/implement-udf` skill); `IMPORT stdlib.math.*` imports built-in functions (see [functions.md](functions.md))
 
 ### Import style controls API exposure
@@ -575,7 +576,7 @@ Hints live in a `/*+ ... */` comment placed **immediately before** the definitio
 | **filtered_distinct_order** | flag                                                                       | DISTINCT table | eliminate updates on order column only before dedup                                                                                                                                |
 | **engine**                  | `engine(engine_id)`                                                        | table          | on a table definition, select the engine that computes the table, such as `flink` or `postgres` (see [Where a table runs](#where-a-table-runs)). On a `CREATE TABLE`, name the engine that manages the internal table, such as `kafka` (see [CREATE TABLE](#create-table-internal-vs-external)). `exec` is a deprecated alias of `engine` |
 | **maintenance**             | `maintenance(type)`                                                        | table          | table maintenance for engines that support it. `type` ∈ `NONE`, `REGULAR`; `REGULAR` on an Iceberg table adds the `iceberg-maintenance` connector options |
-| **row_count**               | `row_count(count)` or `row_count(col, ..., count)`                         | table          | estimated total row count (e.g. `1e6`), or the number of distinct values for the listed column combination. Used for query optimization and index selection: a table with a total row count of at most 100 (`small-table-row-limit` of the `postgres` engine) gets no automatic index (see [Indexes for API Queries](guides/api-query-indexes.md)) |
+| **row_count**               | `row_count(count)` or `row_count(col, ..., count)`                         | table          | estimated total row count (e.g. `1e6`), or the number of distinct values for the listed column combination. Index selection uses both: a table with a total row count of at most 100 (`small-table-row-limit` of the `postgres` engine) gets no automatic index, and a distinct count tells how many rows an equality on those columns matches and which columns are worth an index (see "Distinct counts" in [Indexes for API Queries](guides/api-query-indexes.md)) |
 | **test**                    | `test` or `test(no_rows)`                                                  | table          | marks test case, only executed with `test` command.                                                                                                       |
 | **workload**                | `workload`                                                                 | table          | retained as sink for DAG optimization but hidden from interface                                                                                                                    |
 
@@ -631,7 +632,7 @@ The compiler creates no index for a filter that wraps its column in an expressio
 The compiler selects the indexes for the tables that the API queries. An `index` hint replaces the automatic index selection for its whole table, so a hint that one query does not need can remove the indexes that other queries need. Leave the index selection to the compiler. Read [Indexes for API Queries](guides/api-query-indexes.md) and fix the query only in these cases:
 
 - The requirements, the plan or a review issue name a slow query or an index.
-- The compiler warns that query filter patterns of a table "have no supporting index and require a full table scan". Read the guide before you add the `index` hint that the warning suggests.
+- The compiler warns that it "Created the maximum of" indexes for a table, or names "a single-column index for each filtered column". This includes the warning that query filter patterns "have no supporting index and require a full table scan". Read "Index warnings" in the guide to decide whether the warning needs a query change, an `index` hint, or no change.
 
 
 ### Constraints and mutual exclusions
@@ -724,7 +725,7 @@ When the package configuration defines tags under `compiler.tags`, the `@name` a
 * A table inherits the tags of every table it reads, including joined and subquery tables. A public table or function must repeat each inherited tag in its doc-string with the same or a higher value, or the compile fails. Copy the tags from the compile error's `inherited from [...]` tables. Hidden tables, relationships and test tables carry their inherited tags without declaring them.
 * Tags in `# Columns:` notes, including nested ones, count toward the whole table.
 * A tag with `required-columns` in `compiler.tags` requires those columns, with a compatible type, in every table that carries the tag, including hidden tables and tables that are only written into. Keep the column in the `SELECT`, or declassify the tag when the requirements allow it.
-* A `CREATE TABLE` that `INSERT INTO` or `EXPORT` writes into must declare the tags of the written data when other tables read it or it is an internal table with an `engine` hint (e.g. an Iceberg or Kafka table in a separate script).
+* A `CREATE TABLE` that `INSERT INTO` or `EXPORT` writes into must declare the tags of the written data when other tables read it, it is an internal table with an `engine` hint (e.g. an Iceberg or Kafka table in a separate script), or it has a data contract.
 * To drop or lower an inherited tag, e.g. for an aggregate that no longer contains personal data, add `/*+declassify(tag, ...) */` and declare the lower value or none. Only declassify when the requirements say the data allows it.
 
 ## Validation rules

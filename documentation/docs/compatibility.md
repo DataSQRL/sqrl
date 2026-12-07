@@ -16,6 +16,7 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 | 0.10.x   | 2.2.x     | 2.2+ <br /> 2.2.1 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.10+ <br /> 1.11.0 tested | 3+ <br /> 4.2.0 tested |
 | 0.11.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.11+ <br /> 1.11.0 tested | 3+ <br /> 4.2.0 tested |
 | 0.12.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.12+ <br /> 1.12.0 tested | 3+ <br /> 4.2.0 tested |
+| 0.13.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 18+ <br /> 18 tested | 0.8.0    | 1.12+ <br /> 1.12.0 tested | 4+ <br /> 4.2.0 tested |
 
 ## Upgrade Notes
 
@@ -30,4 +31,4 @@ Rows that a 0.11 deployment already stored keep the keys computed by `hash_colum
 - **Stream tables without a primary key:** rows that are processed again after the upgrade are stored a second time, for example when the job starts without a savepoint, restores an older checkpoint, or Kafka offsets are reset. Restore the job from a savepoint taken when stopping the 0.11 job, or rebuild these tables as well.
 - **Tables with nullable primary key columns:** the first update of an existing row after the upgrade stores a new row, and the old row stays. Rebuild these tables by emptying them and processing their input again from the start.
 
-The key change itself only renames the function in the compiled Flink plan, so it does not affect whether a savepoint can be restored. Compare `flink-compiled-plan.json` between the versions to check the other changes.
+The key change itself only renames the function in the compiled Flink plan, so it does not affect whether a savepoint can be restored. To check the other changes, compile with `--check-state-upgrade-from` and the 0.11 build folder (see [Upgrading from a Savepoint](compilation-output#upgrading-from-a-savepoint)).
