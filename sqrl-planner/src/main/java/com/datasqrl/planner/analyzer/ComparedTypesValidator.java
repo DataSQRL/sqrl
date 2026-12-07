@@ -26,6 +26,7 @@ import java.util.function.BiConsumer;
 import javax.annotation.Nullable;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.RelVisitor;
 import org.apache.calcite.rel.type.RelDataType;
@@ -135,32 +136,52 @@ public final class ComparedTypesValidator {
    */
   private static void forEachComparison(
       RelNode plan, List<String> parameterNames, BiConsumer<RexCall, ExpressionRenderer> action) {
-    new RelVisitor() {
-      @Override
-      public void visit(RelNode node, int ordinal, @Nullable RelNode parent) {
-        var inputColumns =
-            node.getInputs().stream()
-                .flatMap(input -> input.getRowType().getFieldNames().stream())
-                .toList();
-        var renderer = new ExpressionRenderer(inputColumns, parameterNames);
-        node.accept(
-            new RexShuttle() {
-              @Override
-              public RexNode visitCall(RexCall call) {
-                if (call.getKind().belongsTo(SqlKind.BINARY_COMPARISON)) {
-                  action.accept(call, renderer);
-                }
-                return super.visitCall(call);
-              }
+    new ComparisonVisitor(parameterNames, action).go(plan);
+  }
 
-              @Override
-              public RexNode visitSubQuery(RexSubQuery subQuery) {
-                forEachComparison(subQuery.rel, parameterNames, action);
-                return super.visitSubQuery(subQuery);
-              }
-            });
-        super.visit(node, ordinal, parent);
+  /** Visits the nodes of a plan for {@link #forEachComparison}. */
+  @RequiredArgsConstructor
+  private static class ComparisonVisitor extends RelVisitor {
+
+    private final List<String> parameterNames;
+    private final BiConsumer<RexCall, ExpressionRenderer> action;
+
+    @Override
+    public void visit(RelNode node, int ordinal, @Nullable RelNode parent) {
+      node.accept(new ExpressionVisitor(rendererFor(node)));
+      super.visit(node, ordinal, parent);
+    }
+
+    private ExpressionRenderer rendererFor(RelNode node) {
+      var inputColumns =
+          node.getInputs().stream()
+              .flatMap(input -> input.getRowType().getFieldNames().stream())
+              .toList();
+
+      return new ExpressionRenderer(inputColumns, parameterNames);
+    }
+
+    /** Visits the expressions of one node, and the plan of each subquery in them. */
+    @RequiredArgsConstructor
+    private class ExpressionVisitor extends RexShuttle {
+
+      private final ExpressionRenderer renderer;
+
+      @Override
+      public RexNode visitCall(RexCall call) {
+        if (call.getKind().belongsTo(SqlKind.BINARY_COMPARISON)) {
+          action.accept(call, renderer);
+        }
+
+        return super.visitCall(call);
       }
-    }.go(plan);
+
+      @Override
+      public RexNode visitSubQuery(RexSubQuery subQuery) {
+        new ComparisonVisitor(parameterNames, action).go(subQuery.rel);
+
+        return super.visitSubQuery(subQuery);
+      }
+    }
   }
 }
