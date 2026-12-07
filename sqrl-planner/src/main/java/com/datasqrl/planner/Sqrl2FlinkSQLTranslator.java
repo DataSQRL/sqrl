@@ -774,17 +774,16 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
   }
 
   /**
-   * Casts the parameters in the query of a table function to the types that the function's
-   * signature declares for them. The validator infers the type of a parameter from where the query
-   * uses it, and fails where nothing gives the parameter a type, as in {@code ROUND(:x, 2)}. A
-   * parameter compared with a value is not cast: it takes the type of the value, so that a column
-   * is compared without a cast and its index serves the comparison. Parameters of other than atomic
-   * types keep the inferred type.
+   * Casts the parameters in a table function's query to their declared types, since the validator
+   * infers a parameter's type from its use and fails where nothing types it, as in {@code ROUND(:x,
+   * 2)}. A parameter compared with a value isn't cast: it takes the value's type, so the column is
+   * compared without a cast and its index stays usable. Non-atomic parameters keep the inferred
+   * type.
    *
-   * @param query the parsed query, which is changed in place
-   * @param arguments the arguments of the signature, by index
+   * @param query the parsed query, changed in place
+   * @param arguments the signature's arguments, by index
    * @param argumentIndexMap the index of each parameter in the query, mapped to its argument
-   * @return the declared types of the parameters, by the index of the parameter in the query
+   * @return the declared types of the parameters, by their index in the query
    */
   private static Map<Integer, RelDataType> castParametersToDeclaredTypes(
       SqlNode query, List<ParsedArgument> arguments, Map<Integer, Integer> argumentIndexMap) {
@@ -840,9 +839,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
         SqlStdOperatorTable.CAST.createCall(parameter.getParserPosition(), parameter, typeSpec));
   }
 
-  /**
-   * Whether the operand is a parameter that the call compares with a value other than a parameter.
-   */
+  /** Whether the operand is a parameter that the call compares with a non-parameter value. */
   private static boolean isComparedWithValue(SqlCall call, SqlNode operand) {
     return operand instanceof SqlDynamicParam
         && call.getKind().belongsTo(SqlKind.BINARY_COMPARISON)
@@ -850,7 +847,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
             .anyMatch(other -> other != operand && !(other instanceof SqlDynamicParam));
   }
 
-  /** OFFSET and FETCH take a literal or a parameter, not an expression. */
+  /** Whether the operand is the call's OFFSET or FETCH, which can't be a cast. */
   private static boolean isOffsetOrFetch(SqlCall call, SqlNode operand) {
     if (call instanceof SqlSelect select) {
       return operand == select.getOffset() || operand == select.getFetch();
@@ -923,8 +920,8 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
    * Calcite does not support dynamic parameter indexes in the parser, so all parameters are `?`. We
    * iterate through them and map them back to the index of the parameter from the signature.
    *
-   * <p>A parameter cast to its declared type by {@link #castParametersToDeclaredTypes} becomes a
-   * parameter of that type: the cast only gives the validator the type of the parameter.
+   * <p>It also turns a cast from {@link #castParametersToDeclaredTypes} into a parameter of the
+   * cast's type.
    */
   @AllArgsConstructor
   private static class DynamicParameterReplacer extends RelShuttleImpl {

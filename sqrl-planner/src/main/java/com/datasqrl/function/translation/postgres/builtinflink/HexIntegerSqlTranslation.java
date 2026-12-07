@@ -31,8 +31,8 @@ import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.calcite.sql.type.SqlTypeUtil;
 
 /**
- * Flink's {@code HEX} of an integer is the number in upper-case hex digits, which needs the
- * argument type, so it is rewritten here. {@link HexSqlTranslation} writes {@code HEX} of a string.
+ * Writes Flink's {@code HEX} of an integer as upper-case hex digits. It is a rule, as it depends on
+ * the argument type; {@link HexSqlTranslation} writes {@code HEX} of a string.
  */
 @AutoService(OperatorRuleTransform.class)
 public class HexIntegerSqlTranslation implements OperatorRuleTransform {

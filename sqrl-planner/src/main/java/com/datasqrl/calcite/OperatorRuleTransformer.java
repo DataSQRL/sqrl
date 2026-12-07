@@ -56,7 +56,7 @@ public class OperatorRuleTransformer {
             .collect(Collectors.toMap(t -> Name.lower(t.getRuleOperatorName()), t -> t));
   }
 
-  /** Whether this transformer rewrites calls of the given operator for its dialect. */
+  /** Whether this transformer rewrites calls of the operator for its dialect. */
   public boolean transforms(SqlOperator operator) {
     return transformMap.containsKey(Name.lower(operator.getName()));
   }

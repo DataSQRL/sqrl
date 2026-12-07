@@ -56,9 +56,8 @@ public class PostgresStatementFactory extends AbstractJdbcStatementFactory {
   private final EngineConfig engineConfig;
 
   /**
-   * Calcite quotes the name of a Flink built-in function unless it is a SQL standard function name,
-   * and Postgres resolves a quoted name case-sensitively, so it never finds its own lower-case
-   * function for such a call.
+   * Only if Calcite writes the name unquoted: Postgres matches a quoted name case-sensitively, so
+   * {@code "REGEXP_COUNT"(...)} never finds its lower-case function.
    */
   @Override
   protected boolean supportsUntranslatedBuiltInFunction(SqlOperator operator) {

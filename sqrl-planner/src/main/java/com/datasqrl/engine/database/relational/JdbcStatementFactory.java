@@ -38,10 +38,7 @@ public interface JdbcStatementFactory {
     return true;
   }
 
-  /**
-   * @param operator the operator of a function call in a table or query
-   * @return whether the database can execute a call of the given function as this factory writes it
-   */
+  /** Whether the database can run a call of the function as this factory writes it. */
   default boolean supportsFunction(SqlOperator operator) {
     return true;
   }

@@ -31,10 +31,7 @@ public interface ExecutionEngine extends IExecutionEngine {
    */
   boolean supports(EngineFeature capability);
 
-  /**
-   * @param operator the operator of a function call in a table or query
-   * @return whether the engine can execute a call of the given function
-   */
+  /** Whether the engine can execute a call of the function in a table or query. */
   default boolean supportsFunction(SqlOperator operator) {
     return true;
   }

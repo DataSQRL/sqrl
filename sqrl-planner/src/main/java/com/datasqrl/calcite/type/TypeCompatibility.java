@@ -37,10 +37,9 @@ public final class TypeCompatibility {
   }
 
   /**
-   * Checks if Flink can compare a value of type {@code left} with a value of type {@code right}.
-   * The validator accepts a comparison of a number with a character string, but Flink does not
-   * convert between the two implicitly: its code generator rejects the comparison when the job runs
-   * ({@code ScalarOperatorGens#checkImplicitConversionValidity}).
+   * Whether Flink can compare a value of type {@code left} with one of type {@code right}. The
+   * validator accepts a number compared with a string, but the code generator rejects it when the
+   * job runs ({@code ScalarOperatorGens#checkImplicitConversionValidity}).
    */
   public static boolean isComparable(RelDataType left, RelDataType right) {
     return !isNumberAndString(left, right) && !isNumberAndString(right, left);

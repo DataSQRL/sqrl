@@ -30,11 +30,10 @@ import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
 
 /**
- * The stdlib function {@code format} and Postgres' {@code format} both fill the {@code %s}
- * placeholders of a template. The stdlib function writes a null argument as {@code null}, like
- * Java's {@code String.format}, and Postgres writes it as an empty string, so each argument gets a
- * {@code COALESCE(argument, 'null')}. It is written directly, since a call of an operator with this
- * name would be translated again.
+ * Writes the stdlib {@code format} as Postgres' {@code format}, with {@code COALESCE(argument,
+ * 'null')} for each argument: the stdlib writes a null as {@code null}, like {@code String.format},
+ * and Postgres as an empty string. The call is written by name, since a call of an operator with
+ * this name would be translated again.
  */
 @AutoService(SqlTranslation.class)
 public class FormatSqlTranslation extends PostgresSqlTranslation {

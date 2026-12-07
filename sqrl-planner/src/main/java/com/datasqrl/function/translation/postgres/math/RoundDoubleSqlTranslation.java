@@ -29,8 +29,8 @@ import org.apache.calcite.sql.type.SqlTypeUtil;
 /**
  * Rounds a {@code DOUBLE} or {@code FLOAT} as a {@code NUMERIC}: {@code CAST(ROUND(CAST(x AS
  * NUMERIC), 2) AS DOUBLE PRECISION)}. Postgres has no {@code round(double precision, integer)}, and
- * its {@code round(double precision)} rounds half to even, while Flink and the {@code NUMERIC}
- * round half away from zero.
+ * {@code round(double precision)} rounds half to even, while Flink rounds half away from zero, like
+ * {@code NUMERIC}.
  */
 @AutoService(OperatorRuleTransform.class)
 public class RoundDoubleSqlTranslation implements OperatorRuleTransform {

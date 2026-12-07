@@ -387,9 +387,8 @@ public class DatasqrlTest {
   }
 
   /**
-   * Checks the Postgres views and prepares every Postgres query of the server, so that a query
-   * which Postgres cannot plan, e.g. because it calls a function that Postgres does not have, fails
-   * the test even when no test query reaches it.
+   * Checks the Postgres views and prepares every Postgres query in vertx.json, so that a query
+   * Postgres can't plan fails the test even if no test calls it.
    */
   private List<TestResult> validateJdbc(List<JdbcStatement> jdbcViews) {
     var queries = readPostgresQueries(planDir, env);
@@ -464,12 +463,9 @@ public class DatasqrlTest {
   }
 
   /**
-   * Postgres parses the query and resolves its functions and types without running it. The query is
-   * prepared the way the server's Vert.x client prepares it: without parameter types, so that
-   * Postgres infers them from the query. If Postgres cannot infer them, the client prepares the
-   * query again with the types of the values it binds ({@code
-   * SocketConnectionBase#prepareCommand}), which only a call has, so these errors do not fail the
-   * test.
+   * Prepares the query without parameter types, like the server's Vert.x client. The errors on
+   * which the client prepares again with the types of the bound values don't fail the test, since
+   * only a call has these values.
    */
   private static Optional<TestResult> prepareQuery(Connection conn, String sql, String field) {
     try (var stmt = conn.createStatement()) {

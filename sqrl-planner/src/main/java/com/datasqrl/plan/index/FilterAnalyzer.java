@@ -312,9 +312,9 @@ final class FilterAnalyzer {
   }
 
   /**
-   * The operand of a comparison without the casts that leave an index on the column usable: the
-   * transparent casts, and the cast of an integer to a larger integer, which the database query
-   * leaves out unless the value is an untyped parameter (see {@code AbstractSqlConverters}).
+   * The compared column without the casts that still let the comparison use its index: transparent
+   * casts, and an integer widening, which the database query drops unless the value is an untyped
+   * parameter (see {@code AbstractSqlConverters#compareIntegersDirectly}).
    */
   private static RexNode comparedColumn(Comparison comparison) {
     var operand = stripTransparentCasts(comparison.operand());

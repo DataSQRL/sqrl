@@ -40,9 +40,9 @@ public final class PostgresLikeTranslations {
   }
 
   /**
-   * Flink's {@code CONVERT_TZ(dt, srcTz, destTz)} reads the string {@code dt} as a timestamp in
-   * {@code srcTz} and returns it in {@code destTz} as a {@code yyyy-MM-dd HH:mm:ss} string, which
-   * the given function writes with the given format.
+   * Writes Flink's {@code CONVERT_TZ(dt, srcTz, destTz)}: reads the string {@code dt} as a
+   * timestamp in {@code srcTz} and formats it in {@code destTz} as {@code yyyy-MM-dd HH:mm:ss},
+   * with the dialect's {@code formatFunction} and {@code format}.
    */
   public static void convertTz(
       SqlCall call, SqlWriter writer, String formatFunction, String format) {

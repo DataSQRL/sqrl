@@ -28,9 +28,9 @@ import org.apache.calcite.sql.parser.SqlParserPos;
 import org.apache.flink.table.functions.BuiltInFunctionDefinitions;
 
 /**
- * Flink's {@code TRANSLATE(expr, fromStr, toStr)} returns {@code expr} unchanged when {@code
- * fromStr} is null and treats a null {@code toStr} as empty, while Postgres' {@code translate}
- * returns null when any argument is null.
+ * Writes Flink's {@code TRANSLATE(expr, fromStr, toStr)} null-safe: Flink returns {@code expr} for
+ * a null {@code fromStr} and treats a null {@code toStr} as empty, while Postgres' {@code
+ * translate} returns null.
  */
 @AutoService(SqlTranslation.class)
 public class TranslateSqlTranslation extends PostgresSqlTranslation {

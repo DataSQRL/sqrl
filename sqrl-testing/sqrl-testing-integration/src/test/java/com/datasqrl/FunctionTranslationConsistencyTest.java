@@ -31,10 +31,9 @@ import lombok.SneakyThrows;
 import org.junit.jupiter.api.Test;
 
 /**
- * The function-translation use case computes the same function calls in Flink and, as translated
- * SQL, in Postgres, and FullUseCaseIT snapshots both results. A column whose results differ, and
- * that is not an accepted difference, means that the Postgres translation of a function does not
- * compute what Flink computes.
+ * Compares the Flink and the Postgres results of the function-translation use case, which
+ * FullUseCaseIT snapshots. A column that differs, unless it's an accepted difference, means the
+ * Postgres translation of a function doesn't compute what Flink does.
  */
 class FunctionTranslationConsistencyTest {
 
@@ -93,7 +92,7 @@ class FunctionTranslationConsistencyTest {
         .containsOnlyKeys(ACCEPTED_DIFFERENCES.keySet());
   }
 
-  /** Numbers are equal when their values are, e.g. 3 and 3.0. */
+  /** Compares numbers by value, so 3 equals 3.0. */
   private static int compareValues(JsonNode a, JsonNode b) {
     if (a.isNumber() && b.isNumber()) {
       return a.decimalValue().compareTo(b.decimalValue());

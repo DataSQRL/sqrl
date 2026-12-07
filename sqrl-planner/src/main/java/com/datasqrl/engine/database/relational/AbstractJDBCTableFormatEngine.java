@@ -91,7 +91,7 @@ public abstract class AbstractJDBCTableFormatEngine extends AbstractJDBCEngine
         || queryEngines.values().stream().allMatch(queryEngine -> queryEngine.supports(capability));
   }
 
-  /** The query engines execute the table format's queries, so each of them has to support it. */
+  /** Whether every query engine of the table format supports the function. */
   @Override
   public boolean supportsFunction(SqlOperator operator) {
     return queryEngines.values().stream()

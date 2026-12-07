@@ -47,9 +47,9 @@ import org.apache.flink.table.functions.FunctionDefinition;
 public class CalciteFunctionUtil {
 
   /**
-   * Whether Calcite writes the operator's name without quotes when it unparses a call of it, as
-   * {@link org.apache.calcite.sql.SqlUtil#unparseFunctionSyntax} does for a function without an
-   * identifier and for a SQL standard function name.
+   * Whether Calcite writes the operator's name unquoted, which {@link
+   * org.apache.calcite.sql.SqlUtil#unparseFunctionSyntax} does for a SQL standard function name and
+   * a function without an identifier.
    */
   public static boolean isNameWrittenUnquoted(SqlOperator operator) {
     if (!(operator instanceof SqlFunction function)) {

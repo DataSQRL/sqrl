@@ -43,7 +43,7 @@ public final class SqlTranslationDispatcher {
                               translation -> translation),
                           Map::copyOf))));
 
-  /** Whether calls of the given operator are translated when they are written in the dialect. */
+  /** Whether the dialect has a translation for calls of the operator. */
   public static boolean hasTranslation(Dialect dialect, SqlOperator operator) {
     return DIALECT_TRANSLATIONS
         .getOrDefault(dialect, Map.of())

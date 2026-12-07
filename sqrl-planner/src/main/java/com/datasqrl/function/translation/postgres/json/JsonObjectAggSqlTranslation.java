@@ -26,8 +26,8 @@ import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlWriter;
 
 /**
- * Postgres has an aggregate function of the same name. It is written directly, since a call of an
- * operator with this name would be translated again.
+ * Writes the stdlib {@code jsonb_object_agg} as Postgres' aggregate of the same name. The call is
+ * written by name, since a call of an operator with this name would be translated again.
  */
 @AutoService(SqlTranslation.class)
 public class JsonObjectAggSqlTranslation extends PostgresSqlTranslation {

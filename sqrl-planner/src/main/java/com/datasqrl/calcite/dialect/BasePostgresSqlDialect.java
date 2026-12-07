@@ -33,9 +33,9 @@ abstract class BasePostgresSqlDialect extends PostgresqlSqlDialect {
   protected abstract Dialect getTranslationDialect();
 
   /**
-   * Allows to drop a cast between character types in a comparison. Calcite drops any cast from a
-   * character type, but Postgres and DuckDB do not convert a string to a number or a date
-   * implicitly: without the cast, the comparison fails, as in {@code text = bigint}.
+   * Lets Calcite drop a cast in a comparison only between character types. Postgres and DuckDB
+   * don't convert a string to a number or date implicitly, so without the cast a comparison like
+   * {@code text = bigint} fails.
    */
   @Override
   public boolean supportsImplicitTypeCoercion(RexCall call) {

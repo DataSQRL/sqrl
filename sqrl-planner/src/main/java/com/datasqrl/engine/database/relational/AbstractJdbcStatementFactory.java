@@ -93,9 +93,9 @@ public abstract class AbstractJdbcStatementFactory implements JdbcStatementFacto
   }
 
   /**
-   * A database cannot run a function that Flink executes as Java code, i.e. a user-defined function
-   * or a Flink built-in function with a runtime class, unless the dialect rewrites or translates
-   * its calls.
+   * A function that Flink runs as Java code, a UDF or a built-in with a runtime class, is supported
+   * only if the dialect rewrites or translates it, or for a built-in, if {@link
+   * #supportsUntranslatedBuiltInFunction}.
    */
   @Override
   public boolean supportsFunction(SqlOperator operator) {
@@ -111,10 +111,7 @@ public abstract class AbstractJdbcStatementFactory implements JdbcStatementFacto
         && supportsUntranslatedBuiltInFunction(operator);
   }
 
-  /**
-   * Whether the database runs a call of the given Flink built-in function as Calcite writes it when
-   * the dialect has no translation for it.
-   */
+  /** Whether the database runs an untranslated Flink built-in function as Calcite writes it. */
   protected boolean supportsUntranslatedBuiltInFunction(SqlOperator operator) {
     return true;
   }

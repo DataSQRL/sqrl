@@ -25,8 +25,8 @@ import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlWriter;
 
 /**
- * The stdlib function {@code cbrt} and Postgres' {@code cbrt} both return the cube root. It is
- * written directly, since a call of an operator with this name would be translated again.
+ * Writes the stdlib {@code cbrt} as Postgres' {@code cbrt}. The call is written by name, since a
+ * call of an operator with this name would be translated again.
  */
 @AutoService(SqlTranslation.class)
 public class CbrtSqlTranslation extends PostgresSqlTranslation {

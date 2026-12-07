@@ -28,12 +28,11 @@ public class PostgresSqlConverters extends AbstractSqlConverters {
   }
 
   /**
-   * Postgres cannot take the type of a parameter from a function that accepts any type, as in
-   * {@code jsonb_build_array($1)} or {@code cardinality($1)}. The server's Vert.x client then
-   * prepares the query again with the types of the bound values, but it has no Postgres type for a
-   * DECIMAL, TIME, ARRAY, MAP or ROW value (a BigDecimal, LocalTime, array or map), so the query
-   * fails on every call. The other types stay untyped, because Postgres functions take only some of
-   * them, like no BIGINT length in SUBSTRING and no DOUBLE PRECISION in ROUND with a scale.
+   * Casts DECIMAL, TIME, ARRAY, MAP and ROW arguments. Postgres can't type a parameter in a
+   * function that takes any type, as in {@code jsonb_build_array($1)}, and when the server's Vert.x
+   * client prepares again with the bound values, it has no Postgres type for these. Other types
+   * stay untyped, since some Postgres functions don't take them, e.g. SUBSTRING takes no BIGINT
+   * length.
    */
   @Override
   protected boolean writesArgumentType(RelDataType type) {

@@ -39,14 +39,14 @@ import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.util.Util;
 
 /**
- * Rejects the comparisons of a number with a character string, which Flink cannot run (see {@link
+ * Rejects comparisons of a number with a string, which Flink can't run (see {@link
  * TypeCompatibility#isComparable}).
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ComparedTypesCheck {
 
   /**
-   * Fails on the first comparison of a number with a character string in the plan. Comparisons with
+   * Fails on the first comparison of a number with a string in the plan. Comparisons with
    * parameters are left to {@link #checkParameters}, which knows their names and declared types.
    */
   public static void checkComparisons(RelNode plan, ErrorCollector errors) {
@@ -61,13 +61,13 @@ public final class ComparedTypesCheck {
   }
 
   /**
-   * Fails on the first comparison with a parameter of a table function that compares a number with
-   * a character string. A parameter compared with a value has the type of the value in the plan, so
-   * its declared type, which the server binds, must be comparable with that type.
+   * Fails on the first comparison of a parameter with a value where one is a number and the other a
+   * string, going by the parameter's declared type. In the plan, the parameter has the value's
+   * type, but the server binds the declared type.
    *
-   * @param plan the plan of the table function, with the parameters indexed by argument
-   * @param names the names of the arguments, by index
-   * @param declaredTypes the declared types of the arguments, by index
+   * @param plan the table function's plan, with the parameters indexed by argument
+   * @param names the argument names, by index
+   * @param declaredTypes the declared argument types, by index
    */
   public static void checkParameters(
       RelNode plan, List<String> names, List<RelDataType> declaredTypes, ErrorCollector errors) {
@@ -130,8 +130,8 @@ public final class ComparedTypesCheck {
   }
 
   /**
-   * Calls the action for each binary comparison in the plan, including those in subqueries, with a
-   * renderer for the expressions of the node the comparison belongs to.
+   * Calls the action for each binary comparison in the plan and its subqueries, with a renderer for
+   * the expressions of the comparison's node.
    */
   private static void forEachComparison(
       RelNode plan, List<String> parameterNames, BiConsumer<RexCall, ExpressionRenderer> action) {
