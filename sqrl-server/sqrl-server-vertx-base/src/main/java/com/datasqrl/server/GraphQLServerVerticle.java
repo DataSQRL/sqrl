@@ -38,7 +38,6 @@ import com.datasqrl.server.logging.FailedStatementLogger;
 import com.datasqrl.server.logging.LargeResultLogger;
 import com.datasqrl.server.operation.ApiOperation;
 import com.google.common.collect.ImmutableMap;
-import com.symbaloo.graphqlmicrometer.MicrometerInstrumentation;
 import graphql.GraphQL;
 import graphql.execution.instrumentation.ChainedInstrumentation;
 import graphql.execution.instrumentation.Instrumentation;
@@ -191,7 +190,6 @@ public class GraphQLServerVerticle extends AbstractVerticle {
       var instrumentations = new ArrayList<Instrumentation>();
       var meterRegistry = BackendRegistries.getDefaultNow();
       if (meterRegistry != null) {
-        instrumentations.add(new MicrometerInstrumentation(meterRegistry));
         instrumentations.add(
             new GraphQLQueryMetricsInstrumentation(meterRegistry, modelVersion, model));
       }

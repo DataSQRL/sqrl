@@ -28,9 +28,13 @@
   <name>SQRL :: Testing :: Integration</name>
 
   <dependencies>
+    <!-- Test jars. The planner comes first on purpose: its dependencies (Jackson, commons-lang3) then precede
+         'flink-s3-fs-hadoop' and 'openlineage-sql-java' of the CLI on the test classpath,
+         which bundle older copies of those classes without relocating them. -->
     <dependency>
-      <groupId>org.apache.flink</groupId>
-      <artifactId>flink-runtime-web</artifactId>
+      <groupId>com.datasqrl</groupId>
+      <artifactId>sqrl-planner</artifactId>
+      <type>test-jar</type>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -66,19 +70,6 @@
       <scope>test</scope>
     </dependency>
 
-    <!-- Test jars -->
-    <dependency>
-      <groupId>com.datasqrl</groupId>
-      <artifactId>sqrl-planner</artifactId>
-      <type>test-jar</type>
-      <scope>test</scope>
-    </dependency>
-
-    <dependency>
-      <groupId>org.apache.flink</groupId>
-      <artifactId>flink-test-utils</artifactId>
-      <scope>test</scope>
-    </dependency>
     <dependency>
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
@@ -121,12 +112,6 @@
           <groupId>com.datasqrl</groupId>
           <artifactId>sqrl-cli</artifactId>
           <scope>test</scope>
-          <exclusions>
-            <exclusion>
-              <groupId>org.slf4j</groupId>
-              <artifactId>slf4j-reload4j</artifactId>
-            </exclusion>
-          </exclusions>
         </dependency>
       </dependencies>
     </profile>
@@ -143,12 +128,6 @@
           <groupId>com.datasqrl</groupId>
           <artifactId>sqrl-cli</artifactId>
           <scope>provided</scope>
-          <exclusions>
-            <exclusion>
-              <groupId>org.slf4j</groupId>
-              <artifactId>slf4j-reload4j</artifactId>
-            </exclusion>
-          </exclusions>
         </dependency>
         <dependency>
           <groupId>com.datasqrl</groupId>

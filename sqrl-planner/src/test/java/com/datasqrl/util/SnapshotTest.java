@@ -18,7 +18,7 @@ package com.datasqrl.util;
 import static com.google.common.base.Preconditions.checkArgument;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -145,13 +145,13 @@ public class SnapshotTest {
           the assertThat output is easier to analyze.
           */
           assertEquals(
+              expected,
+              content,
               "Mismatched snapshots: "
                   + fileName
                   + " "
                   + "file://"
-                  + path.toFile().getAbsolutePath(),
-              expected,
-              content);
+                  + path.toFile().getAbsolutePath());
         } else {
           var result = path.getParent().resolve("build").resolve(path.getFileName());
           Files.createDirectories(result.getParent());
