@@ -21,18 +21,21 @@ import static com.datasqrl.env.EnvVariableNames.POSTGRES_PASSWORD;
 import static com.datasqrl.env.EnvVariableNames.POSTGRES_USERNAME;
 
 import com.datasqrl.deployment.model.JdbcPlanModel;
+import com.datasqrl.deployment.model.KafkaNewTopicModel;
+import com.datasqrl.deployment.model.KafkaPlanModel;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.SneakyThrows;
@@ -40,12 +43,23 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.config.TopicConfig;
+import org.apache.kafka.common.record.TimestampType;
 
 @Slf4j
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CmdUtils {
 
   private static final int TOPIC_CREATE_TIMEOUT_MS = 8000;
+
+  /**
+   * The broker sets the record timestamp of a mutation topic, like in DataSQRL Cloud. With the
+   * broker default {@code CreateTime}, the writer sets it, so an {@code EXPORT} into a mutation
+   * table copies the time of the row it reads, and the idle advance of a {@code kafka-safe} source
+   * watermark pauses.
+   */
+  private static final Map<String, String> MUTATION_TOPIC_CONFIG =
+      Map.of(TopicConfig.MESSAGE_TIMESTAMP_TYPE_CONFIG, TimestampType.LOG_APPEND_TIME.name);
 
   @SneakyThrows
   public static void initializePostgres(Path planDir, Map<String, String> env) {
@@ -113,22 +127,20 @@ public final class CmdUtils {
 
   @SneakyThrows
   public static void initializeKafka(Path planDir, Map<String, String> env) {
-    var topicsToCreate = getKafkaTopics(planDir);
-    if (topicsToCreate.isEmpty()) {
+    var kafkaPlan = getKafkaPlan(planDir);
+    if (kafkaPlan.isEmpty()) {
       log.debug("The Kafka physical plan is empty, skip init");
       return;
     }
 
+    var mutationTopics = getMutationTopics(kafkaPlan.get());
+
     try (var adminClient = kafkaAdminClient(env)) {
       Set<String> existingTopics = adminClient.listTopics().names().get();
-      for (var topicName : topicsToCreate) {
+      for (var topicName : getKafkaTopics(kafkaPlan.get())) {
         if (!existingTopics.contains(topicName)) {
-          // We need to limit both partitions and replication factor to 1 here,
-          // cause this will run on the Redpanda "cluster" inside the cmd image.
-          adminClient
-              .createTopics(Collections.singletonList(new NewTopic(topicName, 1, (short) 1)))
-              .all()
-              .get();
+          var newTopic = newTopic(topicName, mutationTopics.contains(topicName));
+          adminClient.createTopics(List.of(newTopic)).all().get();
         }
       }
     } catch (Exception e) {
@@ -141,12 +153,13 @@ public final class CmdUtils {
 
   @SneakyThrows
   public static void resetKafka(Path planDir, Map<String, String> env) {
-    var topics = getKafkaTopics(planDir);
-    if (topics.isEmpty()) {
+    var kafkaPlan = getKafkaPlan(planDir);
+    if (kafkaPlan.isEmpty()) {
       return;
     }
 
     try (var adminClient = kafkaAdminClient(env)) {
+      var topics = getKafkaTopics(kafkaPlan.get());
       topics.retainAll(adminClient.listTopics().names().get());
       if (!topics.isEmpty()) {
         adminClient.deleteTopics(topics).all().get();
@@ -159,11 +172,32 @@ public final class CmdUtils {
         .filter(plan -> !plan.statements().isEmpty());
   }
 
-  // The included topics too, since the projects that own them do not run locally
-  private static Set<String> getKafkaTopics(Path planDir) {
-    return ConfigLoaderUtils.loadKafkaPhysicalPlan(planDir)
-        .map(plan -> new HashSet<>(plan.allTopicNames()))
-        .orElseGet(HashSet::new);
+  private static Optional<KafkaPlanModel> getKafkaPlan(Path planDir) {
+    return ConfigLoaderUtils.loadKafkaPhysicalPlan(planDir).filter(plan -> !plan.isEmpty());
+  }
+
+  // All topics of the plan, also those of standalone included projects
+  private static Set<String> getKafkaTopics(KafkaPlanModel kafkaPlan) {
+    return new HashSet<>(kafkaPlan.allTopicNames());
+  }
+
+  // Only this project's mutation topics, not those of standalone included projects
+  private static Set<String> getMutationTopics(KafkaPlanModel kafkaPlan) {
+    return kafkaPlan.topics().stream()
+        .filter(topic -> topic.type() == KafkaNewTopicModel.Type.MUTATION)
+        .map(KafkaNewTopicModel::topicName)
+        .collect(Collectors.toSet());
+  }
+
+  private static NewTopic newTopic(String topicName, boolean isMutation) {
+    // We need to limit both partitions and replication factor to 1 here,
+    // cause this will run on the Redpanda "cluster" inside the cmd image.
+    var newTopic = new NewTopic(topicName, 1, (short) 1);
+    if (isMutation) {
+      newTopic.configs(MUTATION_TOPIC_CONFIG);
+    }
+
+    return newTopic;
   }
 
   private static Connection postgresConnection(Map<String, String> env) throws SQLException {
