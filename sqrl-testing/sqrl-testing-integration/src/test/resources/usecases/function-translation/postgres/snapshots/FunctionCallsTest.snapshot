@@ -14,6 +14,8 @@
       "hex_string_example" : "4142",
       "truncate_scale_example" : 123.45,
       "truncate_default_example" : 123.0,
+      "round_double_example" : 3,
+      "round_double_scale_example" : 1.01,
       "printf_example" : "bob 42",
       "printf_float_bool_example" : "bob 42 0.5 t",
       "startswith_example" : true,

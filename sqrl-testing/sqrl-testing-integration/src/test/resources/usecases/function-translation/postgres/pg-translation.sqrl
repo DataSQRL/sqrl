@@ -24,6 +24,8 @@ FunctionCalls := SELECT
     UNHEX('4142')                                    AS unhex_example,
     TRUNCATE(123.456, 2)                             AS truncate_scale_example,
     TRUNCATE(123.456)                                AS truncate_default_example,
+    ROUND(CAST(2.5 AS DOUBLE))                       AS round_double_example,
+    ROUND(CAST(1.005 AS DOUBLE), 2)                  AS round_double_scale_example,
     PRINTF('%s %d', 'bob', 42)                       AS printf_example,
     PRINTF('%s %d %f %b', 'bob', 42, CAST(0.5 AS DOUBLE), true)
                                                      AS printf_float_bool_example,

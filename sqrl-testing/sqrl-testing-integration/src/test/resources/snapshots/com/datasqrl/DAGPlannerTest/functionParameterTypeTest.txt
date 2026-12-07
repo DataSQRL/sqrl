@@ -288,7 +288,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"customerid\", ROUND($1, 2) AS \"rounded\"\nFROM \"Customer_1\"",
+              "sql" : "SELECT \"customerid\", CAST(ROUND(CAST(CAST($1 AS DOUBLE PRECISION) AS NUMERIC), 2) AS DOUBLE PRECISION) AS \"rounded\"\nFROM \"Customer_1\"",
               "parameters" : [
                 {
                   "type" : "arg",
