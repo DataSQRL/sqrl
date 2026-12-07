@@ -43,7 +43,7 @@ import org.apache.calcite.util.Util;
  * TypeCompatibility#isComparable}).
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
-public final class ComparedTypesCheck {
+public final class ComparedTypesValidator {
 
   /**
    * Fails on the first comparison of a number with a string in the plan. Comparisons with
