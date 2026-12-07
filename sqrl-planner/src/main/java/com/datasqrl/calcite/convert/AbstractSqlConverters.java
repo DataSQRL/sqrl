@@ -18,6 +18,7 @@ package com.datasqrl.calcite.convert;
 import com.datasqrl.calcite.Dialect;
 import com.datasqrl.calcite.DynamicParamSqlPrettyWriter;
 import com.datasqrl.calcite.SqrlConfigurations;
+import com.datasqrl.util.CalciteUtil;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +55,7 @@ abstract class AbstractSqlConverters implements SqlConverters {
   public final SqlNode convert(RelNode relNode, Map<String, SqlIdentifier> tableNameMapping) {
     var sqlNode =
         new RelToSqlConverterWithHints(calciteSqlDialect, tableNameMapping)
-            .visitRoot(writeParameterTypes(relNode))
+            .visitRoot(compareIntegersDirectly(writeParameterTypes(relNode)))
             .asStatement();
 
     IntervalLiterals.useValueUnits(sqlNode);
@@ -145,6 +146,38 @@ abstract class AbstractSqlConverters implements SqlConverters {
             return super.visitCall(call);
           }
         });
+  }
+
+  /**
+   * Compares integers without widening one of them, as in {@code "small" = CAST($1 AS BIGINT) + 1}
+   * instead of {@code CAST("small" AS BIGINT) = ...}: databases compare integers of different sizes
+   * directly, and Postgres uses an index on the column only without the cast. The cast stays when
+   * the other operand is an untyped parameter, which would get the smaller type.
+   */
+  private static RelNode compareIntegersDirectly(RelNode relNode) {
+    return forEachExpression(
+        relNode,
+        new SubQueryShuttle() {
+          @Override
+          public RexNode visitCall(RexCall call) {
+            var visited = (RexCall) super.visitCall(call);
+            if (!visited.getKind().belongsTo(SqlKind.BINARY_COMPARISON)) {
+              return visited;
+            }
+            var left = visited.getOperands().get(0);
+            var right = visited.getOperands().get(1);
+            var operands = List.of(withoutWidening(left, right), withoutWidening(right, left));
+            return operands.equals(visited.getOperands())
+                ? visited
+                : visited.clone(visited.getType(), operands);
+          }
+        });
+  }
+
+  private static RexNode withoutWidening(RexNode operand, RexNode other) {
+    return CalciteUtil.isIntegerWidening(operand) && !(other instanceof RexDynamicParam)
+        ? ((RexCall) operand).getOperands().get(0)
+        : operand;
   }
 
   /** Whether the database reads a parameter of the type as the target type of a cast. */
