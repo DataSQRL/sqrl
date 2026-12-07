@@ -33,5 +33,12 @@
       <groupId>com.datasqrl</groupId>
       <artifactId>sqrl-planner</artifactId>
     </dependency>
+
+    <!-- Annotation processor of @AutoService -->
+    <dependency>
+      <groupId>com.google.auto.service</groupId>
+      <artifactId>auto-service</artifactId>
+      <scope>provided</scope>
+    </dependency>
   </dependencies>
 </project>
