@@ -171,18 +171,14 @@ class DatasqrlTestTest {
 
   @Test
   void givenParameterTypes_whenBuildingPrepareStatement_thenDeclaresThemInOrder() {
-    var query = new DatasqrlTest.PostgresQuery("Query.Orders", List.of("int4", "unknown"));
-
-    assertThat(DatasqrlTest.prepareStatement("SELECT $1, $2", query))
+    assertThat(DatasqrlTest.prepareStatement("SELECT $1, $2", List.of("int4", "unknown")))
         .isEqualTo("PREPARE sqrl_test_query (int4, unknown) AS SELECT $1, $2");
   }
 
   @Test
-  void givenNoParameters_whenBuildingPrepareStatement_thenDeclaresNoTypes() {
-    var query = new DatasqrlTest.PostgresQuery("Query.Orders", List.of());
-
-    assertThat(DatasqrlTest.prepareStatement("SELECT 1", query))
-        .isEqualTo("PREPARE sqrl_test_query AS SELECT 1");
+  void givenNoParameterTypes_whenBuildingPrepareStatement_thenDeclaresNoTypes() {
+    assertThat(DatasqrlTest.prepareStatement("SELECT $1", List.of()))
+        .isEqualTo("PREPARE sqrl_test_query AS SELECT $1");
   }
 
   @Test

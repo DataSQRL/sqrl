@@ -94,12 +94,17 @@ public class DatasqrlTest {
   // or deduces inconsistently (ambiguous parameter)
   private static final Set<String> UNDETERMINED_PARAMETER_TYPE = Set.of("42P18", "42P08");
 
+  // The error codes on which the Vert.x client prepares a query again with the types of the bound
+  // values (PgSocketConnection.isIndeterminatePreparedStatementError): the two above and datatype
+  // mismatch
+  private static final Set<String> PREPARED_AGAIN_WITH_TYPES = Set.of("42P18", "42804", "42P08");
+
   /**
    * The Postgres type of a parameter with the given SQL type, as the server binds it: the server
    * converts the value to the Java class of the SQL type ({@code VertxParamArgumentTypeMapper}),
-   * and the Vert.x client prepares the query with the Postgres type of that class. Any other
-   * parameter is {@code unknown}, which Postgres infers from the query, because its class depends
-   * on the value or the client has no Postgres type for it.
+   * and the Vert.x client sends the Postgres type of that class when it prepares a query again with
+   * the parameter types. Any other parameter is {@code unknown}, which Postgres infers from the
+   * query, because its class depends on the value or the client has no Postgres type for it.
    */
   private static final Map<String, String> POSTGRES_PARAMETER_TYPES =
       Map.ofEntries(
@@ -514,26 +519,38 @@ public class DatasqrlTest {
   }
 
   /**
-   * @return the statement that prepares the query with the parameter types the server binds
+   * @return the statement that prepares the query, declaring the given parameter types
    */
-  static String prepareStatement(String sql, PostgresQuery query) {
-    var parameterTypes =
-        query.parameterTypes().isEmpty()
+  static String prepareStatement(String sql, List<String> parameterTypes) {
+    var declaredTypes =
+        parameterTypes.isEmpty()
             ? ""
-            : query.parameterTypes().stream().collect(Collectors.joining(", ", " (", ")"));
-    return "PREPARE sqrl_test_query" + parameterTypes + " AS " + sql;
+            : parameterTypes.stream().collect(Collectors.joining(", ", " (", ")"));
+    return "PREPARE sqrl_test_query" + declaredTypes + " AS " + sql;
   }
 
   /**
-   * Postgres parses the query and resolves its functions and types without running it. A parameter
-   * of unknown type that Postgres cannot infer from the query does not fail the test, as the server
-   * binds it with the type of its value.
+   * Postgres parses the query and resolves its functions and types without running it. The query is
+   * prepared the way the server's Vert.x client prepares it: first without parameter types, so that
+   * Postgres infers them from the query, and again with the parameter types the server binds if
+   * Postgres cannot infer them ({@code SocketConnectionBase#prepareCommand}). A parameter of
+   * unknown type that Postgres still cannot infer does not fail the test, as the server binds it
+   * with the type of its value.
    */
   private static Optional<TestResult> prepareQuery(
       Connection conn, String sql, PostgresQuery query) {
-    try (var stmt = conn.createStatement()) {
-      stmt.execute(prepareStatement(sql, query));
-      stmt.execute("DEALLOCATE sqrl_test_query");
+    try {
+      prepare(conn, prepareStatement(sql, List.of()));
+      return Optional.empty();
+
+    } catch (SQLException e) {
+      if (!PREPARED_AGAIN_WITH_TYPES.contains(e.getSQLState())) {
+        return Optional.of(TestResult.Failure.jdbcQuery(query.field(), e));
+      }
+    }
+
+    try {
+      prepare(conn, prepareStatement(sql, query.parameterTypes()));
       return Optional.empty();
 
     } catch (SQLException e) {
@@ -541,6 +558,13 @@ public class DatasqrlTest {
         return Optional.empty();
       }
       return Optional.of(TestResult.Failure.jdbcQuery(query.field(), e));
+    }
+  }
+
+  private static void prepare(Connection conn, String prepareStatement) throws SQLException {
+    try (var stmt = conn.createStatement()) {
+      stmt.execute(prepareStatement);
+      stmt.execute("DEALLOCATE sqrl_test_query");
     }
   }
 
