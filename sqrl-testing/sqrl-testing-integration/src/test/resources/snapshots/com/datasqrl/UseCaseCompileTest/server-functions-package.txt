@@ -248,7 +248,7 @@ CREATE TABLE IF NOT EXISTS "Customers" ("customerid" BIGINT NOT NULL, "email" TE
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT *\nFROM \"Customers\"\nWHERE \"name\" LIKE $2",
+              "sql" : "SELECT *\nFROM \"Customers\"\nWHERE \"name\" LIKE CAST($2 AS TEXT)",
               "parameters" : [
                 {
                   "type" : "arg",

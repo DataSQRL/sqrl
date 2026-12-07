@@ -3,3 +3,15 @@ IMPORT ecommerceTs.customer;
 -- Nothing in the queries gives :x and :label a type, so they take the types the signatures declare
 CustomerRounded(x DOUBLE NOT NULL) := SELECT customerid, ROUND(:x, 2) AS rounded FROM Customer;
 CustomerLabeled(label STRING NOT NULL) := SELECT customerid, :label AS label FROM Customer;
+
+-- The database gets each parameter with its type: Postgres cannot type $1 + $2,
+-- and it would make :factor a BIGINT, so the server's 1.5 would become 1
+CustomerSum(a BIGINT NOT NULL, b BIGINT NOT NULL) := SELECT * FROM Customer WHERE customerid = :a + :b;
+CustomerScaled(factor DOUBLE NOT NULL) := SELECT customerid, customerid * :factor AS scaled FROM Customer;
+CustomerScaledMax(factor DOUBLE NOT NULL) := SELECT customerid FROM Customer WHERE customerid < (SELECT MAX(customerid) * :factor FROM Customer);
+
+-- A function argument stays untyped, so Postgres takes :len as the INTEGER length of SUBSTRING
+CustomerPrefix(len BIGINT NOT NULL) := SELECT customerid, SUBSTRING(name, 1, :len) AS prefix FROM Customer;
+
+-- The server binds a TIMESTAMP as an instant in UTC, so the database reads it as TIMESTAMP_LTZ directly
+CustomerSince(since TIMESTAMP(3) NOT NULL) := SELECT customerid FROM Customer WHERE `timestamp` > CAST(:since AS TIMESTAMP_LTZ(3));

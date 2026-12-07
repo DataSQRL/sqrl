@@ -40,6 +40,7 @@ WITH (
 --- physical ---
 Table Customer_1 (postgres):
  - primary key: customerid, lastUpdated
+ - index Customer_1_btree_c4 (btree): timestamp
 
 === CustomerLabeled
 ID:          default_catalog.default_database.CustomerLabeled
@@ -58,6 +59,23 @@ LogicalProject(customerid=[$0], label=[?0])
 SQL:
 CREATE VIEW `CustomerLabeled` AS  SELECT customerid, ?      AS label FROM Customer;
 
+=== CustomerPrefix
+ID:          default_catalog.default_database.CustomerPrefix
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: len
+ - base-table: CustomerPrefix
+Plan:
+LogicalProject(customerid=[$0], prefix=[SUBSTRING($2, 1, ?0)])
+  LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerPrefix` AS  SELECT customerid, SUBSTRING(name, 1, ?   ) AS prefix FROM Customer;
+
 === CustomerRounded
 ID:          default_catalog.default_database.CustomerRounded
 Type:        query
@@ -74,6 +92,82 @@ LogicalProject(customerid=[$0], rounded=[ROUND(?0, 2)])
   LogicalTableScan(table=[[default_catalog, default_database, Customer]])
 SQL:
 CREATE VIEW `CustomerRounded` AS  SELECT customerid, ROUND(? , 2) AS rounded FROM Customer;
+
+=== CustomerScaled
+ID:          default_catalog.default_database.CustomerScaled
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: factor
+ - base-table: CustomerScaled
+Plan:
+LogicalProject(customerid=[$0], scaled=[*($0, ?0)])
+  LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerScaled` AS  SELECT customerid, customerid * ?       AS scaled FROM Customer;
+
+=== CustomerScaledMax
+ID:          default_catalog.default_database.CustomerScaledMax
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: factor
+ - base-table: CustomerScaledMax
+Plan:
+LogicalProject(customerid=[$0])
+  LogicalFilter(condition=[<($0, $SCALAR_QUERY({
+LogicalProject(EXPR$0=[*($0, ?0)])
+  LogicalAggregate(group=[{}], agg#0=[MAX($0)])
+    LogicalProject(customerid=[$0])
+      LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+}))])
+    LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerScaledMax` AS  SELECT customerid FROM Customer WHERE customerid < (SELECT MAX(customerid) * ?       FROM Customer);
+
+=== CustomerSince
+ID:          default_catalog.default_database.CustomerSince
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: since
+ - base-table: CustomerSince
+Plan:
+LogicalProject(customerid=[$0])
+  LogicalFilter(condition=[>($4, CAST(?0):TIMESTAMP_WITH_LOCAL_TIME_ZONE(3))])
+    LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerSince` AS  SELECT customerid FROM Customer WHERE `timestamp` > CAST(?      AS TIMESTAMP_LTZ(3));
+
+=== CustomerSum
+ID:          default_catalog.default_database.CustomerSum
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: a, b
+ - base-table: Customer
+Plan:
+LogicalProject(customerid=[$0], email=[$1], name=[$2], lastUpdated=[$3], timestamp=[$4])
+  LogicalFilter(condition=[=($0, +(?0, ?1))])
+    LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerSum` AS  SELECT * FROM Customer WHERE customerid = ?  + ? ;
 
 >>>flink-sql-no-functions.sql
 CREATE TABLE `Customer` (
@@ -198,6 +292,11 @@ END
       "referencedTables" : [
         "Customer_1"
       ]
+    },
+    {
+      "name" : "Customer_1_btree_c4",
+      "type" : "INDEX",
+      "sql" : "CREATE INDEX IF NOT EXISTS \"Customer_1_btree_c4\" ON \"Customer_1\" USING btree (\"timestamp\")"
     }
   ],
   "standaloneExtensionStatements" : [ ]
@@ -253,12 +352,47 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"customerid\", $1 AS \"label\"\nFROM \"Customer_1\"",
+              "sql" : "SELECT \"customerid\", CAST($1 AS TEXT) AS \"label\"\nFROM \"Customer_1\"",
               "parameters" : [
                 {
                   "type" : "arg",
                   "path" : "label",
                   "sqlType" : "VARCHAR"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerPrefix",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "len"
+              },
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\", SUBSTRING(\"name\", 1, $1) AS \"prefix\"\nFROM \"Customer_1\"",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "len",
+                  "sqlType" : "BIGINT"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",
@@ -294,6 +428,155 @@ END
                   "type" : "arg",
                   "path" : "x",
                   "sqlType" : "DOUBLE"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerScaled",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "factor"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\", \"customerid\" * CAST($1 AS DOUBLE PRECISION) AS \"scaled\"\nFROM \"Customer_1\"",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "factor",
+                  "sqlType" : "DOUBLE"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerScaledMax",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "factor"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\"\nFROM \"Customer_1\"\nWHERE \"customerid\" < (((SELECT MAX(\"customerid\") * CAST($1 AS DOUBLE PRECISION)\n     FROM \"Customer_1\")))",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "factor",
+                  "sqlType" : "DOUBLE"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerSince",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "since"
+              },
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\"\nFROM \"Customer_1\"\nWHERE \"timestamp\" > CAST($1 AS TIMESTAMP WITH TIME ZONE)",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "since",
+                  "sqlType" : "TIMESTAMP"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerSum",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              },
+              {
+                "type" : "variable",
+                "path" : "a"
+              },
+              {
+                "type" : "variable",
+                "path" : "b"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"Customer_1\"\nWHERE \"customerid\" = CAST($1 AS BIGINT) + CAST($2 AS BIGINT)",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "a",
+                  "sqlType" : "BIGINT"
+                },
+                {
+                  "type" : "arg",
+                  "path" : "b",
+                  "sqlType" : "BIGINT"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",
@@ -403,6 +686,51 @@ END
         },
         {
           "function" : {
+            "name" : "GetCustomerPrefix",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "len" : {
+                  "type" : "integer"
+                },
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "len"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerPrefix($len: Long!, $limit: Int = 10, $offset: Int = 0) {\nCustomerPrefix(len: $len, limit: $limit, offset: $offset) {\ncustomerid\nprefix\n}\n\n}",
+            "queryName" : "CustomerPrefix",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerPrefix{?len,offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "prefix" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
             "name" : "GetCustomerRounded",
             "parameters" : {
               "type" : "object",
@@ -445,11 +773,199 @@ END
               }
             }
           }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerScaled",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "factor" : {
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "factor"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerScaled($factor: Float!, $limit: Int = 10, $offset: Int = 0) {\nCustomerScaled(factor: $factor, limit: $limit, offset: $offset) {\ncustomerid\nscaled\n}\n\n}",
+            "queryName" : "CustomerScaled",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerScaled{?offset,limit,factor}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "scaled" : {
+                  "type" : "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerScaledMax",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "factor" : {
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "factor"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerScaledMax($factor: Float!, $limit: Int = 10, $offset: Int = 0) {\nCustomerScaledMax(factor: $factor, limit: $limit, offset: $offset) {\ncustomerid\n}\n\n}",
+            "queryName" : "CustomerScaledMax",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerScaledMax{?offset,limit,factor}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerSince",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "since" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "since"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerSince($since: DateTime!, $limit: Int = 10, $offset: Int = 0) {\nCustomerSince(since: $since, limit: $limit, offset: $offset) {\ncustomerid\n}\n\n}",
+            "queryName" : "CustomerSince",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerSince{?offset,limit,since}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerSum",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "a" : {
+                  "type" : "integer"
+                },
+                "b" : {
+                  "type" : "integer"
+                },
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "a",
+                "b"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerSum($a: Long!, $b: Long!, $limit: Int = 10, $offset: Int = 0) {\nCustomerSum(a: $a, b: $b, limit: $limit, offset: $offset) {\ncustomerid\nemail\nname\nlastUpdated\ntimestamp\n}\n\n}",
+            "queryName" : "CustomerSum",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerSum{?a,b,offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "email" : {
+                  "type" : "string"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "lastUpdated" : {
+                  "type" : "integer"
+                },
+                "timestamp" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
         }
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerLabeled {\n  customerid: Long!\n  label: String\n}\n\ntype CustomerRounded {\n  customerid: Long!\n  rounded: Float\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerLabeled(label: String!, limit: Int = 10, offset: Int = 0): [CustomerLabeled!]\n  CustomerRounded(x: Float!, limit: Int = 10, offset: Int = 0): [CustomerRounded!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerLabeled {\n  customerid: Long!\n  label: String\n}\n\ntype CustomerPrefix {\n  customerid: Long!\n  prefix: String\n}\n\ntype CustomerRounded {\n  customerid: Long!\n  rounded: Float\n}\n\ntype CustomerScaled {\n  customerid: Long!\n  scaled: Float\n}\n\ntype CustomerScaledMax {\n  customerid: Long!\n}\n\ntype CustomerSince {\n  customerid: Long!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerLabeled(label: String!, limit: Int = 10, offset: Int = 0): [CustomerLabeled!]\n  CustomerPrefix(len: Long!, limit: Int = 10, offset: Int = 0): [CustomerPrefix!]\n  CustomerRounded(x: Float!, limit: Int = 10, offset: Int = 0): [CustomerRounded!]\n  CustomerScaled(factor: Float!, limit: Int = 10, offset: Int = 0): [CustomerScaled!]\n  CustomerScaledMax(factor: Float!, limit: Int = 10, offset: Int = 0): [CustomerScaledMax!]\n  CustomerSince(since: DateTime!, limit: Int = 10, offset: Int = 0): [CustomerSince!]\n  CustomerSum(a: Long!, b: Long!, limit: Int = 10, offset: Int = 0): [Customer!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

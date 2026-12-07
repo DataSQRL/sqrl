@@ -4125,7 +4125,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT *\nFROM (SELECT \"order_id\", \"agency_id\", \"ts\"\n  FROM \"OrdersRewritten_8\") AS \"t\"\nWHERE \"agency_id\" = $1 - 1",
+              "sql" : "SELECT *\nFROM (SELECT \"order_id\", \"agency_id\", \"ts\"\n  FROM \"OrdersRewritten_8\") AS \"t\"\nWHERE \"agency_id\" = CAST($1 AS BIGINT) - 1",
               "parameters" : [
                 {
                   "type" : "arg",
