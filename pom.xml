@@ -127,7 +127,7 @@
     <graphql-java.version>26.2</graphql-java.version>
     <graphql-micrometer.version>1.0.1</graphql-micrometer.version>
     <guava.version>33.8.0-jre</guava.version>
-    <spring-framework.version>7.0.10</spring-framework.version>
+    <spring-framework.version>7.1.0</spring-framework.version>
     <!-- Do not touch Hadoop version unless it has been updated on the Flink side.
          Otherwise, it might break the Flink filesystem integration. -->
     <hadoop.version>3.3.4</hadoop.version>
