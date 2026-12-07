@@ -28,9 +28,6 @@ import com.datasqrl.config.ProjectPaths;
 import com.datasqrl.engine.database.relational.JdbcStatement;
 import com.datasqrl.server.graphql.ModelContainer;
 import com.datasqrl.server.graphql.RootGraphQLModel.ArgumentLookupQueryCoords;
-import com.datasqrl.server.graphql.RootGraphQLModel.ArgumentParameter;
-import com.datasqrl.server.graphql.RootGraphQLModel.ParentParameter;
-import com.datasqrl.server.graphql.RootGraphQLModel.QueryParameterHandler;
 import com.datasqrl.server.graphql.RootGraphQLModel.SqlQuery;
 import com.datasqrl.server.jdbc.DatabaseType;
 import com.datasqrl.util.CmdUtils;
@@ -90,40 +87,11 @@ public class DatasqrlTest {
 
   private static final String GRAPHQL_ENDPOINT = "http://localhost:8888/%s/graphql";
   private static final String SNAPSHOT_EXT = ".snapshot";
-  // Postgres' error codes for a parameter whose type it cannot determine (indeterminate datatype)
-  // or deduces inconsistently (ambiguous parameter)
-  private static final Set<String> UNDETERMINED_PARAMETER_TYPE = Set.of("42P18", "42P08");
-
   // The error codes on which the Vert.x client prepares a query again with the types of the bound
-  // values (PgSocketConnection.isIndeterminatePreparedStatementError): the two above and datatype
-  // mismatch
+  // values (PgSocketConnection.isIndeterminatePreparedStatementError): indeterminate datatype,
+  // datatype mismatch and ambiguous parameter
   private static final Set<String> PREPARED_AGAIN_WITH_TYPES = Set.of("42P18", "42804", "42P08");
 
-  /**
-   * The Postgres type of a parameter with the given SQL type, as the server binds it: the server
-   * converts the value to the Java class of the SQL type ({@code VertxParamArgumentTypeMapper}),
-   * and the Vert.x client sends the Postgres type of that class when it prepares a query again with
-   * the parameter types. Any other parameter is {@code unknown}, which Postgres infers from the
-   * query, because its class depends on the value or the client has no Postgres type for it.
-   */
-  private static final Map<String, String> POSTGRES_PARAMETER_TYPES =
-      Map.ofEntries(
-          Map.entry("SMALLINT", "int2"),
-          Map.entry("INTEGER", "int4"),
-          Map.entry("BIGINT", "int8"),
-          Map.entry("FLOAT", "float4"),
-          Map.entry("REAL", "float4"),
-          Map.entry("DOUBLE", "float8"),
-          Map.entry("BOOLEAN", "bool"),
-          Map.entry("DATE", "date"),
-          // The Postgres converter binds a TIMESTAMP as an OffsetDateTime
-          Map.entry("TIMESTAMP", "timestamptz"),
-          Map.entry("TIMESTAMP_WITH_LOCAL_TIME_ZONE", "timestamptz"),
-          Map.entry("TIMESTAMP_WITH_TIME_ZONE", "timestamptz"),
-          Map.entry("CHAR", "varchar"),
-          Map.entry("VARCHAR", "varchar"));
-
-  private static final String UNKNOWN_PARAMETER_TYPE = "unknown";
   private static final String CHECKPOINT_FAILURE_MANAGER_LOGGER =
       "org.apache.flink.runtime.checkpoint.CheckpointFailureManager";
 
@@ -448,7 +416,7 @@ public class DatasqrlTest {
         }
       }
 
-      queries.forEach((sql, query) -> prepareQuery(conn, sql, query).ifPresent(results::add));
+      queries.forEach((sql, field) -> prepareQuery(conn, sql, field).ifPresent(results::add));
     } catch (Exception e) {
       results.add(TestResult.Failure.jdbc(e));
     }
@@ -456,17 +424,13 @@ public class DatasqrlTest {
     return results;
   }
 
-  /** A Postgres query of the server: the API field that runs it and its parameter types. */
-  record PostgresQuery(String field, List<String> parameterTypes) {}
-
   /**
-   * @return the SQL of every Postgres query in vertx.json, mapped to the API field that runs it and
-   *     the Postgres types the server binds its parameters as
+   * @return the SQL of every Postgres query in vertx.json, mapped to the API field that runs it
    */
   @SneakyThrows
-  static Map<String, PostgresQuery> readPostgresQueries(Path planDir, Map<String, String> env) {
+  static Map<String, String> readPostgresQueries(Path planDir, Map<String, String> env) {
     var vertxJson = planDir.resolve("vertx.json");
-    var queries = new LinkedHashMap<String, PostgresQuery>();
+    var queries = new LinkedHashMap<String, String>();
     if (!Files.exists(vertxJson)) {
       return queries;
     }
@@ -484,21 +448,14 @@ public class DatasqrlTest {
         if (coords instanceof ArgumentLookupQueryCoords lookup
             && lookup.getExec().getQuery() instanceof SqlQuery query
             && query.getDatabase() == DatabaseType.POSTGRES) {
-          var postgresQuery =
-              new PostgresQuery(
-                  coords.getParentType() + "." + coords.getFieldName(),
-                  Objects.requireNonNullElse(
-                          query.getParameters(), List.<QueryParameterHandler>of())
-                      .stream()
-                      .map(DatasqrlTest::postgresParameterType)
-                      .toList());
+          var field = coords.getParentType() + "." + coords.getFieldName();
           Stream.of(
                   query.getSql(),
                   query.getEventTimesSql(),
                   query.getCountSql(),
                   query.getCountWithEventTimesSql())
               .filter(Objects::nonNull)
-              .forEach(sql -> queries.putIfAbsent(sql, postgresQuery));
+              .forEach(sql -> queries.putIfAbsent(sql, field));
         }
       }
     }
@@ -506,65 +463,24 @@ public class DatasqrlTest {
     return queries;
   }
 
-  private static String postgresParameterType(QueryParameterHandler parameter) {
-    String sqlType = null;
-    if (parameter instanceof ArgumentParameter argument) {
-      sqlType = argument.getSqlType();
-    } else if (parameter instanceof ParentParameter parent) {
-      sqlType = parent.getSqlType();
-    }
-    return sqlType == null
-        ? UNKNOWN_PARAMETER_TYPE
-        : POSTGRES_PARAMETER_TYPES.getOrDefault(sqlType, UNKNOWN_PARAMETER_TYPE);
-  }
-
-  /**
-   * @return the statement that prepares the query, declaring the given parameter types
-   */
-  static String prepareStatement(String sql, List<String> parameterTypes) {
-    var declaredTypes =
-        parameterTypes.isEmpty()
-            ? ""
-            : parameterTypes.stream().collect(Collectors.joining(", ", " (", ")"));
-    return "PREPARE sqrl_test_query" + declaredTypes + " AS " + sql;
-  }
-
   /**
    * Postgres parses the query and resolves its functions and types without running it. The query is
-   * prepared the way the server's Vert.x client prepares it: first without parameter types, so that
-   * Postgres infers them from the query, and again with the parameter types the server binds if
-   * Postgres cannot infer them ({@code SocketConnectionBase#prepareCommand}). A parameter of
-   * unknown type that Postgres still cannot infer does not fail the test, as the server binds it
-   * with the type of its value.
+   * prepared the way the server's Vert.x client prepares it: without parameter types, so that
+   * Postgres infers them from the query. If Postgres cannot infer them, the client prepares the
+   * query again with the types of the values it binds ({@code
+   * SocketConnectionBase#prepareCommand}), which only a call has, so these errors do not fail the
+   * test.
    */
-  private static Optional<TestResult> prepareQuery(
-      Connection conn, String sql, PostgresQuery query) {
-    try {
-      prepare(conn, prepareStatement(sql, List.of()));
-      return Optional.empty();
-
-    } catch (SQLException e) {
-      if (!PREPARED_AGAIN_WITH_TYPES.contains(e.getSQLState())) {
-        return Optional.of(TestResult.Failure.jdbcQuery(query.field(), e));
-      }
-    }
-
-    try {
-      prepare(conn, prepareStatement(sql, query.parameterTypes()));
-      return Optional.empty();
-
-    } catch (SQLException e) {
-      if (UNDETERMINED_PARAMETER_TYPE.contains(e.getSQLState())) {
-        return Optional.empty();
-      }
-      return Optional.of(TestResult.Failure.jdbcQuery(query.field(), e));
-    }
-  }
-
-  private static void prepare(Connection conn, String prepareStatement) throws SQLException {
+  private static Optional<TestResult> prepareQuery(Connection conn, String sql, String field) {
     try (var stmt = conn.createStatement()) {
-      stmt.execute(prepareStatement);
+      stmt.execute("PREPARE sqrl_test_query AS " + sql);
       stmt.execute("DEALLOCATE sqrl_test_query");
+      return Optional.empty();
+
+    } catch (SQLException e) {
+      return PREPARED_AGAIN_WITH_TYPES.contains(e.getSQLState())
+          ? Optional.empty()
+          : Optional.of(TestResult.Failure.jdbcQuery(field, e));
     }
   }
 

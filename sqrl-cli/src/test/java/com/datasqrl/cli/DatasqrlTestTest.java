@@ -155,30 +155,15 @@ class DatasqrlTestTest {
 
     var queries = DatasqrlTest.readPostgresQueries(tempDir, Map.of());
 
-    var orders =
-        new DatasqrlTest.PostgresQuery(
-            "Query.Orders", List.of("int8", "timestamptz", "unknown", "unknown"));
     assertThat(queries)
         .containsExactly(
-            Map.entry("SELECT * FROM \"Orders\" WHERE \"id\" = $1", orders),
-            Map.entry("SELECT COUNT(*) FROM \"Orders\"", orders));
+            Map.entry("SELECT * FROM \"Orders\" WHERE \"id\" = $1", "Query.Orders"),
+            Map.entry("SELECT COUNT(*) FROM \"Orders\"", "Query.Orders"));
   }
 
   @Test
   void givenNoServerModel_whenReadingPostgresQueries_thenReturnsNone() {
     assertThat(DatasqrlTest.readPostgresQueries(tempDir, Map.of())).isEmpty();
-  }
-
-  @Test
-  void givenParameterTypes_whenBuildingPrepareStatement_thenDeclaresThemInOrder() {
-    assertThat(DatasqrlTest.prepareStatement("SELECT $1, $2", List.of("int4", "unknown")))
-        .isEqualTo("PREPARE sqrl_test_query (int4, unknown) AS SELECT $1, $2");
-  }
-
-  @Test
-  void givenNoParameterTypes_whenBuildingPrepareStatement_thenDeclaresNoTypes() {
-    assertThat(DatasqrlTest.prepareStatement("SELECT $1", List.of()))
-        .isEqualTo("PREPARE sqrl_test_query AS SELECT $1");
   }
 
   @Test
