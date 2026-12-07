@@ -22,6 +22,8 @@ import com.datasqrl.util.CalciteUtil;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.apache.calcite.rel.RelHomogeneousShuttle;
@@ -29,6 +31,7 @@ import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.core.Sort;
 import org.apache.calcite.rel.rel2sql.RelToSqlConverterWithHints;
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexDynamicParam;
 import org.apache.calcite.rex.RexNode;
@@ -67,142 +70,58 @@ abstract class AbstractSqlConverters implements SqlConverters {
   }
 
   /**
-   * Writes each parameter with its type, as in {@code CAST($1 AS BIGINT)}. The database infers the
-   * type of an untyped parameter from the query, but the server binds the value with the type of
-   * the parameter: Postgres makes {@code $1} an integer in {@code "small" * $1}, so the server's
-   * 1.5 becomes 1, and it cannot type {@code $1 + $2} at all.
+   * Casts each parameter to its type, as in {@code CAST($1 AS BIGINT)}. Otherwise the database
+   * infers the type from the query: Postgres makes {@code $1} an integer in {@code "small" * $1},
+   * so the server's 1.5 becomes 1, and can't type {@code $1 + $2}.
    *
-   * <p>A parameter stays untyped where the database infers its type from the query:
+   * <p>A parameter stays untyped when:
    *
    * <ul>
-   *   <li>The query compares it with a value, as in {@code "id" = $1 OR $1 IS NULL}: the parameter
-   *       has the type of the value.
-   *   <li>It is an argument of a function, as in {@code SUBSTRING("name", 1, $1)}, unless {@link
-   *       #writesArgumentType} says otherwise: the database takes the type from the signature of
-   *       the function, which may not accept the type of the parameter, like Postgres takes no
-   *       BIGINT length.
-   *   <li>It is an OFFSET or FETCH.
+   *   <li>it is compared with a value, as in {@code "id" = $1}, and gets the value's type.
+   *   <li>it is a function argument, as in {@code SUBSTRING("name", 1, $1)}, and gets the type of
+   *       the function's signature, since the function may not take its type (Postgres has no
+   *       BIGINT length). {@link #writesArgumentType} can cast it anyway.
+   *   <li>it is an OFFSET or FETCH.
    * </ul>
    *
-   * <p>A parameter that the query casts to another type is cast to its own type first, as in {@code
-   * CAST(CAST($1 AS TEXT) AS BIGINT)}, because the database would make it the type of the cast.
-   * Only a TIMESTAMP cast to TIMESTAMP_LTZ stays as it is: the server binds the value as an instant
-   * in UTC, and a cast through TIMESTAMP would read it in the time zone of the database session.
+   * <p>A parameter cast to another type is first cast to its own type, as in {@code CAST(CAST($1 AS
+   * TEXT) AS BIGINT)}, since the database would give it the outer type. A TIMESTAMP cast to
+   * TIMESTAMP_LTZ stays as it is: the server binds it as a UTC instant, and a cast through
+   * TIMESTAMP would apply the session time zone.
    */
   private RelNode writeParameterTypes(RelNode relNode) {
-    var comparedParameters = new HashSet<Integer>();
-    forEachExpression(
-        relNode,
-        new SubQueryShuttle() {
-          @Override
-          public RexNode visitCall(RexCall call) {
-            if (call.getKind().belongsTo(SqlKind.BINARY_COMPARISON)) {
-              var left = call.getOperands().get(0);
-              var right = call.getOperands().get(1);
-              if (left instanceof RexDynamicParam parameter
-                  && !(right instanceof RexDynamicParam)) {
-                comparedParameters.add(parameter.getIndex());
-              }
-              if (right instanceof RexDynamicParam parameter
-                  && !(left instanceof RexDynamicParam)) {
-                comparedParameters.add(parameter.getIndex());
-              }
-            }
-            return super.visitCall(call);
-          }
-        });
-    var rexBuilder = relNode.getCluster().getRexBuilder();
-    return forEachExpression(
-        relNode,
-        new SubQueryShuttle() {
-          @Override
-          public RexNode visitDynamicParam(RexDynamicParam parameter) {
-            return SqlTypeUtil.isAtomic(parameter.getType())
-                    && !comparedParameters.contains(parameter.getIndex())
-                ? rexBuilder.makeAbstractCast(parameter.getType(), parameter)
-                : parameter;
-          }
+    var comparedParameters = new ComparedParameterCollector();
+    forEachExpression(relNode, comparedParameters);
 
-          @Override
-          public RexNode visitCall(RexCall call) {
-            if (call.getKind() == SqlKind.CAST
-                && call.getOperands().get(0) instanceof RexDynamicParam parameter) {
-              return castKeepsType(parameter.getType(), call.getType())
-                  ? call
-                  : call.clone(
-                      call.getType(),
-                      List.of(rexBuilder.makeAbstractCast(parameter.getType(), parameter)));
-            }
-            if (call.getOperator() instanceof SqlFunction) {
-              var operands =
-                  call.getOperands().stream()
-                      .map(
-                          operand ->
-                              operand instanceof RexDynamicParam parameter
-                                  ? writeArgumentType(parameter)
-                                  : operand.accept(this))
-                      .toList();
-              return operands.equals(call.getOperands())
-                  ? call
-                  : call.clone(call.getType(), operands);
-            }
-            return super.visitCall(call);
-          }
-
-          private RexNode writeArgumentType(RexDynamicParam parameter) {
-            return writesArgumentType(parameter.getType())
-                    && !comparedParameters.contains(parameter.getIndex())
-                ? rexBuilder.makeAbstractCast(parameter.getType(), parameter)
-                : parameter;
-          }
-        });
+    var typeWriter =
+        new ParameterTypeWriter(
+            relNode.getCluster().getRexBuilder(),
+            comparedParameters.indexes,
+            this::writesArgumentType);
+    return forEachExpression(relNode, typeWriter);
   }
 
-  /**
-   * Whether to write the type of a parameter that is an argument of a function, which the database
-   * otherwise takes from the signature of the function.
-   */
+  /** Whether to cast a parameter of this type when it is a function argument. */
   protected boolean writesArgumentType(RelDataType type) {
     return false;
   }
 
   /**
-   * Compares integers without widening one of them, as in {@code "small" = CAST($1 AS BIGINT) + 1}
-   * instead of {@code CAST("small" AS BIGINT) = ...}: databases compare integers of different sizes
-   * directly, and Postgres uses an index on the column only without the cast. The cast stays when
-   * the other operand is an untyped parameter, which would get the smaller type.
+   * Drops the widening cast from an integer comparison: {@code "small" = CAST($1 AS BIGINT) + 1}
+   * instead of {@code CAST("small" AS BIGINT) = ...}, so Postgres can use an index on the column.
+   * The cast stays when the other side is an untyped parameter, which would get the smaller type.
    */
   private static RelNode compareIntegersDirectly(RelNode relNode) {
-    return forEachExpression(
-        relNode,
-        new SubQueryShuttle() {
-          @Override
-          public RexNode visitCall(RexCall call) {
-            var visited = (RexCall) super.visitCall(call);
-            if (!visited.getKind().belongsTo(SqlKind.BINARY_COMPARISON)) {
-              return visited;
-            }
-            var left = visited.getOperands().get(0);
-            var right = visited.getOperands().get(1);
-            var operands = List.of(withoutWidening(left, right), withoutWidening(right, left));
-            return operands.equals(visited.getOperands())
-                ? visited
-                : visited.clone(visited.getType(), operands);
-          }
-        });
+    return forEachExpression(relNode, new IntegerWideningRemover());
   }
 
-  private static RexNode withoutWidening(RexNode operand, RexNode other) {
-    return CalciteUtil.isIntegerWidening(operand) && !(other instanceof RexDynamicParam)
-        ? ((RexCall) operand).getOperands().get(0)
-        : operand;
-  }
-
-  /** Whether the database reads a parameter of the type as the target type of a cast. */
+  /** Whether {@code CAST($1 AS targetType)} needs no inner cast for a parameter of {@code type}. */
   private static boolean castKeepsType(RelDataType type, RelDataType targetType) {
-    return SqlTypeUtil.equalSansNullability(targetType, type)
-        || (type.getSqlTypeName() == SqlTypeName.TIMESTAMP
-            && targetType.getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE);
+    if (SqlTypeUtil.equalSansNullability(targetType, type)) {
+      return true;
+    }
+    return type.getSqlTypeName() == SqlTypeName.TIMESTAMP
+        && targetType.getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE;
   }
 
   /** Applies the shuttle to the expressions of each node, except to the OFFSET and FETCH. */
@@ -212,18 +131,20 @@ abstract class AbstractSqlConverters implements SqlConverters {
           @Override
           public RelNode visit(RelNode other) {
             var visited = super.visit(other);
-            return visited instanceof Sort ? visited : visited.accept(rexShuttle);
+            if (visited instanceof Sort) {
+              return visited;
+            }
+            return visited.accept(rexShuttle);
           }
         });
   }
 
-  /** A shuttle that also visits the expressions of subqueries. */
-  private abstract static class SubQueryShuttle extends RexShuttle {
-    @Override
-    public RexNode visitSubQuery(RexSubQuery subQuery) {
-      var visited = (RexSubQuery) super.visitSubQuery(subQuery);
-      return visited.clone(forEachExpression(visited.rel, this));
+  /** Returns the call with the operands, or the same call if they are unchanged. */
+  private static RexNode withOperands(RexCall call, List<RexNode> operands) {
+    if (operands.equals(call.getOperands())) {
+      return call;
     }
+    return call.clone(call.getType(), operands);
   }
 
   @Override
@@ -249,5 +170,112 @@ abstract class AbstractSqlConverters implements SqlConverters {
     var config = SqrlConfigurations.SQL_TO_STRING.apply(baseConfig);
 
     return new DynamicParamSqlPrettyWriter(config);
+  }
+
+  /** A shuttle that also visits the expressions of subqueries. */
+  private abstract static class SubQueryShuttle extends RexShuttle {
+    @Override
+    public RexNode visitSubQuery(RexSubQuery subQuery) {
+      var visited = (RexSubQuery) super.visitSubQuery(subQuery);
+      return visited.clone(forEachExpression(visited.rel, this));
+    }
+  }
+
+  /** Collects the indexes of the parameters compared with a value. */
+  private static class ComparedParameterCollector extends SubQueryShuttle {
+    private final Set<Integer> indexes = new HashSet<>();
+
+    @Override
+    public RexNode visitCall(RexCall call) {
+      if (call.getKind().belongsTo(SqlKind.BINARY_COMPARISON)) {
+        var left = call.getOperands().get(0);
+        var right = call.getOperands().get(1);
+        collectIfComparedWithValue(left, right);
+        collectIfComparedWithValue(right, left);
+      }
+      return super.visitCall(call);
+    }
+
+    private void collectIfComparedWithValue(RexNode operand, RexNode other) {
+      if (operand instanceof RexDynamicParam parameter && !(other instanceof RexDynamicParam)) {
+        indexes.add(parameter.getIndex());
+      }
+    }
+  }
+
+  /** Casts the parameters, see {@link #writeParameterTypes}. */
+  @RequiredArgsConstructor
+  private static class ParameterTypeWriter extends SubQueryShuttle {
+    private final RexBuilder rexBuilder;
+    private final Set<Integer> comparedParameters;
+    private final Predicate<RelDataType> writesArgumentType;
+
+    @Override
+    public RexNode visitDynamicParam(RexDynamicParam parameter) {
+      if (!SqlTypeUtil.isAtomic(parameter.getType()) || isCompared(parameter)) {
+        return parameter;
+      }
+      return withType(parameter);
+    }
+
+    @Override
+    public RexNode visitCall(RexCall call) {
+      if (call.getKind() == SqlKind.CAST
+          && call.getOperands().get(0) instanceof RexDynamicParam parameter) {
+        return visitCastOfParameter(call, parameter);
+      }
+      if (call.getOperator() instanceof SqlFunction) {
+        var arguments = call.getOperands().stream().map(this::visitArgument).toList();
+        return withOperands(call, arguments);
+      }
+      return super.visitCall(call);
+    }
+
+    private RexNode visitCastOfParameter(RexCall cast, RexDynamicParam parameter) {
+      if (castKeepsType(parameter.getType(), cast.getType())) {
+        return cast;
+      }
+      return cast.clone(cast.getType(), List.of(withType(parameter)));
+    }
+
+    private RexNode visitArgument(RexNode argument) {
+      if (!(argument instanceof RexDynamicParam parameter)) {
+        return argument.accept(this);
+      }
+      if (!writesArgumentType.test(parameter.getType()) || isCompared(parameter)) {
+        return parameter;
+      }
+      return withType(parameter);
+    }
+
+    private boolean isCompared(RexDynamicParam parameter) {
+      return comparedParameters.contains(parameter.getIndex());
+    }
+
+    private RexNode withType(RexDynamicParam parameter) {
+      return rexBuilder.makeAbstractCast(parameter.getType(), parameter);
+    }
+  }
+
+  /** Drops the integer widening casts, see {@link #compareIntegersDirectly}. */
+  private static class IntegerWideningRemover extends SubQueryShuttle {
+    @Override
+    public RexNode visitCall(RexCall call) {
+      var visited = (RexCall) super.visitCall(call);
+      if (!visited.getKind().belongsTo(SqlKind.BINARY_COMPARISON)) {
+        return visited;
+      }
+      var left = visited.getOperands().get(0);
+      var right = visited.getOperands().get(1);
+      return withOperands(
+          visited, List.of(withoutWidening(left, right), withoutWidening(right, left)));
+    }
+
+    private static RexNode withoutWidening(RexNode operand, RexNode other) {
+      if (!CalciteUtil.isIntegerWidening(operand) || other instanceof RexDynamicParam) {
+        return operand;
+      }
+      return ((RexCall) operand).getOperands().get(0);
+    }
   }
 }
