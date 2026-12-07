@@ -75,7 +75,8 @@ public class JBangRunner {
   private static final Pattern JDEPS_DEPENDENCY =
       Pattern.compile("\\s+(?<class>\\S+)\\s+->\\s+(?<usedClass>\\S+)\\s+(?<jar>\\S+)");
 
-  private volatile Boolean available = null;
+  // JBang does not come or go while the JVM runs, so check once, also for repeated compilations
+  private static volatile Boolean available = null;
 
   public static JBangRunner create() {
     return new JBangRunner();
@@ -119,7 +120,7 @@ public class JBangRunner {
 
   public boolean isJBangAvailable() {
     if (available == null) {
-      synchronized (this) {
+      synchronized (JBangRunner.class) {
         if (available == null) {
           try {
             var proc = new ProcessBuilder("jbang", "--version").start();

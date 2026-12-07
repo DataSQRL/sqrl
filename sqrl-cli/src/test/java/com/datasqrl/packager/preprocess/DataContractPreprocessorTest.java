@@ -26,6 +26,7 @@ import com.datasqrl.error.ErrorCode;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.error.ErrorMessage;
 import com.datasqrl.packager.FilePreprocessingPipeline;
+import com.datasqrl.packager.SourceFiles;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -194,7 +195,8 @@ class DataContractPreprocessorTest {
             buildDir.resolve("lib"),
             buildDir.resolve("data"),
             Optional.empty(),
-            errors));
+            errors,
+            new SourceFiles()));
   }
 
   @SneakyThrows

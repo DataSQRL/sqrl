@@ -84,8 +84,10 @@ class PackagerTest {
 
     var preprocessors =
         Set.<Preprocessor>of(new JarPreprocessor(), new JBangPreprocessor(jBangRunner, errors));
-    var pipeline = new FilePreprocessingPipeline(workspacePaths, buildDir, preprocessors);
-    underTest = new Packager(workspacePaths, packageJson, pipeline, mainScript);
+    var sourceFiles = new SourceFiles();
+    var pipeline =
+        new FilePreprocessingPipeline(workspacePaths, buildDir, preprocessors, sourceFiles);
+    underTest = new Packager(workspacePaths, packageJson, pipeline, mainScript, sourceFiles);
 
     // The packager checks the configured paths first, see ProjectPaths#validate
     lenient().when(packageJson.getScriptConfig().getMainScript()).thenReturn("main.sqrl");
