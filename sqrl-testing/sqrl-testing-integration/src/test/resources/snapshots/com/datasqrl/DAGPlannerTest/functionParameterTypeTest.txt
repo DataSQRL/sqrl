@@ -42,6 +42,40 @@ Table Customer_1 (postgres):
  - primary key: customerid, lastUpdated
  - index Customer_1_btree_c4 (btree): timestamp
 
+=== CustomerAmounts
+ID:          default_catalog.default_database.CustomerAmounts
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: amount
+ - base-table: CustomerAmounts
+Plan:
+LogicalProject(customerid=[$0], amounts=[jsonb_array(?0)])
+  LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerAmounts` AS  SELECT customerid, jsonb_array(?      ) AS amounts FROM Customer;
+
+=== CustomerHour
+ID:          default_catalog.default_database.CustomerHour
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: t
+ - base-table: CustomerHour
+Plan:
+LogicalProject(customerid=[$0], hour_of=[EXTRACT(FLAG(HOUR), ?0)])
+  LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerHour` AS  SELECT customerid, EXTRACT(HOUR FROM ? ) AS hour_of FROM Customer;
+
 === CustomerLabeled
 ID:          default_catalog.default_database.CustomerLabeled
 Type:        query
@@ -168,6 +202,23 @@ LogicalProject(customerid=[$0], email=[$1], name=[$2], lastUpdated=[$3], timesta
     LogicalTableScan(table=[[default_catalog, default_database, Customer]])
 SQL:
 CREATE VIEW `CustomerSum` AS  SELECT * FROM Customer WHERE customerid = ?  + ? ;
+
+=== CustomerTagCount
+ID:          default_catalog.default_database.CustomerTagCount
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+ - parameters: tags
+ - base-table: CustomerTagCount
+Plan:
+LogicalProject(customerid=[$0], tag_count=[CARDINALITY(?0)])
+  LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerTagCount` AS  SELECT customerid, CARDINALITY(CAST(?     AS ARRAY<STRING>)) AS tag_count FROM Customer;
 
 >>>flink-sql-no-functions.sql
 CREATE TABLE `Customer` (
@@ -325,6 +376,76 @@ END
               "type" : "SqlQuery",
               "sql" : "SELECT *\nFROM \"Customer_1\"",
               "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerAmounts",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "amount"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\", \"jsonb_build_array\"(CAST($1 AS NUMERIC)) AS \"amounts\"\nFROM \"Customer_1\"",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "amount",
+                  "sqlType" : "DECIMAL"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerHour",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              },
+              {
+                "type" : "variable",
+                "path" : "t"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\", EXTRACT(HOUR FROM CAST($1 AS TIME WITHOUT TIME ZONE)) AS \"hour_of\"\nFROM \"Customer_1\"",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "t",
+                  "sqlType" : "TIME"
+                }
+              ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
               "database" : "POSTGRES"
@@ -584,6 +705,41 @@ END
               "database" : "POSTGRES"
             }
           }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerTagCount",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "tags"
+              },
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\", CARDINALITY(CAST($1 AS TEXT ARRAY)) AS \"tag_count\"\nFROM \"Customer_1\"",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "tags",
+                  "sqlType" : "ARRAY"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
         }
       ],
       "mutations" : [ ],
@@ -634,6 +790,94 @@ END
                 "timestamp" : {
                   "type" : "string",
                   "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerAmounts",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "amount" : {
+                  "type" : "number"
+                },
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "amount"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerAmounts($amount: Float!, $limit: Int = 10, $offset: Int = 0) {\nCustomerAmounts(amount: $amount, limit: $limit, offset: $offset) {\ncustomerid\namounts\n}\n\n}",
+            "queryName" : "CustomerAmounts",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerAmounts{?amount,offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "amounts" : { }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerHour",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "t" : {
+                  "type" : "string"
+                },
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "t"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerHour($t: LocalTime!, $limit: Int = 10, $offset: Int = 0) {\nCustomerHour(t: $t, limit: $limit, offset: $offset) {\ncustomerid\nhour_of\n}\n\n}",
+            "queryName" : "CustomerHour",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerHour{?t,offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "hour_of" : {
+                  "type" : "integer"
                 }
               }
             }
@@ -961,11 +1205,59 @@ END
               }
             }
           }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerTagCount",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "tags" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                }
+              },
+              "required" : [
+                "tags"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerTagCount($tags: [String]!, $limit: Int = 10, $offset: Int = 0) {\nCustomerTagCount(tags: $tags, limit: $limit, offset: $offset) {\ncustomerid\ntag_count\n}\n\n}",
+            "queryName" : "CustomerTagCount",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerTagCount{?offset,limit,tags}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "tag_count" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
         }
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerLabeled {\n  customerid: Long!\n  label: String\n}\n\ntype CustomerPrefix {\n  customerid: Long!\n  prefix: String\n}\n\ntype CustomerRounded {\n  customerid: Long!\n  rounded: Float\n}\n\ntype CustomerScaled {\n  customerid: Long!\n  scaled: Float\n}\n\ntype CustomerScaledMax {\n  customerid: Long!\n}\n\ntype CustomerSince {\n  customerid: Long!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerLabeled(label: String!, limit: Int = 10, offset: Int = 0): [CustomerLabeled!]\n  CustomerPrefix(len: Long!, limit: Int = 10, offset: Int = 0): [CustomerPrefix!]\n  CustomerRounded(x: Float!, limit: Int = 10, offset: Int = 0): [CustomerRounded!]\n  CustomerScaled(factor: Float!, limit: Int = 10, offset: Int = 0): [CustomerScaled!]\n  CustomerScaledMax(factor: Float!, limit: Int = 10, offset: Int = 0): [CustomerScaledMax!]\n  CustomerSince(since: DateTime!, limit: Int = 10, offset: Int = 0): [CustomerSince!]\n  CustomerSum(a: Long!, b: Long!, limit: Int = 10, offset: Int = 0): [Customer!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerAmounts {\n  customerid: Long!\n  amounts: JSON\n}\n\ntype CustomerHour {\n  customerid: Long!\n  hour_of: Long\n}\n\ntype CustomerLabeled {\n  customerid: Long!\n  label: String\n}\n\ntype CustomerPrefix {\n  customerid: Long!\n  prefix: String\n}\n\ntype CustomerRounded {\n  customerid: Long!\n  rounded: Float\n}\n\ntype CustomerScaled {\n  customerid: Long!\n  scaled: Float\n}\n\ntype CustomerScaledMax {\n  customerid: Long!\n}\n\ntype CustomerSince {\n  customerid: Long!\n}\n\ntype CustomerTagCount {\n  customerid: Long!\n  tag_count: Int\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerAmounts(amount: Float!, limit: Int = 10, offset: Int = 0): [CustomerAmounts!]\n  CustomerHour(t: LocalTime!, limit: Int = 10, offset: Int = 0): [CustomerHour!]\n  CustomerLabeled(label: String!, limit: Int = 10, offset: Int = 0): [CustomerLabeled!]\n  CustomerPrefix(len: Long!, limit: Int = 10, offset: Int = 0): [CustomerPrefix!]\n  CustomerRounded(x: Float!, limit: Int = 10, offset: Int = 0): [CustomerRounded!]\n  CustomerScaled(factor: Float!, limit: Int = 10, offset: Int = 0): [CustomerScaled!]\n  CustomerScaledMax(factor: Float!, limit: Int = 10, offset: Int = 0): [CustomerScaledMax!]\n  CustomerSince(since: DateTime!, limit: Int = 10, offset: Int = 0): [CustomerSince!]\n  CustomerSum(a: Long!, b: Long!, limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerTagCount(tags: [String]!, limit: Int = 10, offset: Int = 0): [CustomerTagCount!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

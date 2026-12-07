@@ -77,9 +77,10 @@ abstract class AbstractSqlConverters implements SqlConverters {
    * <ul>
    *   <li>The query compares it with a value, as in {@code "id" = $1 OR $1 IS NULL}: the parameter
    *       has the type of the value.
-   *   <li>It is an argument of a function, as in {@code SUBSTRING("name", 1, $1)}: the database
-   *       takes the type from the signature of the function, which may not accept the type of the
-   *       parameter, like Postgres takes no BIGINT length.
+   *   <li>It is an argument of a function, as in {@code SUBSTRING("name", 1, $1)}, unless {@link
+   *       #writesArgumentType} says otherwise: the database takes the type from the signature of
+   *       the function, which may not accept the type of the parameter, like Postgres takes no
+   *       BIGINT length.
    *   <li>It is an OFFSET or FETCH.
    * </ul>
    *
@@ -88,7 +89,7 @@ abstract class AbstractSqlConverters implements SqlConverters {
    * Only a TIMESTAMP cast to TIMESTAMP_LTZ stays as it is: the server binds the value as an instant
    * in UTC, and a cast through TIMESTAMP would read it in the time zone of the database session.
    */
-  private static RelNode writeParameterTypes(RelNode relNode) {
+  private RelNode writeParameterTypes(RelNode relNode) {
     var comparedParameters = new HashSet<Integer>();
     forEachExpression(
         relNode,
@@ -137,7 +138,9 @@ abstract class AbstractSqlConverters implements SqlConverters {
                   call.getOperands().stream()
                       .map(
                           operand ->
-                              operand instanceof RexDynamicParam ? operand : operand.accept(this))
+                              operand instanceof RexDynamicParam parameter
+                                  ? writeArgumentType(parameter)
+                                  : operand.accept(this))
                       .toList();
               return operands.equals(call.getOperands())
                   ? call
@@ -145,7 +148,22 @@ abstract class AbstractSqlConverters implements SqlConverters {
             }
             return super.visitCall(call);
           }
+
+          private RexNode writeArgumentType(RexDynamicParam parameter) {
+            return writesArgumentType(parameter.getType())
+                    && !comparedParameters.contains(parameter.getIndex())
+                ? rexBuilder.makeAbstractCast(parameter.getType(), parameter)
+                : parameter;
+          }
         });
+  }
+
+  /**
+   * Whether to write the type of a parameter that is an argument of a function, which the database
+   * otherwise takes from the signature of the function.
+   */
+  protected boolean writesArgumentType(RelDataType type) {
+    return false;
   }
 
   /**

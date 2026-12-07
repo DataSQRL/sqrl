@@ -18,11 +18,28 @@ package com.datasqrl.calcite.convert;
 import com.datasqrl.calcite.Dialect;
 import com.datasqrl.calcite.dialect.ExtendedPostgresSqlDialect;
 import com.google.auto.service.AutoService;
+import org.apache.calcite.rel.type.RelDataType;
 
 @AutoService(SqlConverters.class)
 public class PostgresSqlConverters extends AbstractSqlConverters {
 
   public PostgresSqlConverters() {
     super(Dialect.POSTGRES, ExtendedPostgresSqlDialect.DEFAULT, false);
+  }
+
+  /**
+   * Postgres cannot take the type of a parameter from a function that accepts any type, as in
+   * {@code jsonb_build_array($1)} or {@code cardinality($1)}. The server's Vert.x client then
+   * prepares the query again with the types of the bound values, but it has no Postgres type for a
+   * DECIMAL, TIME, ARRAY, MAP or ROW value (a BigDecimal, LocalTime, array or map), so the query
+   * fails on every call. The other types stay untyped, because Postgres functions take only some of
+   * them, like no BIGINT length in SUBSTRING and no DOUBLE PRECISION in ROUND with a scale.
+   */
+  @Override
+  protected boolean writesArgumentType(RelDataType type) {
+    return switch (type.getSqlTypeName()) {
+      case DECIMAL, TIME, ARRAY, MAP, ROW -> true;
+      default -> false;
+    };
   }
 }
