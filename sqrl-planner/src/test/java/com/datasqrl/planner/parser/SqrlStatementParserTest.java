@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.error.ErrorLocation.FileLocation;
+import com.datasqrl.error.ErrorMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -123,7 +124,8 @@ class SqrlStatementParserTest {
     var parsed = parser.parseScript(script, errors);
 
     assertThat(parsed.statements())
-        .extracting(ParsedStatement::statement)
+        .allSatisfy(statement -> assertThat(statement).isInstanceOf(ParsedStatement.class))
+        .map(statement -> ((ParsedStatement) statement).statement())
         .satisfiesExactly(
             a -> {
               assertThat(a.get()).isInstanceOf(SqrlTableDefinition.class);
@@ -133,7 +135,6 @@ class SqrlStatementParserTest {
               assertThat(b.get()).isInstanceOf(SqrlTableDefinition.class);
               assertThat(b.getFileLocation()).isEqualTo(new FileLocation(2, 1));
             });
-    assertThat(parsed.unparsedStatements()).isEmpty();
     assertThat(parsed.firstError()).isPresent();
     assertThat(errors)
         .singleElement()
@@ -145,7 +146,34 @@ class SqrlStatementParserTest {
   }
 
   @Test
-  void givenDefinitionThatFailsToParse_whenParseScript_thenItsSourceIsKept() {
+  void givenDefinitionMissingDelimiterThatFailsToParse_whenParseScript_thenReportsBothErrors() {
+    var script =
+        """
+        A :=
+        B := SELECT 2;
+        """;
+    var errors = ErrorCollector.root().withScript("test.sqrl", script);
+
+    var parsed = parser.parseScript(script, errors);
+
+    assertThat(parsed.statements()).hasSize(2).first().isInstanceOf(UnparsedStatement.class);
+    assertThat(parsed.firstError()).isPresent();
+    assertThat(errors)
+        .extracting(ErrorMessage::getMessage)
+        .containsExactly(
+            "Missing query or expression after ':=' in the definition of A",
+            "Missing ';' at the end of the statement");
+    assertThat(errors)
+        .filteredOn(error -> error.getMessage().startsWith("Missing ';'"))
+        .singleElement()
+        .satisfies(
+            error ->
+                assertThat(error.getLocation().getFileLocation())
+                    .isEqualTo(new FileLocation(1, 5)));
+  }
+
+  @Test
+  void givenDefinitionThatFailsToParse_whenParseScript_thenItsSourceIsKeptInScriptOrder() {
     var script =
         """
         A := SELECT 1;
@@ -155,14 +183,16 @@ class SqrlStatementParserTest {
 
     var parsed = parser.parseScript(script, ErrorCollector.root().withScript("test.sqrl", script));
 
-    assertThat(parsed.statements()).hasSize(2);
-    assertThat(parsed.unparsedStatements())
-        .singleElement()
-        .satisfies(
+    assertThat(parsed.statements())
+        .hasSize(3)
+        .element(1)
+        .isInstanceOfSatisfying(
+            UnparsedStatement.class,
             statement -> {
-              assertThat(statement.get()).startsWith("B := DISTINCT A ON id;");
-              assertThat(statement.getFileLocation()).isEqualTo(new FileLocation(2, 1));
+              assertThat(statement.source().get()).startsWith("B := DISTINCT A ON id;");
+              assertThat(statement.source().getFileLocation()).isEqualTo(new FileLocation(2, 1));
             });
+    assertThat(parsed.statements().get(2)).isInstanceOf(ParsedStatement.class);
     assertThat(parsed.firstError()).isPresent();
   }
 }

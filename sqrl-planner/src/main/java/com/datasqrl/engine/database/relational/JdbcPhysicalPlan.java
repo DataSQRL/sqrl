@@ -20,6 +20,9 @@ import com.datasqrl.deployment.model.JdbcStatementModel;
 import com.datasqrl.deployment.model.JdbcStatementModel.Type;
 import com.datasqrl.engine.database.DatabasePhysicalPlan;
 import com.datasqrl.engine.pipeline.ExecutionStage;
+import com.datasqrl.plan.index.IndexDefinition;
+import com.datasqrl.planner.dag.plan.MaterializationStagePlan.Query;
+import com.datasqrl.util.StreamUtil;
 import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +32,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.Singular;
-import org.apache.calcite.rel.RelNode;
 
 /**
  * @param queries Queries that are used for index selection
@@ -41,7 +43,7 @@ public record JdbcPhysicalPlan(
     ExecutionStage stage,
     @Singular List<JdbcStatement> statements,
     @Singular List<JdbcStatement> standaloneExtensionStatements,
-    @Singular List<RelNode> queries,
+    @Singular List<Query> queries,
     Map<String, CreateTableJdbcStatement> tableIdMap)
     implements DatabasePhysicalPlan {
 
@@ -54,6 +56,13 @@ public record JdbcPhysicalPlan(
 
   public List<JdbcStatement> getStatementsForType(Type type) {
     return statements.stream().filter(statement -> statement.getType() == type).toList();
+  }
+
+  /** The indexes this plan creates, grouped by the name of their table */
+  public Map<String, List<IndexDefinition>> getIndexesByTable() {
+    return StreamUtil.filterByClass(statements.stream(), CreateIndexJdbcStatement.class)
+        .map(CreateIndexJdbcStatement::getIndex)
+        .collect(Collectors.groupingBy(IndexDefinition::getTableName));
   }
 
   public List<DeploymentArtifact> getDeploymentArtifacts() {
@@ -90,6 +99,8 @@ public record JdbcPhysicalPlan(
     var logicalName = engineTable == null ? null : engineTable.logicalName();
     var role =
         engineTable == null ? null : JdbcStatementModel.Role.valueOf(engineTable.role().name());
+    // A table has the tags of the table it materializes, a view those of the function it serves
+    var tags = engineTable == null ? statement.getTags() : engineTable.tags().toValueMap();
     if (statement instanceof CreateTableJdbcStatement createTable) {
       return new JdbcStatementModel(
           statement.getName(),
@@ -104,7 +115,8 @@ public record JdbcPhysicalPlan(
           createTable.getTtl(),
           logicalName,
           role,
-          statement.getReferencedTables());
+          statement.getReferencedTables(),
+          tags);
     }
     return new JdbcStatementModel(
         statement.getName(),
@@ -119,7 +131,8 @@ public record JdbcPhysicalPlan(
         null,
         logicalName,
         role,
-        statement.getReferencedTables());
+        statement.getReferencedTables(),
+        tags);
   }
 
   private static String toSql(List<JdbcStatement> statements) {

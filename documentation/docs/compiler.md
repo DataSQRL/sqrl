@@ -1,3 +1,8 @@
+---
+title: "DataSQRL Command"
+description: "Install and use the DataSQRL command to initialize, compile, run, and test SQRL projects with Docker, including all options."
+---
+
 # DataSQRL Command
 
 The DataSQRL command initializes, compiles, runs, and tests SQRL projects.
@@ -42,7 +47,9 @@ Commands:
 
 :::warning
 You need to mount the current directory (`$PWD` or `${PWD}` on Windows with Powershell) to the `/workspace`
-directory for file access in Docker.
+directory for file access in Docker. The package files and the paths in them must stay inside `/workspace`,
+so when a project includes or references a sibling project, mount the directory that holds both and select the
+project with `-r` or by the path of its package file. See the [configuration documentation](configuration.md#source-files-script).
 :::
 
 :::info
@@ -118,13 +125,17 @@ docker run --rm -v $PWD/<project-folder>:/workspace datasqrl/cmd add-func -h
 ```
 
 ```
-Usage: sqrl add-func [-hV] [--aggregate] <fnName>
+Usage: sqrl add-func [-hV] [--aggregate] [-r=<projectRoot>] <fnName>
 Adds a new function definition into the 'functions' folder of an existing
 project.
       <fnName>      Name of the function.
       --aggregate   Adds an aggregate function instead of the default scalar
                       one.
   -h, --help        Show this help message and exit.
+  -r, --project-root=<projectRoot>
+                    Project root folder. Must be a relative path inside the
+                      workspace. If omitted, it is inferred from the package
+                      path(s), or is "/workspace" for a command that takes none.
   -V, --version     Print version information and exit.
 ```
 
@@ -142,6 +153,12 @@ docker run --rm -v $PWD:/workspace datasqrl/cmd compile my-project-test-package.
 This creates a new scalar function template in the `functions/` directory, which the `compile` command builds with JBang.
 Use `--aggregate` to create an aggregate function instead.
 
+To add a function without changing into the project folder, pass the project root with `-r`. It is relative to the mounted directory and must be an existing directory inside it:
+
+```bash
+docker run --rm -v $PWD:/workspace datasqrl/cmd add-func -r my-project MyAwesomeFunction
+```
+
 The template is a [JBang UDF](functions#jbang-scripts) that already declares `//DEPS org.apache.flink:flink-table-common:<version>` with the Flink version of the CLI.
 Keep this line and declare additional dependencies with further `//DEPS` lines.
 The `compile`, `test` and `run` commands build the functions with JBang. If a function doesn't compile, the command fails with a `[FATAL] Failed to build JBang UDF(s)` error that includes the compiler output.
@@ -157,8 +174,9 @@ docker run --rm -v $PWD:/workspace datasqrl/cmd compile -h
 ```
 
 ```
-Usage: sqrl compile [-BhV] [-b=<buildFolder>] [-r=<projectRoot>]
-                    [-t=<targetFolder>] [<packageFiles>...]
+Usage: sqrl compile [-BhV] [-b=<buildFolder>]
+                    [--check-state-upgrade-from=<oldBuildFolder>]
+                    [-r=<projectRoot>] [-t=<targetFolder>] [<packageFiles>...]
 Compiles an SQRL project and produces all build artifacts.
       [<packageFiles>...]   Package configuration file(s) of the project.
                               Default: "package.json".
@@ -173,11 +191,21 @@ Compiles an SQRL project and produces all build artifacts.
                               omitted.
 
   -B, --batch-output        Run in batch output mode (disables colored output).
+      --check-state-upgrade-from=<oldBuildFolder>
+                            Build folder of the deployed (old) version, for
+                              example "build/my-project-deployed". After the
+                              compile, the compile fails when Flink cannot
+                              restore the state of that build from the new
+                              compiled plan. Also accepts a target folder or a
+                              plan folder. The path must be relative to the
+                              project root and stay inside the workspace.
+
   -h, --help                Show this help message and exit.
   -r, --project-root=<projectRoot>
-                            Project root folder. Must be a relative path. If
-                              omitted, it is inferred from the package path(s),
-                              falling back to "/workspace".
+                            Project root folder. Must be a relative path inside
+                              the workspace. If omitted, it is inferred from
+                              the package path(s), or is "/workspace" for a
+                              command that takes none.
   -t, --target=<targetFolder>
                             Folder for deployment artifacts and plans. The
                               value must be a relative path that remains within
@@ -210,7 +238,7 @@ When you pass multiple package files, they are merged in order, with later files
 Upon successful compilation, the compiler writes:
 - Data processing DAG to `build/pipeline_explain.txt`
 - Visual representation to `build/pipeline_visual.html` (open in browser to inspect the DAG)
-- Deployment artifacts to the target folder
+- Deployment artifacts to the target folder: the plans of the engines in `plan`, and the [data contracts](interface#data-contracts) of the pipeline's tables in `contracts`
 
 See [Compilation Output](compilation-output) to learn more about the files the compiler produces and how to use them to validate a pipeline or learn how to [deploy those files](deployment).
 
@@ -218,13 +246,15 @@ See [Compilation Output](compilation-output) to learn more about the files the c
 
 The compiler reports all errors of a script in one run, each with its position, so you can fix them together. Compilation fails if there is any error.
 
-If a statement is missing its `;` and the next line starts a definition (`Name :=`), the compiler reports `Missing ';' at the end of the statement` where the `;` belongs and still compiles both statements, so their other errors are reported as well.
+If a statement is missing its `;` before the next definition (`Name :=`), the compiler reports `Missing ';' at the end of the statement` where the `;` belongs and still compiles both statements, so their other errors are reported as well.
 
 To avoid knock-on errors, the compiler does not report the errors that only follow from a failed statement:
-- If a table, column or function is not found because its definition failed, that error is not reported. The other errors of the statement are still reported.
+- If a table, column or function is not found because its definition failed, that error is not reported. The compiler stops at the first error of a statement, so the other errors of the statement can only show up once that definition is fixed.
+- A column that failed is also missing from the tables that select all columns of its table, so the compiler recognizes it by its name: no column of that name is reported as not found, in any table, until its definition is fixed.
 - If the package of an `IMPORT package.*` cannot be loaded, no table or function is reported as not found, since the compiler cannot tell which ones the package has. If only some of its tables fail, the others are still imported.
-- A statement that adds a column to, exports or inserts into a table whose definition failed is skipped.
-- After a `USE` statement fails, the rest of the script is skipped, since it would run in another catalog or database.
+- If you import tables from a script that fails to parse, only the parse errors of the script are reported, not each import of its tables.
+- A statement that adds a column to, exports or inserts into a table whose definition failed is skipped, and so is a passthrough definition (with `RETURNS`) whose query reads from it.
+- After a `USE` statement fails, the rest of the script is skipped, since it would run in another catalog or database. In an imported script, that is the rest of the imported script, and if the script is imported inline (`IMPORT package.script.*`), also the rest of the importing script.
 
 ## Run Command
 
@@ -253,9 +283,10 @@ Compiles, then runs a SQRL project in a lightweight, standalone environment.
   -B, --batch-output        Run in batch output mode (disables colored output).
   -h, --help                Show this help message and exit.
   -r, --project-root=<projectRoot>
-                            Project root folder. Must be a relative path. If
-                              omitted, it is inferred from the package path(s),
-                              falling back to "/workspace".
+                            Project root folder. Must be a relative path inside
+                              the workspace. If omitted, it is inferred from
+                              the package path(s), or is "/workspace" for a
+                              command that takes none.
   -t, --target=<targetFolder>
                             Folder for deployment artifacts and plans. The
                               value must be a relative path that remains within
@@ -333,6 +364,8 @@ Check out the [Deployments documentation](deployment) on how to manage productio
 
 ## Test Command
 
+With live consumers, data quality has to be proven before deployment, so tests replay real event timing: the simulator runs the compiled pipeline and replays events at their original timestamps.
+
 The `test` command compiles and runs the data pipeline, then executes the provided test API queries and API endpoints
 for all tables annotated with `/*+ test */` to snapshot the results.
 
@@ -365,9 +398,10 @@ Compiles, then tests a SQRL project.
   -B, --batch-output        Run in batch output mode (disables colored output).
   -h, --help                Show this help message and exit.
   -r, --project-root=<projectRoot>
-                            Project root folder. Must be a relative path. If
-                              omitted, it is inferred from the package path(s),
-                              falling back to "/workspace".
+                            Project root folder. Must be a relative path inside
+                              the workspace. If omitted, it is inferred from
+                              the package path(s), or is "/workspace" for a
+                              command that takes none.
   -t, --target=<targetFolder>
                             Folder for deployment artifacts and plans. The
                               value must be a relative path that remains within
@@ -442,9 +476,9 @@ Executes an already compiled SQRL script using its existing build artifacts.
 
   -h, --help      Show this help message and exit.
   -r, --project-root=<projectRoot>
-                  Project root folder. Must be a relative path. If omitted, it
-                    is inferred from the package path(s), falling back to
-                    "/workspace".
+                  Project root folder. Must be a relative path inside the
+                    workspace. If omitted, it is inferred from the package path
+                    (s), or is "/workspace" for a command that takes none.
   -t, --target=<targetFolder>
                   Folder for deployment artifacts and plans. The value must be
                     a relative path that remains within "<project-root>".

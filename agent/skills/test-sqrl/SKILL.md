@@ -105,6 +105,8 @@ Configure custom headers per query using `.properties` file (same name as `.grap
 Authorization: Bearer XYZ
 ```
 
+A script that reads a claim (`METADATA FROM 'auth.<claim>'`) compiles only with an auth provider in `engines.vertx.config`. The test overlay needs it too. Put the `auth` block in the shared base, or add it to the `-test` overlay. If only the `-prod` overlay has it, the `test` command fails with `The script reads JWT claims (...)`.
+
 ## Test Configuration
 
 ```json
@@ -123,3 +125,5 @@ Authorization: Bearer XYZ
   }
 }
 ```
+
+`snapshot-folder` and `test-folder` are relative to the project root and must stay inside `/workspace`, also through symbolic links. A folder of a sibling project, such as `../shared/tests`, works when both projects are in `/workspace`. An absolute path, or one that leads out of `/workspace`, fails the `test` command with `Value [<path>] for key [test-runner.snapshot-folder] is not valid. A path must be relative to the project root and stay inside the workspace.` (or `test-runner.test-folder`). See Paths in the `/configure-sqrl` skill.

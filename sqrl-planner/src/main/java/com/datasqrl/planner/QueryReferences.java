@@ -16,12 +16,11 @@
 package com.datasqrl.planner;
 
 import com.datasqrl.planner.tables.SqrlTableFunction;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Deque;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 import lombok.experimental.UtilityClass;
 import org.apache.calcite.rel.type.RelDataType;
@@ -32,8 +31,8 @@ import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlSelect;
+import org.apache.calcite.sql.SqlWindow;
 import org.apache.calcite.sql.parser.SqlParserPos;
-import org.apache.calcite.sql.util.SqlBasicVisitor;
 import org.apache.calcite.sql.validate.SqlQualified;
 import org.apache.calcite.sql.validate.SqlUserDefinedTableFunction;
 import org.apache.calcite.sql.validate.SqlValidator;
@@ -68,43 +67,34 @@ public class QueryReferences {
 
   /**
    * Collects the references to tables and their columns in a query. Names that refer to anything
-   * else, such as subqueries, aliases of the select list or functions, are skipped. A qualifier of
-   * a column that is the name of its table, e.g. {@code Orders} in {@code Orders.id}, is a
-   * reference to the table, and so is the name of a call of a table function of a script.
+   * else, such as subqueries, aliases of the select list, windows or functions, are skipped. A
+   * qualifier of a column that is the name of its table, e.g. {@code Orders} in {@code Orders.id},
+   * is a reference to the table, and so is the name of a call of a table function of a script.
    *
    * @param query the query as returned by the validator
    * @param validator the validator that validated the query
    */
   public static List<QueryReference> collect(SqlNode query, SqlValidator validator) {
-    var collector = new Collector(validator, explicitAliases(query), new ArrayList<>());
+    var collector = new Collector(validator, new ArrayDeque<>(), new ArrayList<>());
     collector.visit(query, null);
     return collector.references();
   }
 
   /**
-   * The aliases that are written in a query, e.g. {@code o} in {@code FROM Orders o}, in lower
-   * case. The validator gives tables without one an alias with the position of the table.
+   * The name of an item of a FROM clause.
+   *
+   * @param name the alias of the item, or the name of a table without one
+   * @param alias whether the name is an alias that is written in the query, e.g. {@code o} in
+   *     {@code FROM Orders o}
    */
-  private static Set<String> explicitAliases(SqlNode query) {
-    var aliases = new HashSet<String>();
-    query.accept(
-        new SqlBasicVisitor<Void>() {
-          @Override
-          public Void visit(SqlCall call) {
-            if (call.getKind() == SqlKind.AS
-                && call.operandCount() > 1
-                && call.operand(1) instanceof SqlIdentifier alias
-                && !alias.getParserPosition().equals(call.operand(0).getParserPosition())) {
-              aliases.add(Util.last(alias.names).toLowerCase(Locale.ROOT));
-            }
-            return super.visit(call);
-          }
-        });
-    return aliases;
-  }
+  private record FromName(String name, boolean alias) {}
 
+  /**
+   * @param fromNames the names of the FROM clauses of the queries that are being visited, the
+   *     innermost query first
+   */
   private record Collector(
-      SqlValidator validator, Set<String> explicitAliases, List<QueryReference> references) {
+      SqlValidator validator, Deque<List<FromName>> fromNames, List<QueryReference> references) {
 
     void visit(SqlNode node, SqlValidatorScope scope) {
       if (node == null) {
@@ -120,9 +110,17 @@ public class QueryReferences {
         visit(join.getCondition(), scopeOrDefault(() -> validator.getJoinScope(join), scope));
       } else if (node instanceof SqlNodeList list) {
         list.forEach(item -> visit(item, scope));
+      } else if (node instanceof SqlWindow window) {
+        // The other operands are the name of the window and of the window that it refines
+        visit(window.getPartitionList(), scope);
+        visit(window.getOrderList(), scope);
+        visit(window.getLowerBound(), scope);
+        visit(window.getUpperBound(), scope);
       } else if (node instanceof SqlCall call) {
-        if (call.getKind() == SqlKind.AS) {
-          // The other operands are the alias and its column names
+        if (call.getKind() == SqlKind.AS
+            || (call.getKind() == SqlKind.OVER && call.operand(1) instanceof SqlIdentifier)) {
+          // The other operands are the alias and its column names, or the name of a window of the
+          // WINDOW clause
           visit(call.operand(0), scope);
           return;
         }
@@ -136,36 +134,116 @@ public class QueryReferences {
 
     private void visitSelect(SqlSelect select) {
       var selectScope = scopeOrDefault(() -> validator.getSelectScope(select), null);
-      visit(select.getFrom(), selectScope);
-      visit(select.getSelectList(), selectScope);
-      visit(select.getWhere(), scopeOrDefault(() -> validator.getWhereScope(select), selectScope));
-      visit(select.getGroup(), scopeOrDefault(() -> validator.getGroupScope(select), selectScope));
-      visit(
-          select.getHaving(), scopeOrDefault(() -> validator.getHavingScope(select), selectScope));
-      // The ORDER BY clause names columns of the select list, e.g. of `*`, which are resolved as
-      // the columns of the tables of the query
-      visitWithFallback(
-          select.getOrderList(),
-          scopeOrDefault(() -> validator.getOrderScope(select), selectScope),
-          selectScope);
+      fromNames.push(fromNames(select.getFrom(), new ArrayList<>()));
+      try {
+        visit(select.getFrom(), selectScope);
+        visit(select.getSelectList(), selectScope);
+        visit(
+            select.getWhere(), scopeOrDefault(() -> validator.getWhereScope(select), selectScope));
+        visit(
+            select.getGroup(), scopeOrDefault(() -> validator.getGroupScope(select), selectScope));
+        visit(
+            select.getHaving(),
+            scopeOrDefault(() -> validator.getHavingScope(select), selectScope));
+        visit(select.getWindowList(), selectScope);
+        // The ORDER BY clause names columns of the select list, e.g. of `*`, which are resolved as
+        // the columns of the tables of the query
+        visitOrderBy(
+            select.getOrderList(),
+            scopeOrDefault(() -> validator.getOrderScope(select), selectScope),
+            selectScope,
+            writtenAliases(select.getSelectList()));
+      } finally {
+        fromNames.pop();
+      }
     }
 
-    /** Visits names, and those that the scope does not resolve to columns with another scope. */
-    private void visitWithFallback(
-        SqlNode node, SqlValidatorScope scope, SqlValidatorScope fallback) {
+    /** Adds the names of the items of a FROM clause, without those inside of its subqueries. */
+    private static List<FromName> fromNames(SqlNode from, List<FromName> names) {
+      if (from instanceof SqlJoin join) {
+        fromNames(join.getLeft(), names);
+        fromNames(join.getRight(), names);
+      } else if (from instanceof SqlCall call
+          && call.getKind() == SqlKind.AS
+          && call.operandCount() > 1
+          && call.operand(1) instanceof SqlIdentifier alias) {
+        // The validator gives tables without an alias one with the position of the table
+        var written = !alias.getParserPosition().equals(call.operand(0).getParserPosition());
+        names.add(new FromName(Util.last(alias.names), written));
+      } else if (from instanceof SqlIdentifier table) {
+        names.add(new FromName(Util.last(table.names), false));
+      }
+      return names;
+    }
+
+    /**
+     * Whether the qualifier of a column is an alias. The qualifier names an item of the FROM clause
+     * of the query that the column is in, or else of the closest query around it that has an item
+     * with this name.
+     */
+    private boolean isFromAlias(String qualifier) {
+      var matcher = validator.getCatalogReader().nameMatcher();
+      for (var names : fromNames) {
+        for (var name : names) {
+          if (matcher.matches(name.name(), qualifier)) {
+            return name.alias();
+          }
+        }
+      }
+      return false;
+    }
+
+    /**
+     * The aliases that the select list gives to its expressions, e.g. {@code twice} in {@code
+     * amount * 2 AS twice}. The validator adds some aliases itself, without a position.
+     */
+    private static List<String> writtenAliases(SqlNodeList selectList) {
+      var aliases = new ArrayList<String>();
+      for (var item : selectList) {
+        if (item instanceof SqlCall call
+            && call.getKind() == SqlKind.AS
+            && call.operandCount() > 1
+            && call.operand(1) instanceof SqlIdentifier alias
+            && alias.isSimple()
+            && !alias.getParserPosition().equals(SqlParserPos.ZERO)) {
+          aliases.add(alias.getSimple());
+        }
+      }
+      return aliases;
+    }
+
+    /**
+     * Visits the names of an ORDER BY clause. Those that its scope does not resolve to columns of a
+     * table are resolved with the scope of the select list, unless they are an alias of the select
+     * list: the query is sorted by the alias, also if a table has a column with that name.
+     */
+    private void visitOrderBy(
+        SqlNode node,
+        SqlValidatorScope scope,
+        SqlValidatorScope selectScope,
+        List<String> selectAliases) {
       if (node instanceof SqlIdentifier identifier) {
         var found = references.size();
         visitIdentifier(identifier, scope);
-        if (references.size() == found && fallback != null) {
-          visitIdentifier(identifier, fallback);
+        if (references.size() == found
+            && selectScope != null
+            && !isAlias(identifier, selectAliases)) {
+          visitIdentifier(identifier, selectScope);
         }
       } else if (node instanceof SqlNodeList list) {
-        list.forEach(item -> visitWithFallback(item, scope, fallback));
+        list.forEach(item -> visitOrderBy(item, scope, selectScope, selectAliases));
       } else if (node instanceof SqlCall call && !(node instanceof SqlSelect)) {
-        call.getOperandList().forEach(operand -> visitWithFallback(operand, scope, fallback));
+        call.getOperandList()
+            .forEach(operand -> visitOrderBy(operand, scope, selectScope, selectAliases));
       } else {
         visit(node, scope);
       }
+    }
+
+    private boolean isAlias(SqlIdentifier identifier, List<String> aliases) {
+      return identifier.isSimple()
+          && validator.getCatalogReader().nameMatcher().indexOf(aliases, identifier.getSimple())
+              >= 0;
     }
 
     private void visitIdentifier(SqlIdentifier identifier, SqlValidatorScope scope) {
@@ -249,8 +327,7 @@ public class QueryReferences {
         return;
       }
       var name = identifier.names.get(end - 1);
-      if (!name.equalsIgnoreCase(Util.last(table))
-          || explicitAliases.contains(name.toLowerCase(Locale.ROOT))) {
+      if (!name.equalsIgnoreCase(Util.last(table)) || isFromAlias(name)) {
         return;
       }
       var position = identifier.getComponentParserPosition(start);

@@ -26,6 +26,7 @@ import com.datasqrl.packager.FilePreprocessingPipeline;
 import com.datasqrl.packager.Packager;
 import com.datasqrl.packager.SourceFiles;
 import com.datasqrl.packager.preprocess.CopyStaticDataPreprocessor;
+import com.datasqrl.packager.preprocess.DataContractPreprocessor;
 import com.datasqrl.packager.preprocess.JBangPreprocessor;
 import com.datasqrl.packager.preprocess.JarPreprocessor;
 import com.datasqrl.packager.preprocess.SqrlPreprocessor;
@@ -44,6 +45,7 @@ import org.springframework.context.annotation.Import;
   Packager.class,
   SourceFiles.class,
   CopyStaticDataPreprocessor.class,
+  DataContractPreprocessor.class,
   JarPreprocessor.class,
   JBangPreprocessor.class,
   SqrlPreprocessor.class
@@ -55,9 +57,10 @@ public class SqrlInjector {
       @Qualifier("workspaceDir") Path workspaceDir,
       @Qualifier("buildDir") Path buildDir,
       @Qualifier("targetDir") Path targetDir,
-      @Qualifier("projectRoot") Path projectRoot) {
+      @Qualifier("projectRoot") Path projectRoot,
+      @Qualifier("pathsBoundary") Path pathsBoundary) {
 
-    return new WorkspacePaths(workspaceDir, buildDir, targetDir, projectRoot);
+    return new WorkspacePaths(workspaceDir, buildDir, targetDir, projectRoot, pathsBoundary);
   }
 
   @Bean

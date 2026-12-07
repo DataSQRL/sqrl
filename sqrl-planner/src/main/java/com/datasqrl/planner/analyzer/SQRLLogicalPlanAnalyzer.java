@@ -37,10 +37,11 @@ import com.datasqrl.planner.TableAnalysisLookup;
 import com.datasqrl.planner.analyzer.cost.CostAnalysis;
 import com.datasqrl.planner.analyzer.cost.JoinCostAnalysis;
 import com.datasqrl.planner.hint.HintsAndDoc;
+import com.datasqrl.planner.hint.PlannerHints;
 import com.datasqrl.planner.hint.PrimaryKeyHint;
 import com.datasqrl.planner.hint.RowCountHint;
 import com.datasqrl.planner.tables.SqrlTableFunction;
-import com.datasqrl.planner.util.Documented.Documentation;
+import com.datasqrl.planner.util.Documented;
 import com.datasqrl.util.CalciteUtil;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.LinkedHashMultimap;
@@ -105,7 +106,7 @@ import org.apache.flink.table.planner.plan.schema.TableSourceTable;
 import org.apache.flink.table.types.logical.utils.LogicalTypeCasts;
 
 /**
- * Analyses a view to produce a {@link ViewAnalysis} which includes the {@link TableAnalysis} that
+ * Analyzes a view to produce a {@link ViewAnalysis} which includes the {@link TableAnalysis} that
  * has information about the query needed for subsequent planning and optimization.
  *
  * <p>As the query is analyzed, the analyzer detects inefficiencies or optimization opportunities
@@ -145,6 +146,9 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
    * ordered by rowtime desc)
    */
   private boolean hasMostRecentDistinct = false;
+
+  /** Whether this query deduplicates its input by filtering on a partitioned row number */
+  private boolean isDeduplication = false;
 
   /** Whether this query preserves a base table from the input (FROM) */
   private boolean preservesBaseTable = true;
@@ -235,7 +239,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
     }
 
     var hints = hintsAndDoc.hints();
-    hints.updateColumnNamesHints(analysis::getField);
+    hints.updateColumnNamesHints(analysis.getRowType());
     // See if the primary key is being explicitly set:
     Optional<PrimaryKeyHint> pkHint = hints.getHint(PrimaryKeyHint.class);
     if (pkHint.isPresent()) {
@@ -255,22 +259,8 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
               .primaryKey(PrimaryKeyMap.of(pkHint.get().getColumnIndexes()))
               .build();
     }
-    // Retrieve row count from hint or estimate via metadata query
-    var rowCountHint =
-        hints
-            .getHints(RowCountHint.class)
-            .filter(hint -> hint.getColumnNames().isEmpty())
-            .findFirst();
-    TableStatistic tableStatistic;
-    if (rowCountHint.isPresent()) {
-      tableStatistic = TableStatistic.fromHint(rowCountHint.get().getRowCount());
-    } else {
-      // Use our custom metadata query that can look up statistics from tableLookup
-      final var mq = new SqrlRelMetadataQuery(tableLookup);
-      var rowCount = mq.getRowCount(analysis.relNode);
-      tableStatistic =
-          rowCount != null ? TableStatistic.fromEstimate(rowCount) : TableStatistic.UNKNOWN;
-    }
+
+    var tableStatistic = getTableStatistic(hints, analysis.relNode);
 
     // To "be" a most recent distinct is must have one and not change the selected columns on a
     // stream.
@@ -282,22 +272,27 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
 
     // The base table is the right-most table in the relational tree that has the same type as the
     // result
-    Optional<TableAnalysis> baseTable = Optional.empty();
-    Documentation documentation = hintsAndDoc.getDocumentation();
-    if (preservesBaseTable && !sourceTables.isEmpty()) {
-      baseTable =
-          Lists.reverse(sourceTables).stream()
-              .filter(AbstractAnalysis::hasRowType)
-              .filter(tbl -> tbl.getRowType().equals(originalRelnode.getRowType()))
-              .findFirst()
-              .map(TableOrFunctionAnalysis::getBaseTable);
+    var sameTypeSource =
+        Lists.reverse(sourceTables).stream()
+            .filter(AbstractAnalysis::hasRowType)
+            .filter(tbl -> tbl.getRowType().equals(originalRelnode.getRowType()))
+            .findFirst();
 
-      // We inherit doc even if basetable is hidden
-      if (documentation.isEmpty() && baseTable.isPresent()) {
-        documentation = baseTable.get().getDocumentation();
-      }
+    var baseTable =
+        sameTypeSource
+            .filter(tbl -> preservesBaseTable)
+            .map(TableOrFunctionAnalysis::getBaseTable)
+            .filter(tbl -> !Name.isHiddenString(tbl.getName()));
 
-      baseTable = baseTable.filter(tbl -> !Name.isHiddenString(tbl.getName()));
+    // A table without a doc string of its own that keeps the rows of its source table, filtered or
+    // deduplicated, takes the documentation (and tags) of the source, even if it is hidden
+    var documentation = hintsAndDoc.getDocumentation();
+    if (documentation.isEmpty() && (preservesBaseTable || isDeduplication)) {
+      documentation =
+          sameTypeSource
+              .filter(Documented.class::isInstance)
+              .map(source -> ((Documented) source).getDocumentation())
+              .orElse(documentation);
     }
 
     var tableAnalysis =
@@ -340,6 +335,25 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
       this.intermediateAnalysis = null;
       return analysis;
     }
+  }
+
+  /**
+   * The row count from a {@code row_count} hint, or else the metadata estimate, and the most rows
+   * that the plan allows, like the size of a {@code VALUES} list. Any table scan is unbounded. The
+   * {@code row_count} hints that name columns give the distinct counts.
+   */
+  private TableStatistic getTableStatistic(PlannerHints hints, RelNode relNode) {
+    // Our custom metadata query looks up the statistics of other tables from tableLookup
+    var mq = new SqrlRelMetadataQuery(tableLookup);
+    var maxRowCount = mq.getMaxRowCount(relNode);
+
+    return hints
+        .getHints(RowCountHint.class)
+        .filter(RowCountHint::isTableRowCount)
+        .findFirst()
+        .map(hint -> TableStatistic.fromHint(hint.getRowCount(), maxRowCount))
+        .orElseGet(() -> TableStatistic.fromEstimate(mq.getRowCount(relNode), maxRowCount))
+        .withDistinctCounts(RowCountHint.distinctCounts(hints.getHints(RowCountHint.class)));
   }
 
   private RelNodeAnalysis fromSource(TableAnalysis tableAnalysis, RelNode input) {
@@ -585,6 +599,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
             newPk = null; // Not all partition RexNodes are input refs
             isMostRecentDistinct = false;
           }
+          isDeduplication |= newPk != null;
           if (window.orderKeys.isEmpty()) {
             isMostRecentDistinct = false;
           } else {

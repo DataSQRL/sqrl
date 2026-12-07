@@ -1,3 +1,8 @@
+---
+title: "DataSQRL Cloud Deployment Configuration"
+description: "Configure instance sizes, replicas, and other cloud resources for each engine when deploying DataSQRL pipelines to DataSQRL Cloud."
+---
+
 # DataSQRL Cloud Deployment Configuration
 
 Configures the cloud resources for each engine when deploying pipelines to DataSQRL Cloud. Deployment settings are configured under the `deployment` field within each engine's configuration.
@@ -45,7 +50,8 @@ Apache Flink deployments consist of 1 job manager and a configurable number of i
         "jobmanager-size": "small",    // Job manager instance size (see table below)
         "taskmanager-size": "medium",  // Task manager instance size (see table below)
         "taskmanager-count": 2,        // Number of task managers (positive integer)
-        "taskmanager-disk-size-gb": 400 // NVMe space per task manager (see "Task Manager Disk" below)
+        "taskmanager-disk-size-gb": 400, // NVMe space per task manager (see "Task Manager Disk" below)
+        "taskmanager-slot-scaling": true // Whether slots follow taskmanager-cpu-limit-factor (see "Task Slots Follow the Ceiling")
       }
     }
   }
@@ -117,7 +123,8 @@ PostgreSQL deployments consist of one primary instance and a configurable number
         "auto-expand-percentage": 0.2,  // Auto-expand threshold (0 to disable, must be < 1)
         "create-indexes": true,         // Whether to create table indexes (see "Create Indexes" below)
         "data-checksums": true,         // Whether data-page checksums are enabled (see "Data Checksums" below)
-        "parameters": {}                // Extra postgresql.parameters (see "Parameters" below)
+        "parameters": {},               // Extra postgresql.parameters (see "Parameters" below)
+        "iops-factor": 1                // Disk performance multiplier: 1, 2, 4 or 8 (see "IOPS Factor" below)
       }
     }
   }
@@ -267,9 +274,11 @@ The limit factor must be at least `max(1, request factor)`, otherwise the ceilin
 
 ### Task Slots Follow the Ceiling
 
-On a Flink task manager the slot count moves with the **ceiling**, not the request, because burst headroom requires subtasks to fill it. Slots scale by the ceiling *relative to the size's own*: `slots x (taskmanager-cpu-limit-factor / the size's Max CPU Burst)`. A `medium` (2 slots, burst 1) at `taskmanager-cpu-limit-factor: 2` gets 4 slots; `dev`'s burst is already 2, so factor 2 leaves it at 1 slot and factor 4 gives it 2. Lowering `taskmanager-cpu-request-factor` leaves slots alone, which is how you keep the parallelism of a size while sharing its cores at steady state. The job manager runs no subtasks, so its factors never move slots or parallelism.
+On a Flink task manager the slot count moves with the **ceiling**, not the request, by default. Slots scale by the ceiling *relative to the size's own*: `slots x (taskmanager-cpu-limit-factor / the size's Max CPU Burst)`. A `medium` (2 slots, burst 1) at `taskmanager-cpu-limit-factor: 2` gets 4 slots; `dev`'s burst is already 2, so factor 2 leaves it at 1 slot and factor 4 gives it 2. Lowering `taskmanager-cpu-request-factor` leaves slots alone, which is how you keep the parallelism of a size while sharing its cores at steady state. The job manager runs no subtasks, so its factors never move slots or parallelism.
 
-Because slots move, so does parallelism (`instances x slots`), and `pipeline.max-parallelism` is baked into savepoints. Raising the limit factor on a running deployment is rejected when the new parallelism no longer divides the recorded `pipeline.max-parallelism`; the error lists the `taskmanager-count` values that do.
+`taskmanager-slot-scaling: false` raises only the ceiling: slots stay at the size's own count, and the extra CPU speeds up the existing subtasks instead. Parallelism, `pipeline.max-parallelism` and pinned connector parallelism such as `sink.parallelism` stay the same, which suits a temporary boost such as catch-up on dedicated nodes.
+
+When slots move, so does parallelism (`instances x slots`), and `pipeline.max-parallelism` is baked into savepoints. Raising the limit factor on a running deployment with slot scaling on is rejected when the new parallelism no longer divides the recorded `pipeline.max-parallelism`; the error lists the `taskmanager-count` values that do.
 
 
 ---
@@ -482,3 +491,38 @@ Typically used in a catch-up profile that trades durability for ingest throughpu
 ```
 
 For deployments with [partitioned tables](postgres.md#partitioning), `pg_partman_bgw.interval` (seconds between pg_partman background-worker maintenance runs, default `3600`) can also be overridden here. The `pg_partman_bgw.dbname` and `pg_partman_bgw.role` settings are managed by the platform and cannot be overridden.
+
+## IOPS Factor (`iops-factor`)
+
+Multiplies the gp3 baseline disk performance of every volume the PostgreSQL cluster uses, which today is the data volume and, if one is configured, the separate WAL volume. Accepts `1`, `2`, `4` or `8`; any other value fails validation. When unset, the volumes run at the gp3 baseline. PostgreSQL only.
+
+| Engine     | Field         | Default     |
+|:-----------|:--------------|:------------|
+| PostgreSQL | `iops-factor` | unset (`1`) |
+
+| Factor | IOPS   | Throughput  | Minimum volume size |
+|:-------|:-------|:------------|:--------------------|
+| 1      | 3,000  | 125 MiB/s   | -                   |
+| 2      | 6,000  | 250 MiB/s   | 12 GiB              |
+| 4      | 12,000 | 500 MiB/s   | 24 GiB              |
+| 8      | 24,000 | 1,000 MiB/s | 48 GiB              |
+
+The factor is best effort. EBS allows at most 500 IOPS per GiB, so each volume is rounded down, independently, to the highest factor its size allows: the 10GB data disk of the `dev` size always stays at `1`. On an upgrade, the smaller of the requested and the live volume size decides. A rounded-down volume logs a warning, and the deployment continues. The volumes' node can also cap actual performance below the factor through its own EBS bandwidth limit.
+
+Changing the factor on an upgrade modifies the existing volumes in place, without data loss or a restart, and removing it returns them to the baseline. AWS allows at most four modifications per volume in 24 hours, one at a time, so avoid toggling it repeatedly. Factors above `1` add a per-volume cost for the provisioned IOPS and throughput above the baseline.
+
+Typically raised in a catch-up profile while a heavy backfill is I/O bound on PostgreSQL writes, then dropped for the steady-state upgrade.
+
+```json
+{
+  "engines": {
+    "postgres": {
+      "deployment": {
+        "instance-size": "medium",
+        "wal-disk-size-gb": 100,
+        "iops-factor": 4          // 12,000 IOPS / 500 MiB/s on both the data and WAL volumes
+      }
+    }
+  }
+}
+```

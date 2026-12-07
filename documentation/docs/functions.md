@@ -1,3 +1,8 @@
+---
+title: "Functions"
+description: "Use Flink and DataSQRL system functions, import library functions, and write your own user-defined functions (UDFs) in SQRL scripts."
+---
+
 # Functions
 
 ## System Functions
@@ -92,7 +97,7 @@ Result := SELECT MyScalarFunction(2, 3) AS total;
 
 #### Dependencies
 
-Declare dependencies with JBang's `//DEPS` directives. At the moment JBang does not support provided dependencies, so every JBang UDF must declare `flink-table-common` explicitly. The [`add-func` command](compiler#add-func-command) generates UDFs that already declare it.
+Declare dependencies with JBang's `//DEPS` directives. Every JBang UDF must declare `flink-table-common` to compile against Flink. The [`add-func` command](compiler#add-func-command) generates UDFs that already declare it.
 Use the Flink version supported by the DataSQRL release:
 
 ```java
@@ -111,7 +116,9 @@ public class TitleCase extends ScalarFunction {
 }
 ```
 
-DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the UDF script directory and rebuilds it when a script changes. Delete `jbang-udfs.jar` to force a rebuild.
+JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
+
+DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. Delete `jbang-udfs.jar` to force a rebuild. An [included project](configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
 
 ### Java Projects
 

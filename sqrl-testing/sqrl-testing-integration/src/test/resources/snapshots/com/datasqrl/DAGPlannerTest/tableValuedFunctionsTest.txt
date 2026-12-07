@@ -6,7 +6,7 @@ Stage:       flink
 Primary key: customerid, lastUpdated
 Timestamp:   timestamp
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - customerid: BIGINT NOT NULL
  - email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
@@ -37,6 +37,10 @@ WITH (
   'path' = 'file:/mock',
   'source.monitor-interval' = '10 sec'
 )
+--- physical ---
+Table Customer_1 (postgres):
+ - primary key: customerid, lastUpdated
+
 === CustomerCumulate
 ID:          default_catalog.default_database.CustomerCumulate
 Type:        stream
@@ -44,7 +48,7 @@ Stage:       flink
 Primary key: window_start, window_end
 Timestamp:   -
 Row count:   ~3e7
----
+--- definition ---
 Schema:
  - window_start: TIMESTAMP(3) NOT NULL
  - window_end: TIMESTAMP(3) NOT NULL
@@ -63,6 +67,9 @@ SQL:
 CREATE VIEW `CustomerCumulate` AS  SELECT window_start, window_end, COUNT(customerid) AS total
                   FROM TABLE(CUMULATE(TABLE Customer, DESCRIPTOR(`timestamp`), INTERVAL '5' MINUTES, INTERVAL '10' MINUTES))
                   GROUP BY window_start, window_end;
+--- physical ---
+Table CustomerCumulate_2 (postgres):
+ - primary key: window_start, window_end
 
 === CustomerHop
 ID:          default_catalog.default_database.CustomerHop
@@ -71,7 +78,7 @@ Stage:       flink
 Primary key: window_start, window_end, window_time
 Timestamp:   window_time
 Row count:   ~9e7
----
+--- definition ---
 Schema:
  - window_start: TIMESTAMP(3) NOT NULL
  - window_end: TIMESTAMP(3) NOT NULL
@@ -91,6 +98,9 @@ SQL:
 CREATE VIEW `CustomerHop` AS  SELECT window_start, window_end, window_time, COUNT(customerid) AS total
                   FROM TABLE(HOP(TABLE Customer, DESCRIPTOR(`timestamp`), INTERVAL '5' MINUTES, INTERVAL '10' MINUTES))
                   GROUP BY window_start, window_end, window_time;
+--- physical ---
+Table CustomerHop_3 (postgres):
+ - primary key: window_start, window_end, window_time
 
 === CustomerSession
 ID:          default_catalog.default_database.CustomerSession
@@ -99,7 +109,7 @@ Stage:       flink
 Primary key: window_start, window_end, window_time, customerid
 Timestamp:   window_time
 Row count:   ~7e7
----
+--- definition ---
 Schema:
  - customerid: BIGINT NOT NULL
  - window_start: TIMESTAMP(3) NOT NULL
@@ -122,6 +132,9 @@ SQL:
 CREATE VIEW `CustomerSession` AS  SELECT customerid, window_start, window_end, window_time, COUNT(customerid) AS total
                   FROM TABLE(SESSION(TABLE Customer PARTITION BY customerid, DESCRIPTOR(`timestamp`), INTERVAL '10' MINUTES))
                   GROUP BY window_start, window_end, window_time, customerid;
+--- physical ---
+Table CustomerSession_4 (postgres):
+ - primary key: window_start, window_end, window_time, customerid
 
 === CustomerTumble
 ID:          default_catalog.default_database.CustomerTumble
@@ -130,7 +143,7 @@ Stage:       flink
 Primary key: window_start, window_end
 Timestamp:   -
 Row count:   ~3e7
----
+--- definition ---
 Schema:
  - window_start: TIMESTAMP(3) NOT NULL
  - window_end: TIMESTAMP(3) NOT NULL
@@ -149,6 +162,9 @@ SQL:
 CREATE VIEW `CustomerTumble` AS  SELECT window_start, window_end, COUNT(customerid) AS total
                 FROM TABLE(TUMBLE(TABLE Customer, DESCRIPTOR(`timestamp`), INTERVAL '10' MINUTES))
                 GROUP BY window_start, window_end;
+--- physical ---
+Table CustomerTumble_5 (postgres):
+ - primary key: window_start, window_end
 
 === StreamJoin
 ID:          default_catalog.default_database.StreamJoin
@@ -157,7 +173,7 @@ Stage:       flink
 Primary key: window_start, window_end, window_time, window_start0, window_end0, customerid
 Timestamp:   window_time
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - window_start: TIMESTAMP(3) NOT NULL
  - window_end: TIMESTAMP(3) NOT NULL
@@ -177,6 +193,9 @@ LogicalProject(window_start=[$0], window_end=[$1], window_time=[$2], total=[$3],
     LogicalTableScan(table=[[default_catalog, default_database, CustomerSession]])
 SQL:
 CREATE VIEW `StreamJoin` AS  SELECT h.*, s.customerid, s.window_start AS window_start0, s.window_end AS window_end0, s.total AS total0 FROM CustomerHop h INNER JOIN CustomerSession s ON s.window_time = h.window_time;
+--- physical ---
+Table StreamJoin_6 (postgres):
+ - primary key: window_start, window_end, window_time, window_start0, window_end0, customerid
 
 >>>flink-sql-no-functions.sql
 CREATE TABLE `Customer` (
@@ -1276,7 +1295,7 @@ END
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerCumulate {\n  window_start: DateTime!\n  window_end: DateTime!\n  total: Long!\n}\n\ntype CustomerHop {\n  window_start: DateTime!\n  window_end: DateTime!\n  window_time: DateTime!\n  total: Long!\n}\n\ntype CustomerSession {\n  customerid: Long!\n  window_start: DateTime!\n  window_end: DateTime!\n  window_time: DateTime!\n  total: Long!\n}\n\ntype CustomerTumble {\n  window_start: DateTime!\n  window_end: DateTime!\n  total: Long!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerCumulate(limit: Int = 10, offset: Int = 0): [CustomerCumulate!]\n  CustomerHop(limit: Int = 10, offset: Int = 0): [CustomerHop!]\n  CustomerSession(limit: Int = 10, offset: Int = 0): [CustomerSession!]\n  CustomerTumble(limit: Int = 10, offset: Int = 0): [CustomerTumble!]\n  StreamJoin(limit: Int = 10, offset: Int = 0): [StreamJoin!]\n}\n\ntype StreamJoin {\n  window_start: DateTime!\n  window_end: DateTime!\n  window_time: DateTime!\n  total: Long!\n  customerid: Long!\n  window_start0: DateTime!\n  window_end0: DateTime!\n  total0: Long!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n  RESOURCE\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerCumulate {\n  window_start: DateTime!\n  window_end: DateTime!\n  total: Long!\n}\n\ntype CustomerHop {\n  window_start: DateTime!\n  window_end: DateTime!\n  window_time: DateTime!\n  total: Long!\n}\n\ntype CustomerSession {\n  customerid: Long!\n  window_start: DateTime!\n  window_end: DateTime!\n  window_time: DateTime!\n  total: Long!\n}\n\ntype CustomerTumble {\n  window_start: DateTime!\n  window_end: DateTime!\n  total: Long!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerCumulate(limit: Int = 10, offset: Int = 0): [CustomerCumulate!]\n  CustomerHop(limit: Int = 10, offset: Int = 0): [CustomerHop!]\n  CustomerSession(limit: Int = 10, offset: Int = 0): [CustomerSession!]\n  CustomerTumble(limit: Int = 10, offset: Int = 0): [CustomerTumble!]\n  StreamJoin(limit: Int = 10, offset: Int = 0): [StreamJoin!]\n}\n\ntype StreamJoin {\n  window_start: DateTime!\n  window_end: DateTime!\n  window_time: DateTime!\n  total: Long!\n  customerid: Long!\n  window_start0: DateTime!\n  window_end0: DateTime!\n  total0: Long!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

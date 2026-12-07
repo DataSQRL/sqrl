@@ -1,3 +1,8 @@
+---
+title: "DataSQRL Configuration (package.json)"
+description: "Reference for the DataSQRL package.json configuration: engines, scripts, tests, compiler options, connectors, environment variables, and merging."
+---
+
 # DataSQRL Configuration (`package.json` file)
 
 DataSQRL projects are configured with one or more `*package.json` files which are merged in the order they are provided to the [DataSQRL command](compiler) – latter files override fields in earlier ones, objects are *deep-merged*, and array values are replaced wholesale. User provided configuration files are merged on top of the [default `package.json`](configuration-default). 
@@ -59,12 +64,14 @@ SQRL will check backward compatibility during compile making sure that mutation 
 
 The `config` JSON object is passed to the Mustache templating engine to substitute template variable occurrences (e.g. `{{excludedTenant}}`) before the script is compiled.
 
+All file and folder paths in `script`, including those of an [API version](#api-versioning) and the `package` of an [include](#include-other-sources), are relative to the project root. The same applies to the folders of the [test runner](#test-runner-test-runner). A path may lead out of the project, for example to a sibling project with `../shared/schema.graphqls`, but it must stay inside the workspace: the folder that `sqrl` runs in, which is `/workspace` in the Docker image. Mount the folder that holds all projects that a project uses, and select the project with `--project-root` or by the path of its package file. The compilation fails on an absolute path and on a path that leads out of the workspace, and the error names the key and the value. A file outside the project is read where it is, so the `config` templating does not apply to a main script outside the project. Symbolic links count with their targets: DataSQRL follows links inside the workspace, skips links that lead outside it, and prints a warning for each link it skips, except in hidden folders such as `.claude`.
+
 ```json
 {
   "script": {
     "main": "my-project.sqrl",                         // Main SQRL script for pipeline
     "graphql": "api/schema.v1.graphqls",               // GraphQL schema defines the API
-    "operations": ["api/operations-v1/myop1.graphql"], // List of GraphQL queries that define operations which are exposed as API endpoints
+    "operations": ["api/operations-v1/myop1.graphql"], // Deprecated: configure operations per API version in script.api (see below)
     "database": "my-mutation-database.json",           // Check backward compatibility for mutation schema during compilation
     "config": {                                        // Arbitrary JSON object used by the mustache templating engine to instantiate SQRL files
       "excludedTenant": 123,
@@ -103,8 +110,9 @@ MyTable :=
 ### API Versioning
 
 The top-level `script.graphql` and `script.operations` fields configure a single API at version `v1`.
-To serve multiple API versions concurrently, configure them under `script.api` instead.
-API version names must start with `v` followed by a number, such as `v1` or `v2`. Each version must define a GraphQL `schema`, GraphQL `operations`, or an `openapi` compatibility specification. When a version does not define a schema, DataSQRL infers its GraphQL schema from the SQRL script.
+The top-level `script.operations` field is deprecated: configure the API under `script.api` instead.
+To serve multiple API versions concurrently, configure them under `script.api`.
+API version names must start with `v` followed by a number, such as `v1` or `v2`. Each version must define a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. When a version does not define a schema, DataSQRL infers its GraphQL schema from the SQRL script.
 
 DataSQRL serves each API version with its version as an endpoint prefix. With the default server configuration, the `v1` endpoints include `/v1/graphql`, `/v1/rest`, and `/v1/mcp`.
 
@@ -118,7 +126,8 @@ Use either the top-level fields or `script.api`. When `script.api` is configured
       "v1": {
         "schema": "api/schema.v1.graphqls",
         "operations": ["api/operations-v1/myop1.graphql"],
-        "openapi": "api/openapi-v1.json"
+        "openapi": "api/openapi-v1.json",
+        "mcp-apps": "api/apps-v1"
       },
       "v2": {
         "schema": "api/schema.v2.graphqls",
@@ -132,11 +141,13 @@ Use either the top-level fields or `script.api`. When `script.api` is configured
 DataSQRL generates an OpenAPI specification for every API version. Set the optional `openapi` field to a previously generated specification to check backward compatibility during compilation.
 Compilation fails if the generated specification contains backward-incompatible changes.
 
+Set the optional `mcp-apps` field to a directory of MCP apps, interactive HTML UIs that MCP hosts render for the MCP tools of the API version. See [MCP Apps](interface.md#mcp-apps). Without `mcp-apps`, the API version has no MCP Apps support. There is no top-level `script.mcp-apps`.
+
 ### Include Other Sources
 
 When multiple SQRL projects rely on the same logic or data catalog definitions, duplicating them would create unnecessary maintenance work.
 Instead, include and reuse other SQRL projects with the `include` config. Each `include` key is the namespace used to import the included project's modules.
-The required `package` value is the path to the included project's package JSON file, relative to the current project root.
+The required `package` value is the path to the included project's package JSON file, relative to the current project root. The included project must be inside the workspace, like every path in `script`.
 DataSQRL uses the package file's parent directory as the include root and loads the SQRL files in that directory and its subdirectories.
 Each `include` entry can define `config` overrides for the included project's `script.config` template values.
 
@@ -147,7 +158,8 @@ Each `include` entry can define `config` overrides for the included project's `s
     "include": {                                    // Include SQRL scripts from other projects
       "data_catalog": {                             // Namespace used in SQRL IMPORT statements
         "package": "../other-project/package.json", // Included project's package file
-        "config": { ... }                           // Optional Mustache template overrides for the included script(s)
+        "config": { ... },                          // Optional Mustache template overrides for the included script(s)
+        "standalone": true                          // Optional: the included project is deployed on its own (see Standalone Includes)
       }
     }
   }
@@ -157,6 +169,8 @@ Each `include` entry can define `config` overrides for the included project's `s
 :::note
 Include namespaces support underscores. Prefer `_` as a separator, such as `data_catalog` instead of `data-catalog`, because dashes can have a different meaning in SQL.
 :::
+
+By default, the current project owns the internal tables of an included project like its own tables. See [Standalone Includes](#standalone-includes) for an included project that is deployed on its own.
 
 #### Include Example
 
@@ -204,9 +218,69 @@ IMPORT root.data_catalog.sources;
 ```
 :::
 
+#### Standalone Includes
+
+An included project is either a set of shared definitions or a project that is deployed on its own.
+By default, the current project treats it as shared definitions: it owns the included project's internal tables like its own, so its deployment creates and configures their Kafka topics.
+
+When the included project is deployed on its own, set `"standalone": true` on its include entry.
+That project then owns its internal Kafka tables, also when the current project imports them or exports into them.
+
+The deployment of the included project also writes what its own statements write, so the current project does not write it again.
+Which statements those are follows from the `script.main` of the included project's package file, i.e. the `package` of the include entry: its deployment plans the main script and the scripts that the main script imports, transitively. That `script.main` must be a path inside the included project.
+
+- **Subscriptions:** the deployment writes the topics of the subscriptions that it exposes, i.e. of the `SUBSCRIBE` tables, and of the tables that `SUBSCRIBE` functions read, in the main script and in the scripts that it imports inline (`IMPORT script.*`), transitively.
+  The current project reads these topics for the subscriptions that it plans from these scripts, and for its own subscriptions on these tables, instead of computing the tables and writing them again.
+  It writes the topics of the other subscriptions itself, e.g. of a script that the main script imports with a namespace (`IMPORT script`), since the deployment does not expose those.
+- **Writes into shared sinks:** the deployment runs the `EXPORT` and `INSERT` statements of every script that it plans. The current project skips those that write into a sink that both deployments write: the log (`log.<name>`, and `logger.<name>` when the logger is `kafka`), the included project's internal Kafka tables, and external tables, i.e. tables with a connector.
+  It reports a notice for each statement that it skips.
+
+`kafka.json` lists the topics that the current project uses but does not write under `includedTopics` instead of `topics`, with only their names and `"include": "<namespace>"`, so the deployment leaves creating and configuring them, including their partition count, to the included project.
+
+Without a `script.main` in the included project's package file, the current project cannot tell which statements the included project's deployment runs: it warns and runs them itself.
+The topic of a subscription of the current project on a table of the included project, such as a `SUBSCRIBE` function on one of its internal tables, is named after that table. If the included project subscribes to the same table only in a script that the current project does not plan, both deployments write that topic.
+
+Package files are merged, so the package file of a deployment can mark an include standalone that the base package file declares.
+Every include entry requires `package`, so the deployment's entry repeats it.
+For example, `reporting` includes `orders`, and in deployments `orders` is deployed on its own:
+
+```json
+// package.json
+{
+  "script": {
+    "main": "reporting.sqrl",
+    "include": {
+      "orders": { "package": "../orders/package.json" }
+    }
+  }
+}
+```
+
+```json
+// package-deploy.json
+{
+  "script": {
+    "include": {
+      "orders": { "package": "../orders/package.json", "standalone": true }
+    }
+  }
+}
+```
+
+Compiled with only `package.json`, e.g. for local tests, `reporting` owns the topics of the internal tables of `orders`. Compiled with both files, it leaves them to `orders`.
+
+:::important
+The current project still reads and writes the topics of a standalone include through its own `kafka-mutation` and `kafka` [connector templates](#connector-templates-connectors), so it must resolve the same topic names and use the same key and value formats as the included project's deployment.
+A `topic` of the `kafka` template that uses `${sqrl:table-id}` differs between the projects, so the compilation fails when the current project reads a subscription topic of a standalone include.
+The included project's deployment must expose its subscriptions, i.e. run Kafka and the server, for the current project to read their topics.
+`standalone` does not cover internal Iceberg tables yet: the current project still owns those, and runs the included project's statements that write into them.
+A project whose Flink job would write no table, because standalone includes write all the tables that it subscribes to, fails to compile: subscribe through the API of the included project's deployment instead.
+:::
+
 ## Test-Runner (`test-runner`)
 
 Configures how the DataSQRL test runner executes tests.
+`snapshot-folder` and `test-folder` are relative to the project root and must stay inside the workspace, see [Source Files](#source-files-script).
 For streaming pipelines, set `delay-sec` to `-1` so the test runner waits until all Flink operators are idle and the `required-checkpoints` have completed before taking snapshots. Otherwise, `delay-sec` is a wall-clock upper bound on how long to wait for the job to finish.
 
 ```json
@@ -257,6 +331,10 @@ Configuration options that control the compiler, such as where logging output is
       "max-result-depth": 3,       // maximum depth of graph traversal when generating operations from a schema
       "default-limit": 10,         // default query result limit
       "paginated-results": false   // wrap generated query results in a page with pagination metadata
+    },
+
+    "tags": {                      // tag definitions by name; tags are validated and propagated when present (see Tags)
+      "pii": { "values": ["masked", "raw"] }
     }
   }
 }
@@ -268,11 +346,102 @@ Configuration options that control the compiler, such as where logging output is
 
 ### Optimizer Configuration
 
+`cost-model` controls how the optimizer assigns each table to an engine. The default is `DEFAULT`.
+- `DEFAULT`: favors Flink, which computes the table at ingestion time, unless joins make Flink too expensive
+- `WRITE`: always favors Flink
+- `READ`: always favors the database, which computes the table at query time
+
+The optimizer assigns each table to the cheapest engine. An `/*+ engine(...) */` hint limits the engines that the optimizer can pick. With `DEFAULT`, Flink and the database can have the same cost for a table. Then the optimizer assigns the table to Flink, so the table gets the same engine on every compile.
+
 Limit predicate pushdown to improve subgraph elimination and reduce the size of the physical computation graph by setting `predicate-pushdown-rules` to:
 - `DEFAULT`: uses the default optimizer rules of the Flink engine
 - `LIMITED_RULES_NO_SOURCE`: strips downstream predicate-pushdown related rules to maximize subgraph elimination
 - `LIMITED_RULES`: additionally strips table source pushdown rules
 This setting only applies for Flink streaming when `compile-flink-plan` is enabled.
+
+### Tags (`compiler.tags`)
+
+Tags such as `@pii` mark tables in their doc strings. When `compiler.tags` is configured, the compiler validates every tag against these definitions, propagates tags from the tables a query reads to the table it defines, and checks that each table in the API declares the tags it inherits. When `compiler.tags` is absent, tags are not analyzed and doc strings are plain text.
+
+The compiler only checks that tags are defined, valid, and propagated correctly. It does not judge whether a tag or a declassification is appropriate.
+
+```json
+{
+  "compiler": {
+    "tags": {
+      "classification": { "values": ["unclassified", "secret", "top_secret"] },
+      "pii": { "values": ["masked", "raw", "sensitive"] },
+      "gdpr": {},
+      "jurisdiction": { "required-columns": { "jurisdiction": "STRING" } }
+    }
+  }
+}
+```
+
+Each key is a tag name, and its definition has these optional fields:
+
+| Field              | Meaning |
+|--------------------|---------|
+| `values`           | The allowed values, ordered from **lowest to highest**. |
+| `required-columns` | The columns, by name, with their type, that every table carrying the tag must have. |
+
+Tag names and values may only contain letters, digits, underscores and dashes, and are case-insensitive. A required column name matches the columns of a table like a [column name in a hint](sqrl-language#column-names-in-hints): ignoring case, unless the name is in backticks, such as ``"`jurisdiction`": "STRING"``, which only matches the column with exactly that name. Values must be unique within a tag, also ignoring case, and so must required column names, unless both are in backticks. Each required column type must be a valid column type. When several package files are combined, their tag definitions are merged per tag.
+
+There are two kinds of tags:
+- **Boolean tag**: has no `values`, e.g. `"gdpr": {}`. Its only value is `true`.
+- **Ordered tag**: has `values`. When two values meet, the higher one wins: `top_secret` is higher than `secret`.
+
+#### Declaring tags in doc strings
+
+Write a tag as `@name` or `@name=value` in the doc string of a table, preceded by whitespace or at the start of the doc string, so `user@example.com` is not a tag. `@name` means `@name=true`, which is only valid for boolean tags; ordered tags need a value. A tag that is not defined, or has a value that is not allowed, is a compile error.
+
+```sql
+/** Customer profiles @pii=raw @classification=secret
+ * # Columns:
+ * - email: The contact email @gdpr
+ */
+CustomerProfiles := SELECT id, email, state FROM Customers;
+```
+
+A table's declared tags are all tags in its doc string, including column documentation. In `CREATE TABLE`, a column that the doc string doesn't document is documented by its comment (e.g. `email STRING COMMENT 'Contact email @gdpr'`), so the tags in that comment are declared too. The comment of a column that the doc string documents is not used, and neither are its tags: the compiler warns about each tag in such a comment that the table doesn't declare otherwise. A `CREATE TABLE ... LIKE` gets the comments of the columns it copies the same way. Tags count toward the whole table, also when they are written on a column. If a tag appears more than once, the highest value counts. Tags stay part of the doc string, so they also appear in the generated API documentation.
+
+#### Propagation and validation
+
+A table **inherits** the tags of every table its definition reads, including tables that are only joined, filtered on, or referenced in a subquery. When several inputs carry the same tag, the highest value is inherited. Tables created with `CREATE TABLE` or imported from a source inherit nothing.
+
+A table's **effective** tags are its inherited tags combined with its declared tags, taking the highest value per tag. A doc string can raise a tag's value but not lower it. The effective tags are what downstream tables inherit, also through hidden tables.
+
+The compiler checks:
+- Every table and function in the API declares each tag it inherits with the same or a higher value. A table without a doc string of its own that returns the same columns as the table it selects from (e.g. `SELECT * FROM Customers WHERE ...`), or a `DISTINCT` table (e.g. `Customers := DISTINCT CustomersStream ON id ORDER BY updated_at DESC`), takes the doc string of the table it selects from, and with it its tags. A [column-addition statement](sqrl-language#column-addition-statement) keeps the doc string of the table definition it extends.
+- These tables need not declare their inherited tags, but still carry them: hidden tables, relationships (e.g. `Customers.orders := ...`), which return rows of their target table, [test tables](sqrl-language#testing), which are never deployed, and views defined with Flink SQL `CREATE VIEW`, which have no doc string.
+- A table that `INSERT INTO` or `EXPORT` writes into declares the tags of the written data, if other tables read it or the pipeline manages it, i.e. an internal table defined with an `engine` hint, such as an Iceberg table defined in a separate script. Its readers and its deployment only have its declared tags. The same holds for a table with a [data contract](interface#data-contracts), since the contract lists the tags of the table. Writes into an external table that nothing reads and that has no contract are not checked, since the data leaves the pipeline.
+- Every table, hidden or public, whose effective tags include a tag with `required-columns` has those columns, with a type that is accepted wherever a function parameter of the required type is expected. A required column name that matches several columns of a table whose names differ only in case is an error, unless the name is in backticks.
+
+The compiler reports all violations in one compile, with the table, the tag, the required and found values, and the input tables the tag comes from.
+
+#### Declassification
+
+The `declassify` hint lists tag names, without the `@`, that a table may drop or lower:
+
+```sql
+/*+declassify(pii, gdpr, classification) */
+/** Customers per state @classification=unclassified */
+CustomerCountsByState := SELECT state, COUNT(*) AS num_customers FROM CustomerProfiles GROUP BY state;
+```
+
+The table does not inherit the listed tags, so its value for each of them is the value its doc string declares, or no value if it declares none. Downstream tables inherit that value. In the example, `CustomerCountsByState` drops `pii` and `gdpr` and lowers `classification` to `unclassified`. Listing a tag that is not defined is a compile error; listing a tag the table does not inherit is a warning. `declassify` also works on hidden tables.
+
+#### Tags in the build output
+
+The compiler writes the effective tags of every table and view, hidden or public, to the build output:
+- `build/pipeline_explain.txt` lists them under `Tags:` for each node, and `build/pipeline_explain.json` and the pipeline visualization under `tags`.
+- The database deployment plan (e.g. `build/deploy/plan/postgres.json`) lists them under `tags` for each table and view, mapped from tag name to value (`true` for boolean tags).
+- The Kafka deployment plan (`build/deploy/plan/kafka.json`) lists them the same way for each topic that stores a table, including the topics of mutation tables. Topics of the test runner and of standalone includes have no tags.
+- The [data contracts](interface#data-contracts) in `build/deploy/contracts` list the tags of each table under `tags`, and the tags in the documentation of a column under the `tags` of its property, written without the `@` (`gdpr`, `pii=raw`). A column that declares the tag named `classification` has it as the ODCS `classification` of its property instead. A contract that the project provides for a table must list the same tags: the tags of a column on its property, and the other tags of the table on the schema object. So a sink with a contract declares the tags of the data written into it.
+
+A table defined with `CREATE TABLE` has the tags that its statement declares, also when it is an internal table that an `EXPORT` writes into.
+
+For a table that must declare its inherited tags and passes validation, the effective tags are exactly its declared tags.
 
 ## Connector Templates (`connectors`)
 

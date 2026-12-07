@@ -6,7 +6,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~5e7
----
+--- definition ---
 Schema:
  - customerid: BIGINT NOT NULL
  - customer: RecordType:peek_no_expand(BIGINT NOT NULL customerid, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL email, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL name, BIGINT NOT NULL lastUpdated, TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL timestamp) NOT NULL
@@ -22,6 +22,9 @@ LogicalProject(customerid=[$0], customer=[CAST(ROW($0, $1, $2, $3, $4)):RecordTy
 SQL:
 CREATE VIEW `CteCustomerRow` AS  WITH Recent AS (SELECT * FROM Customer WHERE customerid > 0)
                   SELECT r.customerid, r AS customer FROM Recent r;
+--- physical ---
+Table CteCustomerRow_1 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 === CteDefinitionRow
 ID:          default_catalog.default_database.CteDefinitionRow
@@ -30,7 +33,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - customerid: BIGINT NOT NULL
  - customer: RecordType:peek_no_expand(BIGINT NOT NULL customerid, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL email, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL name, BIGINT NOT NULL lastUpdated, TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL timestamp) NOT NULL
@@ -45,6 +48,9 @@ SQL:
 CREATE VIEW `CteDefinitionRow` AS  WITH Recent AS (SELECT * FROM Customer WHERE customerid > 0),
                          Wrapped AS (SELECT r.customerid, r AS customer FROM Recent r)
                     SELECT * FROM Wrapped;
+--- physical ---
+Table CteDefinitionRow_2 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 === Customer
 ID:          default_catalog.default_database.Customer
@@ -53,7 +59,7 @@ Stage:       flink
 Primary key: customerid, lastUpdated
 Timestamp:   timestamp
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - customerid: BIGINT NOT NULL
  - email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
@@ -84,6 +90,10 @@ WITH (
   'path' = 'file:/mock',
   'source.monitor-interval' = '10 sec'
 )
+--- physical ---
+Table Customer_3 (postgres):
+ - primary key: customerid, lastUpdated
+
 === CustomerBare
 ID:          default_catalog.default_database.CustomerBare
 Type:        stream
@@ -91,7 +101,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - customerid: BIGINT NOT NULL
  - c: RecordType:peek_no_expand(BIGINT NOT NULL customerid, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL email, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL name, BIGINT NOT NULL lastUpdated, TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL timestamp) NOT NULL
@@ -104,6 +114,9 @@ LogicalProject(customerid=[$0], c=[CAST(ROW($0, $1, $2, $3, $4)):RecordType:peek
   LogicalTableScan(table=[[default_catalog, default_database, Customer]])
 SQL:
 CREATE VIEW `CustomerBare` AS  SELECT customerid, c FROM Customer c;
+--- physical ---
+Table CustomerBare_4 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 === CustomerRow
 ID:          default_catalog.default_database.CustomerRow
@@ -112,7 +125,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - customerid: BIGINT NOT NULL
  - customer: RecordType:peek_no_expand(BIGINT NOT NULL customerid, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL email, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL name, BIGINT NOT NULL lastUpdated, TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL timestamp) NOT NULL
@@ -125,12 +138,15 @@ LogicalProject(customerid=[$0], customer=[CAST(ROW($0, $1, $2, $3, $4)):RecordTy
   LogicalTableScan(table=[[default_catalog, default_database, Customer]])
 SQL:
 CREATE VIEW `CustomerRow` AS  SELECT c.customerid, c AS customer FROM Customer c;
+--- physical ---
+Table CustomerRow_5 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 === CustomerRowById
 ID:          default_catalog.default_database.CustomerRowById
 Type:        query
 Stage:       postgres
----
+--- definition ---
 Inputs:
  - default_catalog.default_database.Customer
 Annotations:
@@ -151,7 +167,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - customer: RecordType:peek_no_expand(BIGINT NOT NULL customerid, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL email, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL name, BIGINT NOT NULL lastUpdated, TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL timestamp) NOT NULL
 Inputs:
@@ -164,6 +180,9 @@ LogicalProject(customer=[$0])
     LogicalTableScan(table=[[default_catalog, default_database, Customer]])
 SQL:
 CREATE VIEW `NestedCustomerRow` AS  SELECT x.customer FROM (SELECT c AS customer FROM Customer c) x;
+--- physical ---
+Table NestedCustomerRow_6 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 === OrderWithCustomer
 ID:          default_catalog.default_database.OrderWithCustomer
@@ -172,7 +191,7 @@ Stage:       postgres
 Primary key: -
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - id: BIGINT NOT NULL
  - order: RecordType:peek_no_expand(BIGINT NOT NULL id, BIGINT NOT NULL customerid, TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL time, RecordType:peek_no_expand(BIGINT NOT NULL productid, BIGINT NOT NULL quantity, DOUBLE NOT NULL unit_price, DOUBLE discount) NOT NULL ARRAY NOT NULL entries) NOT NULL
@@ -196,7 +215,7 @@ Stage:       flink
 Primary key: id, time
 Timestamp:   time
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - id: BIGINT NOT NULL
  - customerid: BIGINT NOT NULL
@@ -225,6 +244,10 @@ WITH (
   'path' = 'file:/mock',
   'source.monitor-interval' = '10 sec'
 )
+--- physical ---
+Table Orders_7 (postgres):
+ - primary key: id, time
+
 === ReservedAliasRow
 ID:          default_catalog.default_database.ReservedAliasRow
 Type:        stream
@@ -232,7 +255,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - customerid: BIGINT NOT NULL
  - whole: RecordType:peek_no_expand(BIGINT NOT NULL customerid, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL email, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL name, BIGINT NOT NULL lastUpdated, TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL timestamp) NOT NULL
@@ -245,6 +268,9 @@ LogicalProject(customerid=[$0], whole=[CAST(ROW($0, $1, $2, $3, $4)):RecordType:
   LogicalTableScan(table=[[default_catalog, default_database, Customer]])
 SQL:
 CREATE VIEW `ReservedAliasRow` AS  SELECT `order`.customerid, `order` AS whole FROM Customer `order`;
+--- physical ---
+Table ReservedAliasRow_8 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 === Shadowed
 ID:          default_catalog.default_database.Shadowed
@@ -253,7 +279,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - c: BIGINT NOT NULL
  - label: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
@@ -272,6 +298,10 @@ WITH (
   'path' = 'file:/mock',
   'source.monitor-interval' = '10 sec'
 )
+--- physical ---
+Table Shadowed_9 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
 === ShadowedAlias
 ID:          default_catalog.default_database.ShadowedAlias
 Type:        stream
@@ -279,7 +309,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - c: BIGINT NOT NULL
  - label: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
@@ -290,6 +320,9 @@ LogicalProject(c=[$0], label=[$1])
   LogicalTableScan(table=[[default_catalog, default_database, Shadowed]])
 SQL:
 CREATE VIEW `ShadowedAlias` AS  SELECT c, label FROM Shadowed c;
+--- physical ---
+Table ShadowedAlias_10 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 >>>flink-sql-no-functions.sql
 CREATE TABLE `Customer` (
@@ -2189,7 +2222,7 @@ END
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "\"CTEs stay in scope while the alias is resolved\"\ntype CteCustomerRow {\n  customerid: Long!\n  customer: CteCustomerRow_customerOutput!\n}\n\ntype CteCustomerRow_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"A bare alias derives its column name from the alias itself\"\ntype CustomerBare {\n  customerid: Long!\n  c: CustomerBare_cOutput!\n}\n\ntype CustomerBare_cOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"The whole customer row nested under a named field\"\ntype CustomerRow {\n  customerid: Long!\n  customer: CustomerRow_customerOutput!\n}\n\n\"The nested row is available to table functions as well\"\ntype CustomerRowById {\n  customer: CustomerRowById_customerOutput!\n}\n\ntype CustomerRowById_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerRow_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\n\"Relation aliases are expanded in subqueries too\"\ntype NestedCustomerRow {\n  customer: NestedCustomerRow_customerOutput!\n}\n\ntype NestedCustomerRow_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"Both sides of a join can be nested, including array columns\"\ntype OrderWithCustomer {\n  id: Long!\n  order: OrderWithCustomer_orderOutput!\n  customer: OrderWithCustomer_customerOutput!\n}\n\ntype OrderWithCustomer_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype OrderWithCustomer_orderOutput {\n  id: Long!\n  customerid: Long!\n  time: DateTime!\n  entries: [OrderWithCustomer_order_entriesOutput]!\n}\n\ntype OrderWithCustomer_order_entriesOutput {\n  productid: Long!\n  quantity: Long!\n  unit_price: Float!\n  discount: Float\n}\n\ntype Orders {\n  id: Long!\n  customerid: Long!\n  time: DateTime!\n  entries: [Orders_entriesOutput]!\n}\n\ntype Orders_entriesOutput {\n  productid: Long!\n  quantity: Long!\n  unit_price: Float!\n  discount: Float\n}\n\ntype Query {\n  \"CTEs stay in scope while the alias is resolved\"\n  CteCustomerRow(limit: Int = 10, offset: Int = 0): [CteCustomerRow!]\n  \"Aliases inside a CTE definition see the preceding CTEs, but not their own binding\"\n  CteDefinitionRow(limit: Int = 10, offset: Int = 0): [CteCustomerRow!]\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  \"A bare alias derives its column name from the alias itself\"\n  CustomerBare(limit: Int = 10, offset: Int = 0): [CustomerBare!]\n  \"The whole customer row nested under a named field\"\n  CustomerRow(limit: Int = 10, offset: Int = 0): [CustomerRow!]\n  \"Relation aliases are expanded in subqueries too\"\n  NestedCustomerRow(limit: Int = 10, offset: Int = 0): [NestedCustomerRow!]\n  \"Both sides of a join can be nested, including array columns\"\n  OrderWithCustomer(limit: Int = 10, offset: Int = 0): [OrderWithCustomer!]\n  Orders(limit: Int = 10, offset: Int = 0): [Orders!]\n  \"A quoted reserved word works as a relation alias\"\n  ReservedAliasRow(limit: Int = 10, offset: Int = 0): [ReservedAliasRow!]\n  Shadowed(limit: Int = 10, offset: Int = 0): [Shadowed!]\n  \"A column of the same name takes precedence over the relation alias\"\n  ShadowedAlias(limit: Int = 10, offset: Int = 0): [Shadowed!]\n  \"The nested row is available to table functions as well\"\n  CustomerRowById(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerRowById!]\n}\n\n\"A quoted reserved word works as a relation alias\"\ntype ReservedAliasRow {\n  customerid: Long!\n  whole: ReservedAliasRow_wholeOutput!\n}\n\ntype ReservedAliasRow_wholeOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype Shadowed {\n  c: Long!\n  label: String!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n  RESOURCE\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "\"CTEs stay in scope while the alias is resolved\"\ntype CteCustomerRow {\n  customerid: Long!\n  customer: CteCustomerRow_customerOutput!\n}\n\ntype CteCustomerRow_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"A bare alias derives its column name from the alias itself\"\ntype CustomerBare {\n  customerid: Long!\n  c: CustomerBare_cOutput!\n}\n\ntype CustomerBare_cOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"The whole customer row nested under a named field\"\ntype CustomerRow {\n  customerid: Long!\n  customer: CustomerRow_customerOutput!\n}\n\n\"The nested row is available to table functions as well\"\ntype CustomerRowById {\n  customer: CustomerRowById_customerOutput!\n}\n\ntype CustomerRowById_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerRow_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\n\"Relation aliases are expanded in subqueries too\"\ntype NestedCustomerRow {\n  customer: NestedCustomerRow_customerOutput!\n}\n\ntype NestedCustomerRow_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"Both sides of a join can be nested, including array columns\"\ntype OrderWithCustomer {\n  id: Long!\n  order: OrderWithCustomer_orderOutput!\n  customer: OrderWithCustomer_customerOutput!\n}\n\ntype OrderWithCustomer_customerOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype OrderWithCustomer_orderOutput {\n  id: Long!\n  customerid: Long!\n  time: DateTime!\n  entries: [OrderWithCustomer_order_entriesOutput]!\n}\n\ntype OrderWithCustomer_order_entriesOutput {\n  productid: Long!\n  quantity: Long!\n  unit_price: Float!\n  discount: Float\n}\n\ntype Orders {\n  id: Long!\n  customerid: Long!\n  time: DateTime!\n  entries: [Orders_entriesOutput]!\n}\n\ntype Orders_entriesOutput {\n  productid: Long!\n  quantity: Long!\n  unit_price: Float!\n  discount: Float\n}\n\ntype Query {\n  \"CTEs stay in scope while the alias is resolved\"\n  CteCustomerRow(limit: Int = 10, offset: Int = 0): [CteCustomerRow!]\n  \"Aliases inside a CTE definition see the preceding CTEs, but not their own binding\"\n  CteDefinitionRow(limit: Int = 10, offset: Int = 0): [CteCustomerRow!]\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  \"A bare alias derives its column name from the alias itself\"\n  CustomerBare(limit: Int = 10, offset: Int = 0): [CustomerBare!]\n  \"The whole customer row nested under a named field\"\n  CustomerRow(limit: Int = 10, offset: Int = 0): [CustomerRow!]\n  \"Relation aliases are expanded in subqueries too\"\n  NestedCustomerRow(limit: Int = 10, offset: Int = 0): [NestedCustomerRow!]\n  \"Both sides of a join can be nested, including array columns\"\n  OrderWithCustomer(limit: Int = 10, offset: Int = 0): [OrderWithCustomer!]\n  Orders(limit: Int = 10, offset: Int = 0): [Orders!]\n  \"A quoted reserved word works as a relation alias\"\n  ReservedAliasRow(limit: Int = 10, offset: Int = 0): [ReservedAliasRow!]\n  Shadowed(limit: Int = 10, offset: Int = 0): [Shadowed!]\n  \"A column of the same name takes precedence over the relation alias\"\n  ShadowedAlias(limit: Int = 10, offset: Int = 0): [Shadowed!]\n  \"The nested row is available to table functions as well\"\n  CustomerRowById(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerRowById!]\n}\n\n\"A quoted reserved word works as a relation alias\"\ntype ReservedAliasRow {\n  customerid: Long!\n  whole: ReservedAliasRow_wholeOutput!\n}\n\ntype ReservedAliasRow_wholeOutput {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype Shadowed {\n  c: Long!\n  label: String!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

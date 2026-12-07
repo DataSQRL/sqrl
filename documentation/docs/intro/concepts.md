@@ -1,6 +1,11 @@
-# Key DataSQRL Concepts
+---
+title: "Streaming Concepts: Time and Watermarks"
+description: "Key stream processing concepts in DataSQRL: event time, processing time, and watermarks, and how time determines how data streams are processed."
+---
 
-This document explains some of the key concepts in streaming data processing.
+# Streaming Concepts: Time and Watermarks
+
+These concepts exist because operational data arrives continuously and out of order, which a warehouse model never has to handle. That is why this page is about time: it explains the key concepts of streaming data processing that DataSQRL pipelines are built on.
 
 ## Time Handling
 
@@ -9,7 +14,7 @@ Time is the most important concept in DataSQRL because it determines how data st
 For stream processing, it is useful to think of time as a timeline that stretches from the past through the present
 and into the future. The blue line in the picture below visualizes a timeline.
 
-<img src="/img/docs/timeline.svg" alt="SQRL Timeline" width="100%" />
+<img src="/img/docs/timeline.svg" alt="SQRL Timeline" style={{width: '100%'}} />
 
 The blue vertical bar on the timeline represents the present. The present moment continuously advances on the timeline.
 

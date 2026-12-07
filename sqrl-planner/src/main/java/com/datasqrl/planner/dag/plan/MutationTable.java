@@ -20,9 +20,11 @@ import com.datasqrl.engine.ExecutableQuery;
 import com.datasqrl.engine.log.MutationEngine.MutationCreateTable;
 import com.datasqrl.engine.pipeline.ExecutionStage;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
+import com.datasqrl.planner.tags.TableTags;
 import com.datasqrl.planner.util.Documented;
 import com.datasqrl.server.MutationInsertType;
 import com.datasqrl.server.ResolvedMetadata;
+import java.util.List;
 import java.util.Map;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -56,6 +58,9 @@ public class MutationTable implements ExecutableQuery, Documented {
   /** The table builder of the constructed table */
   FlinkTableBuilder tableBuilder;
 
+  /** The partition key as declared, since engines may remove it from the table builder */
+  @Default List<String> partitionKey = List.of();
+
   /** The columns that are computed and not provided explicitly by the user */
   @Singular Map<String, ResolvedMetadata> computedColumns;
 
@@ -68,7 +73,10 @@ public class MutationTable implements ExecutableQuery, Documented {
   /** Whether this mutation should be exposed in the interface */
   boolean generateAccess;
 
+  /** The tags that the CREATE TABLE statement of the mutation declares */
+  @Default TableTags tags = TableTags.EMPTY;
+
   public MutationCreateTable getCreateTable() {
-    return createTable.withValueType(inputDataType);
+    return createTable.withValueType(inputDataType).withTags(tags);
   }
 }

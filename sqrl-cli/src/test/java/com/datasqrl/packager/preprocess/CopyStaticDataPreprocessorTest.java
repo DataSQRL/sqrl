@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.StreamSupport;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.Test;
@@ -114,6 +115,7 @@ class CopyStaticDataPreprocessorTest {
         tempDir.resolve("build"),
         tempDir.resolve("lib"),
         tempDir.resolve("data"),
+        Optional.empty(),
         errors,
         new SourceFiles());
   }

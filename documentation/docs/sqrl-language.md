@@ -1,6 +1,11 @@
+---
+title: "SQRL Language Specification"
+description: "Specification of SQRL, the extension of Flink SQL with table functions, relationships, and API definitions that DataSQRL compiles into data pipelines."
+---
+
 # SQRL Language Specification
 
-SQRL is an extension of Flink SQL that adds support for table functions and convenience syntax to build reactive data processing and serving applications.  
+SQRL is Flink SQL plus imports, exports, relationships, and API definitions, used to build real-time pipelines, data APIs, and data products.  
 The “R” in **SQRL** stands for *Reactive* and *Relationships*.
 
 This document focuses only on features **unique to SQRL**; when SQRL accepts Flink SQL verbatim we simply refer to the [upstream spec](https://nightlies.apache.org/flink/flink-docs-release-2.3/docs/dev/table/sql/overview/).
@@ -109,12 +114,14 @@ Internal tables support `kafka` and `iceberg` engines.
 | Connector option           | **omitted**                                                     | **required**                 |
 | Other `WITH (...)` options | Optional engine-specific options                                | Connector configuration      |
 | Engine hint                | **required**                                                    | Not used to select connector |
-| Metadata columns           | `METADATA FROM 'uuid'`, `'timestamp'` are recognised by planner | Passed through               |
+| Metadata columns           | `METADATA FROM 'uuid'`, `'timestamp'`, `'auth.<claim>'` only    | Passed through               |
 | Watermark spec             | **generated**                                                   | **required**                 |
 | Primary key                | *Unenforced* upsert semantics                                   | Same as Flink                |
 
-With the `kafka` engine, `PARTITIONED BY (col, ...)` on an internal table without a primary key sets the Kafka message key of each record that the server writes for a mutation. Records with the same key go to the same Kafka partition, so their order is kept.
-The Flink source of the table reads every column from the message value and ignores the key. Adding `PARTITIONED BY` to an existing table therefore keeps the records written before the table had a key, also when the pipeline reads the topic again from the earliest offset.
+On an internal table, use only the metadata keys `'uuid'`, `'timestamp'` and `'auth.<claim>'`. DataSQRL fills in these columns, so they are not fields of the mutation input. A `METADATA` column without `FROM` uses its column name as the key. Any other key stops the compile with an `Unknown metadata key` error, for example a typing error such as `'auht.sub'` or a key of the Flink Kafka connector such as `'offset'`. Without this check, the column becomes a field of the mutation input and the client sets its value.
+
+With the `kafka` engine, `PARTITIONED BY (col, ...)` on an internal table without a primary key sets the Kafka message key of each record, both for the records that the server writes for a mutation and for the records that the pipeline exports into the table. Records with the same key go to the same Kafka partition, so their order is kept. The clause only declares the key; the table is not partitioned in Flink. The key can contain `METADATA FROM 'uuid'` and `METADATA FROM 'auth.<claim>'` columns, which the server fills in before it writes the record, but not the `METADATA FROM 'timestamp'` column, which is only known after the record is written.
+The Flink source of the table reads every column from the message value and ignores the key. Adding `PARTITIONED BY` to an existing table therefore keeps the records written before the table had a key, also when the pipeline reads the topic again from the earliest offset. This relies on the default `kafka-safe` connector; the plain `kafka` connector drops records that have no key.
 A table with a primary key is keyed by its primary key instead, and its upsert source drops records that were written without a key.
 
 ### Internal Example
@@ -169,6 +176,7 @@ DistinctTbl := DISTINCT SourceTbl
 
 * Deduplicates a **STREAM** of changelog data into a **VERSIONED_STATE** table.
 * Hint `/*+filtered_distinct_order*/` (see [hints](#hints)) may precede the statement to push filters before deduplication for optimization.
+* Without a doc string of its own, the table takes the doc string (including [tags](configuration#tags-compilertags)) of the source table.
 
 ```sql
 DistinctProducts := DISTINCT Products ON id ORDER BY updated DESC;
@@ -189,8 +197,16 @@ CustomerByEmail(email STRING) := SELECT * FROM Customer WHERE email = :email;
 
 #### Accessing JWT Payload
 
-To access the JWT payload included in the Authorization HTTP header, you can use the `METADATA` expression within the
-function definition. The JWT payload is available via the auth object, and nested fields can be accessed directly.
+To access the JWT payload included in the Authorization HTTP header, you can use the `METADATA` expression within the function definition. The text after `auth.` is the name of a claim in the JWT payload:
+
+* `'auth.val'` reads the top-level claim `val`.
+* `'auth.org.id'` reads the field `id` of the object claim `org`. A path can go to any depth, for example `'auth.org.location.zip'`.
+* A key can contain dots, at the top level and inside an object, for example the namespaced claim `https://example.com/org`. At each level, the server uses the longest key that it finds, and then follows the rest of the path. So `'auth.https://example.com/org_id'` reads a top-level claim, and `'auth.https://example.com/org.id'` reads the field `id` of the claim `https://example.com/org`. In the same way, `'auth.resource_access.com.example.app.roles'` reads the field `roles` of the key `com.example.app` inside the claim `resource_access`.
+* A path can end on an array. In the SQRL script, declare the function argument with an `ARRAY<...>` type, for example `roles ARRAY<STRING> NOT NULL METADATA FROM 'auth.realm_access.roles'`.
+* Array indexing does not work. For example, `'auth.realm_access.roles.0'` does not read the first role. The server treats it as a missing claim. To check for one item, read the full array and use `array_contains` in the query.
+* Each segment of the path must have a name. A key with an empty segment, such as `'auth.org.'` or `'auth.org..id'`, stops the compile.
+* When the token has no claim at the path, a request fails with `403 Forbidden` for a `NOT NULL` argument. A nullable argument gets `null`.
+
 In the example below, the JWT payload contains a val field, which is an integer.
 
 ```sql
@@ -199,6 +215,10 @@ AuthFilter(mySecretId BIGINT NOT NULL METADATA FROM 'auth.val') :=
   FROM Customer c 
   WHERE c.customerId = :mySecretId;
 ```
+
+The server reads a claim only from a token that it checks. A script that reads a claim needs an auth provider in `engines.vertx.config`. This applies to a function argument and to a mutation column. The provider is an `auth` block with at least one issuer (see [Authentication Configuration](configuration-engine/vertx.md#authentication-configuration)). The deprecated `jwtAuth`, or `oauthConfig` with `oauth2Options.site`, also gives a provider. Without a provider, the server checks no token. The compile then fails with the error `The script reads JWT claims (...), but engines.vertx.config has no auth provider.`
+
+The check covers every function and mutation that reads a claim, including those from an inline `IMPORT script.*`. It also covers a function that a custom GraphQL schema leaves out. To keep such a function out of the API without a provider, start its name with `_`, for example `_MyOrders`. A function whose name starts with `_` is not exposed. The `/*+no_query*/` hint does not help here, because it works only on tables.
 
 ### Relationship Definition
 
@@ -222,7 +242,7 @@ Customer.highValueOrders(minAmount BIGINT) := SELECT * FROM Orders o WHERE o.cus
 TableName.new_col := expression;
 ```
 
-Must appear **immediately after** the table definition it extends, and may reference previously added columns of the same table. Cannot be applied after `CREATE TABLE` statements.
+Must appear **immediately after** the table definition it extends, and may reference previously added columns of the same table. Cannot be applied after `CREATE TABLE` statements. The table keeps the hints and doc string (including [tags](configuration#tags-compilertags)) of the definition it extends.
 
 ### Relation Alias As ROW
 
@@ -376,8 +396,8 @@ Hints live in a `/*+ ... */` comment placed **immediately before** the definitio
 
 | Hint                        | Form                                                                                   | Applies to     | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 |-----------------------------|----------------------------------------------------------------------------------------|----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **primary_key**             | `primary_key(col, ...)`                                                                | table          | declare PK when optimiser cannot infer                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **index**                   | `index(type, col [ASC\|DESC], ...)` <br/> Multiple `index(...)` can be comma-separated | table          | override automatic index selection. `type` ∈ `HASH`, `BTREE`, `PBTREE`, `TEXT`, `VECTOR_COSINE`, `VECTOR_EUCLID`. `ASC` is the default. `DESC` is supported only for `BTREE` and `PBTREE` indexes. <br />`index` *alone* disables all automatic indexes                                                                                                                                                                                                     |
+| **primary_key**             | `primary_key(col, ...)`                                                                | table          | declare the primary key, overriding the inferred key. Required when the compile fails with `Could not determine primary key for table [...]`; does not deduplicate                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **index**                   | `index(type, col [ASC\|DESC], ...)` <br/> Multiple `index(...)` can be comma-separated | table          | override [automatic index selection](#automatic-index-selection). `type` ∈ `HASH`, `BTREE`, `PBTREE`, `TEXT`, `VECTOR_COSINE`, `VECTOR_EUCLID`. `ASC` is the default. `DESC` is supported only for `BTREE` and `PBTREE` indexes. <br />`index` *alone* disables all automatic indexes                                                                                                                                                                                                     |
 | **partition_key**           | `partition_key(col, ...)`                                                              | table          | define partition columns for sinks that support partitioning                                                                                                                                                                                                                                                                                                                                                                                                |
 | **vector_dim**              | `vector_dim(col, 1536)`                                                                | table          | declare fixed vector length. This is required when using vector indexes.                                                                                                                                                                                                                                                                                                                                                                                    |
 | **query_by_all**            | `query_by_all(col, ...)`                                                               | table          | generate interface with *required* filter arguments for all listed columns                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -387,16 +407,17 @@ Hints live in a `/*+ ... */` comment placed **immediately before** the definitio
 | **ttl**                     | `ttl(duration)`                                                                        | table          | specifies how long the records for this table are retained in the underlying data system before it can be discarded. Expects a duration string with a unit between minute and day, e.g. `30 min`, `36 hours`, `14 days`. For range-partitioned tables, the partition width is derived from the duration and its unit (see the [postgres engine configuration](configuration-engine/postgres#partitioning)). Disabled by default. |
 | **cache**                   | `cache(duration)`                                                                      | table          | how long the results retrieved from this table can be cached on the server before they are refreshed. Expects a duration string like `10 seconds`. Disabled by default.                                                                                                                                                                                                                                                                                     |
 | **filtered_distinct_order** | flag                                                                                   | DISTINCT table | eliminate updates on order column only before dedup                                                                                                                                                                                                                                                                                                                                                                                                         |
-| **engine**                  | `engine(engine_id)`                                                                     | table          | pin execution engine (`process`, `database`, `flink`, ...). `exec` is a deprecated alias of `engine`                                                                                                                                                                                                                                                                                                                                                                                                |
+| **engine**                  | `engine(engine_id)`                                                                     | table          | on a table definition, select the engine that computes the table, such as `flink` or `postgres` (see [DAG Planner](deepdive#dag-planner)). With `flink`, Flink computes the rows and the database stores them, so their columns can be indexed. With `postgres`, the database computes the rows on every request. On a `CREATE TABLE`, name the engine that manages the internal table, such as `kafka` (see [CREATE TABLE](#create-table-internal-vs-external)). `exec` is a deprecated alias of `engine`                                                                                                                                                                                                                                                                                                                                                                                                |
 | **maintenance**             | `maintenance(type)`                                                                    | table          | specifies table maintenance type, in case an engine support it (`none`, `regular`)                                                                                                                                                                                                                                                                                                                                                                          |
 | **test**                    | `test` or `test(no_rows)`                                                              | table          | marks test case, only executed with [`test` command](compiler#test-command).                                                                                                                                                                                                                                                                                                                                                                                |
 | **workload**                | `workload`                                                                             | table          | retained as sink for DAG optimization but hidden from interface                                                                                                                                                                                                                                                                                                                                                                                             |
-| **row_count**               | `row_count(count)` or `row_count(col1, col2, ..., count)`                              | table          | specifies estimated row count for the table (e.g. `1e6`) or distinct count for column combinations. Used for query optimization.                                                                                                                                                                                                                                                                                                                            |
+| **declassify**              | `declassify(tag, ...)`                                                                 | table          | lets the table drop or lower the listed inherited tags: each listed tag takes the value the doc string declares, or no value. Only applies when tags are configured (see [Tags](configuration#tags-compilertags))                                                                                                                                                                                                                                       |
+| **row_count**               | `row_count(count)` or `row_count(col1, col2, ..., count)`                              | table          | specifies the estimated row count of the table (e.g. `1e6`), or the number of distinct values of a column combination. [Automatic index selection](#automatic-index-selection) uses both: a table with a row count of at most 100 (by default) gets no automatic index, and a distinct count tells how many rows an equality on those columns matches. |
 
-This example configures a primary key and vector index for the `SensorTempByHour` table:
+This example configures the vector length and a vector index for the `SensorTempByHour` table:
 
 ```sql
-/*+primary_key(sensorid, time_hour), index(VECTOR_COSINE, embedding) */
+/*+vector_dim(embedding, 1536), index(VECTOR_COSINE, embedding) */
 SensorTempByHour := SELECT ... ;
 ```
 
@@ -406,6 +427,73 @@ Specify the sort order for each column in a `BTREE` or `PBTREE` index with `ASC`
 /*+index(BTREE, event_time DESC, sensorid ASC) */
 RecentSensorReadings := SELECT ... ;
 ```
+
+### Column names in hints
+
+SQL matches column names case-sensitively, as Flink does. The column names in the hints `primary_key`, `index`, `partition_key`, `vector_dim`, `query_by_all`, `query_by_any` and `row_count` match like identifiers in PostgreSQL:
+
+- A plain name matches the column with the same name, ignoring case: `primary_key(CUSTOMERID)` matches the column `customerId`. When a plain name matches several columns whose names differ only in case, the compile fails and asks for the name in backticks.
+- A name in backticks only matches the column with exactly that name. A backtick that is part of the name is doubled, as in Flink SQL.
+
+Unlike PostgreSQL, a plain name is not folded to lower case, because Flink keeps the case of column names. For a table with the columns `cnt` and `CNT`, `index(BTREE, CNT)` fails, and ``index(BTREE, `CNT`)`` indexes `CNT`:
+
+```sql
+/*+primary_key(CUSTOMERID), index(BTREE, `CNT` DESC) */
+CustomerOrders := SELECT customerId, COUNT(*) AS cnt, SUM(amount) AS CNT
+                  FROM Orders GROUP BY customerId;
+```
+
+The required columns of a tag in `compiler.tags` match the same way, see [Tags](configuration#tags-compilertags).
+
+### Automatic index selection
+
+Without an `index` hint, the compiler selects the PostgreSQL indexes for a table from the filters of the API queries that read it: the `WHERE` clauses of table functions and relationships, `query_by_*` arguments, the `JOIN ... ON` conditions for the table on the right side of the join, and the filters inside subqueries. An index on a column serves a filter only when the column stands alone on one side of `=`, `<`, `<=`, `>` or `>=`, like `customer_id = :customerId`. A comparison with an uncorrelated scalar subquery, like `customer_id = (SELECT MAX(customer_id) FROM ...)`, counts as a comparison with a parameter.
+
+In a correlated subquery, the columns of the outer query that the subquery compares with act like parameters. Which tables get an index depends on how PostgreSQL runs the subquery:
+
+- `EXISTS (...)` and `IN (SELECT ...)`, combined with the other conditions of the `WHERE` clause by `AND`: PostgreSQL joins the two tables. When the subquery compares its columns with the outer columns only by `=`, as an `IN` always does, PostgreSQL can start from either table, so both get an index. With any other comparison, like `o.ts > c.ts`, PostgreSQL starts from the outer table, and only the subquery's table gets an index.
+- `NOT EXISTS (...)`, `NOT IN (SELECT ...)`, a subquery that is part of an `OR`, and a correlated scalar subquery like `(SELECT COUNT(*) ...)`: PostgreSQL runs the subquery once, or for each row of the outer table. Only the subquery's table gets an index, and PostgreSQL reads every row of the outer table that its other conditions leave.
+
+When a filter wraps its column in an expression, PostgreSQL cannot use an index on the column. The compiler then creates no index for that filter and warns at the definition of the table function:
+
+```text
+The filter `agency_id + 1 = :agency` in `OrdersByAgency` cannot use an index on table `Orders_2`
+because column `agency_id` is wrapped in the expression `agency_id + 1`. Move the arithmetic to
+the other side of the comparison so that `agency_id` stands alone.
+```
+
+Rewrite the filter as the warning says: move arithmetic to the other side, like `agency_id = :agency - 1`, compare a column with a value of its own type instead of casting the column, and compute any other expression, like `LOWER(email)`, as a column of a table that Flink computes (`/*+engine(flink) */`). An expression from a table that PostgreSQL computes ends up in the filter of every query that reads the table, so the warning can show a `CAST` or a function that the query itself does not contain.
+
+The compiler has no data, so it assumes that an equality on a column matches 5% of the rows of the table. A `row_count` hint with column names gives the number of distinct values of those columns, and the compiler then assumes that an equality on those columns matches one row in that many. When the distinct count of a column reaches the row count of the table, both from `row_count` hints, the compiler indexes that column alone:
+
+```sql
+/*+row_count(1e6), row_count(email, 1e6) */
+CREATE TABLE Customers (...);
+
+-- Customers gets a hash index on email. Without the second hint, it gets a btree index on (email, country).
+CustomersByEmail(email STRING NOT NULL, country STRING NOT NULL) := SELECT * FROM Customers
+  WHERE email = :email AND country = :country;
+```
+
+A distinct count of several columns, like `row_count(country, city, 2e3)`, applies only to a query with an equality on all of them. A filter with `<`, `<=`, `>` or `>=` on a column does not use its distinct count.
+
+A distinct count also tells the compiler which equality columns narrow the rows too little for an index. The compiler leaves such a column out of the indexes of the table:
+
+- A column with fewer than 20 distinct values. With `row_count(gender, 2)`, the filter `email = :email AND gender = :gender` gets an index on `email` alone, and a filter on `gender` alone gets no index and no warning. A distinct count of several columns that is below 20 holds for each of those columns.
+- Every column beyond a unique column set. When the distinct count of some columns is at least the row count of the table, an equality on them matches at most one row, and the query needs no other column in the index, not even one with `<`, `<=`, `>` or `>=`. This takes both hints, the row count of the table and the distinct count of the columns: with `row_count(1e6), row_count(email, 1e6)`, the filter `email = :email AND age > :minAge` gets an index on `email` alone. A row count that the compiler estimates itself, without a `row_count` hint, does not count.
+- A column that multiplies the distinct values of the other equality columns by less than 20. With `row_count(country, 200), row_count(country, city, 2e3)`, `city` adds a factor of 10, so the filter `country = :country AND city = :city` gets an index on `country` alone.
+
+The limit of 20 is the [`min-distinct-count`](configuration-engine/postgres#index-selection) of the `postgres` engine. These columns stay in the indexes:
+
+- A column without a distinct count, unless a unique column set makes it unnecessary.
+- A column with `<`, `<=`, `>` or `>=`, or the sort column of a query with a `LIMIT`, unless a unique column set makes it unnecessary.
+- The leading columns of the primary key that the filter has an equality on, because the primary key index serves the query only with them.
+
+To index a column that the compiler leaves out, add an `index` hint to the table.
+
+A table that holds at most 100 rows gets no automatic index and no such warning. The limit is the [`small-table-row-limit`](configuration-engine/postgres#index-selection) of the `postgres` engine. PostgreSQL reads it in about one page, so an index makes no query faster. PostgreSQL also never analyzes a table that small on its own, and without statistics it can probe an index once for each row of a join instead of building a hash join. The compiler takes the size from the definition of the table, like a `VALUES` list, or from a `row_count` hint. A table that reads another table, even a small one, does not count.
+
+An `index` hint replaces the automatic selection for its table, including these warnings, and also applies to a small table.
 
 ### Testing
 
@@ -470,7 +558,30 @@ If you wish to start with those, you need to explicitly write them out and read 
 
 * `--` single-line comment
 * `/* ... */` multi-line comment
-* `/** ... */` **doc-string**: attached to the next definition and propagated to generated API docs.
+* `/** ... */` **doc-string**: attached to the next definition and propagated to generated API docs. When [`compiler.tags`](configuration#tags-compilertags) is configured, its `@name` and `@name=value` words are tags that the compiler validates and propagates to the tables that read the definition.
+
+A `# Columns` or `# Arguments` section in a doc-string documents the columns or arguments of the definition, as `- name: description` list items. An item that is indented more than the item above it documents a field nested in that item, to any depth: the fields of a `ROW` column, or of the rows of an `ARRAY<ROW<...>>` column. The `*` that starts each line of a doc-string is optional.
+
+```sql
+/** Profiles that customers submit
+ * # Columns:
+ * - email: The contact email
+ * - address: The postal address
+ *   - street: The street and house number
+ *   - geo: The location of the address
+ *     - lat: The latitude
+ * - orders: The orders of the customer
+ *   - total: The order total
+ */
+CREATE TABLE CustomerProfiles (
+  id BIGINT NOT NULL COMMENT 'The customer id',
+  email STRING NOT NULL,
+  address ROW<street STRING, geo ROW<lat DOUBLE, lon DOUBLE>>,
+  orders ARRAY<ROW<orderId BIGINT, total DOUBLE>>
+);
+```
+
+For compatibility with Flink SQL, a column of a `CREATE TABLE` that the doc-string doesn't document gets its `COMMENT` as its documentation, like `id` above. Prefer the doc-string: Flink SQL keeps the comments of top-level columns only, and a doc-string entry overrides the column's `COMMENT`.
 
 ---
 
@@ -483,7 +594,11 @@ The following produce compile time errors:
 * Argument list problems (missing type, unused arg, unknown type).
 * `DISTINCT` must reference existing columns; `ORDER BY` column(s) must be monotonically increasing.
 * Basetable inference failure for relationships (see [base tables](interface#base-tables)).
-* Invalid or malformed hints (unknown name, wrong delimiter).
+* Malformed or invalid hints (wrong delimiter, other text in the hint block that is not a hint, invalid arguments to a known hint such as `ttl`, or more than one `query_by_*` or `no_query` hint on a table).
+* A column name in a hint that matches no column, or that matches several columns whose names differ only in case (see [Column names in hints](#column-names-in-hints)).
+* Tag violations when [`compiler.tags`](configuration#tags-compilertags) is configured: an undefined tag or value, an inherited tag that a table does not declare or declares lower, or a missing required column.
+
+An unknown hint name is not an error: the compiler prints the warning `Unrecognized hint: [<name>]` and ignores the hint, so a misspelled hint has no effect.
 
 ---
 

@@ -19,6 +19,7 @@ import com.datasqrl.engine.ExecutionEngine;
 import com.datasqrl.engine.database.EngineCreateTable;
 import com.datasqrl.engine.pipeline.ExecutionStage;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
+import com.datasqrl.planner.tags.TableTags;
 import com.datasqrl.server.MutationInsertType;
 import java.time.Duration;
 import java.util.Map;
@@ -34,8 +35,7 @@ public interface MutationEngine extends ExecutionEngine {
    * @param originalTableName
    * @param tableBuilder
    * @param relDataType
-   * @param insertType
-   * @param ttl
+   * @param settings
    * @return
    */
   default MutationCreateTable createMutation(
@@ -43,14 +43,30 @@ public interface MutationEngine extends ExecutionEngine {
       String originalTableName,
       FlinkTableBuilder tableBuilder,
       RelDataType relDataType,
-      MutationInsertType insertType,
-      Optional<Duration> ttl) {
+      MutationSettings settings) {
     throw new UnsupportedOperationException("Does not support mutations");
   }
 
   interface MutationCreateTable extends EngineCreateTable {
+
     MutationCreateTable withValueType(RelDataType inputValueType);
+
+    /**
+     * The table with the tags that its {@code CREATE TABLE} statement declares, which are only
+     * known once the schema of the table is resolved, after the mutation table is created
+     */
+    MutationCreateTable withTags(TableTags tags);
 
     Map<String, String> getConfig();
   }
+
+  /**
+   * The settings of a mutation table that the planner derives from the script.
+   *
+   * @param ttl how long records are retained, or empty if not limited
+   * @param standaloneInclude the namespace of the standalone included project that defines the
+   *     table and owns it, or empty if the project owns the table
+   */
+  record MutationSettings(
+      MutationInsertType insertType, Optional<Duration> ttl, Optional<String> standaloneInclude) {}
 }

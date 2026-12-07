@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.calcite.sql.validate.SqlValidator;
 import org.apache.flink.api.common.RuntimeExecutionMode;
 import org.apache.flink.configuration.Configuration;
@@ -56,13 +57,14 @@ class QueryReferencesTest {
     when(flink.getStreamingSpecificConfig()).thenReturn(new Configuration());
     var config = mock(CompilerConfig.class);
     when(config.predicatePushdownRules()).thenReturn(PredicatePushdownRules.DEFAULT);
-    translator = new Sqrl2FlinkSQLTranslator(paths, flink, config);
+    translator = new Sqrl2FlinkSQLTranslator(paths, flink, config, ErrorCollector.root());
     translator.createTable(
         "CREATE TABLE Orders (id INT, amount DOUBLE, customer ROW<name STRING>)"
             + " WITH ('connector'='datagen')",
         Optional.empty(),
         mock(SchemaLoader.class),
-        HintsAndDoc.EMPTY);
+        HintsAndDoc.EMPTY,
+        ErrorCollector.root());
     translator.setListener(
         new PlannerListener() {
           @Override
@@ -77,11 +79,22 @@ class QueryReferencesTest {
     translator.close();
   }
 
+  private void createEvents() {
+    translator.createTable(
+        "CREATE TABLE Events (id INT, ts TIMESTAMP(3), WATERMARK FOR ts AS ts)"
+            + " WITH ('connector'='datagen')",
+        Optional.empty(),
+        mock(SchemaLoader.class),
+        HintsAndDoc.EMPTY,
+        ErrorCollector.root());
+  }
+
   @Test
   void givenViewQuery_whenValidated_thenResolvesTableAndColumnsWithPositions() {
     translator.addView(
         "CREATE VIEW Big AS SELECT o.id, amount, o.customer.name FROM Orders o WHERE o.amount > 10",
         HintsAndDoc.EMPTY,
+        false,
         ErrorCollector.root());
 
     assertThat(references)
@@ -103,6 +116,7 @@ class QueryReferencesTest {
     translator.addView(
         "CREATE VIEW N AS SELECT customer.name AS n FROM Orders WHERE customer.name <> ''",
         HintsAndDoc.EMPTY,
+        false,
         ErrorCollector.root());
 
     assertThat(references)
@@ -121,7 +135,7 @@ class QueryReferencesTest {
   @Test
   void givenOrderByColumnOfTheSelectList_whenValidated_thenResolvesItAsAColumnOfTheTable() {
     var sql = "CREATE VIEW S AS SELECT *, amount * 2 AS twice FROM Orders ORDER BY amount, twice";
-    translator.addView(sql, HintsAndDoc.EMPTY, ErrorCollector.root());
+    translator.addView(sql, HintsAndDoc.EMPTY, false, ErrorCollector.root());
 
     // An alias of an expression, e.g. `twice`, is no column of a table
     assertThat(references)
@@ -131,11 +145,30 @@ class QueryReferencesTest {
   }
 
   @Test
+  void givenOrderByAliasNamedLikeAColumn_whenValidated_thenDoesNotResolveItAsTheColumn() {
+    // The alias is a string and the column a double, so the type of the sort key tells them apart
+    var sql =
+        "CREATE VIEW S AS SELECT id, CAST(amount AS STRING) AS amount FROM Orders"
+            + " ORDER BY amount, id";
+    var table = translator.addView(sql, HintsAndDoc.EMPTY, false, ErrorCollector.root());
+
+    var sort = table.getTopLevelSort().orElseThrow();
+    var sortKey = sort.getCollation().getFieldCollations().get(0).getFieldIndex();
+    assertThat(sort.getInput().getRowType().getFieldList().get(sortKey).getType().getSqlTypeName())
+        .isEqualTo(SqlTypeName.VARCHAR);
+    assertThat(references)
+        .filteredOn(r -> r.position().getColumnNum() > sql.indexOf("ORDER BY"))
+        .extracting(r -> r.position().getColumnNum(), QueryReference::column)
+        .containsExactly(tuple(sql.lastIndexOf("id") + 1, List.of("id")));
+  }
+
+  @Test
   void givenWindow_whenValidated_thenResolvesPartitionAndOrderColumns() {
     translator.addView(
         "CREATE VIEW W AS SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY amount DESC) AS rn"
             + " FROM Orders",
         HintsAndDoc.EMPTY,
+        false,
         ErrorCollector.root());
 
     assertThat(references)
@@ -150,6 +183,7 @@ class QueryReferencesTest {
     translator.addView(
         "CREATE VIEW Q AS SELECT Orders.id FROM Orders WHERE Orders.amount > 1",
         HintsAndDoc.EMPTY,
+        false,
         ErrorCollector.root());
 
     assertThat(references)
@@ -170,6 +204,7 @@ class QueryReferencesTest {
     translator.addView(
         "CREATE VIEW Q AS SELECT Orders.id FROM Orders AS Orders",
         HintsAndDoc.EMPTY,
+        false,
         ErrorCollector.root());
 
     assertThat(references)
@@ -178,19 +213,92 @@ class QueryReferencesTest {
   }
 
   @Test
+  void givenSelectAliasNamedLikeTheTable_whenValidated_thenResolvesTheQualifierAsTheTable() {
+    translator.addView(
+        "CREATE VIEW Q AS SELECT Orders.id AS orders FROM Orders",
+        HintsAndDoc.EMPTY,
+        false,
+        ErrorCollector.root());
+
+    assertThat(references)
+        .extracting(
+            r -> r.position().getColumnNum(),
+            r -> r.position().getEndColumnNum(),
+            QueryReference::column)
+        .containsExactlyInAnyOrder(
+            tuple(25, 30, List.of()), tuple(25, 33, List.of("id")), tuple(50, 55, List.of()));
+  }
+
+  @Test
+  void givenAliasNamedLikeTheTableInASubquery_whenValidated_thenOnlyHidesTheTableInTheSubquery() {
+    createEvents();
+
+    translator.addView(
+        "CREATE VIEW Q AS SELECT Orders.id FROM Orders JOIN"
+            + " (SELECT Orders.id FROM Events AS Orders) x ON Orders.id = x.id",
+        HintsAndDoc.EMPTY,
+        false,
+        ErrorCollector.root());
+
+    // `Orders` is an alias of `Events` in the subquery, and the table around it
+    assertThat(references)
+        .extracting(
+            r -> r.position().getColumnNum(),
+            r -> r.position().getEndColumnNum(),
+            r -> r.table().get(2),
+            QueryReference::column)
+        .containsExactlyInAnyOrder(
+            tuple(25, 30, "Orders", List.of()),
+            tuple(25, 33, "Orders", List.of("id")),
+            tuple(40, 45, "Orders", List.of()),
+            tuple(60, 68, "Events", List.of("id")),
+            tuple(75, 80, "Events", List.of()),
+            tuple(98, 103, "Orders", List.of()),
+            tuple(98, 106, "Orders", List.of("id")));
+  }
+
+  @Test
+  void givenNamedWindow_whenValidated_thenResolvesItsPartitionAndOrderColumns() {
+    createEvents();
+    var sql =
+        "CREATE VIEW W AS SELECT id, COUNT(id) OVER w AS c FROM Events"
+            + " WINDOW w AS (PARTITION BY id ORDER BY ts)";
+
+    translator.addView(sql, HintsAndDoc.EMPTY, false, ErrorCollector.root());
+
+    assertThat(references)
+        .filteredOn(r -> r.position().getColumnNum() > sql.indexOf("WINDOW"))
+        .extracting(r -> r.position().getColumnNum(), QueryReference::column)
+        .containsExactlyInAnyOrder(
+            tuple(sql.indexOf("id ORDER") + 1, List.of("id")),
+            tuple(sql.indexOf("ts)") + 1, List.of("ts")));
+  }
+
+  @Test
+  void givenWindowNamedLikeAColumn_whenValidated_thenDoesNotResolveItsNameAsTheColumn() {
+    createEvents();
+    var sql =
+        "CREATE VIEW W AS SELECT ts, COUNT(ts) OVER id AS c FROM Events"
+            + " WINDOW id AS (PARTITION BY id ORDER BY ts)";
+
+    translator.addView(sql, HintsAndDoc.EMPTY, false, ErrorCollector.root());
+
+    assertThat(references)
+        .filteredOn(r -> r.column().equals(List.of("id")))
+        .extracting(r -> r.position().getColumnNum())
+        .containsExactly(sql.indexOf("id ORDER") + 1);
+  }
+
+  @Test
   void givenWindowTableFunction_whenValidated_thenResolvesItsTable() {
-    translator.createTable(
-        "CREATE TABLE Events (id INT, ts TIMESTAMP(3), WATERMARK FOR ts AS ts)"
-            + " WITH ('connector'='datagen')",
-        Optional.empty(),
-        mock(SchemaLoader.class),
-        HintsAndDoc.EMPTY);
+    createEvents();
 
     translator.addView(
         "CREATE VIEW W AS SELECT window_start, COUNT(id) AS n FROM TABLE("
             + "TUMBLE(TABLE Events, DESCRIPTOR(ts), INTERVAL '1' MINUTE))"
             + " GROUP BY window_start, window_end",
         HintsAndDoc.EMPTY,
+        false,
         ErrorCollector.root());
 
     assertThat(references)
@@ -204,6 +312,7 @@ class QueryReferencesTest {
     translator.addView(
         "CREATE VIEW Ids AS SELECT x.id FROM (SELECT id FROM Orders) x",
         HintsAndDoc.EMPTY,
+        false,
         ErrorCollector.root());
 
     assertThat(references)

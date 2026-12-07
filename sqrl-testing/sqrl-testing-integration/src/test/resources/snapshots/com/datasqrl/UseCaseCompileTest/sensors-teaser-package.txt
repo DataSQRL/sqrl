@@ -75,7 +75,11 @@ type Sensors {
 enum _McpMethodType {
   NONE
   TOOL
-  RESOURCE
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
 }
 
 enum _RestMethodType {
@@ -84,7 +88,7 @@ enum _RestMethodType {
   POST
 }
 
-directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String) on QUERY | MUTATION | FIELD_DEFINITION
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
 
 >>>pipeline_explain.txt
 === MachineGroup
@@ -94,7 +98,7 @@ Stage:       flink
 Primary key: groupId, created
 Timestamp:   created
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - groupId: BIGINT NOT NULL
  - groupName: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
@@ -105,6 +109,9 @@ Inputs:
 Annotations:
  - features: DENORMALIZE (feature)
  - stream-root: MachineGroup
+--- physical ---
+Table MachineGroup (postgres):
+ - primary key: groupId, created
 
 === SecReading
 ID:          default_catalog.default_database.SecReading
@@ -113,7 +120,7 @@ Stage:       flink
 Primary key: sensorid, timeStart, timeEnd, timeSec
 Timestamp:   timeSec
 Row count:   ~7e7
----
+--- definition ---
 Schema:
  - sensorid: BIGINT NOT NULL
  - timeSec: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
@@ -126,6 +133,9 @@ Annotations:
  - features: STREAM_WINDOW_AGGREGATION (feature)
  - stream-root: SensorReading
  - sort: [1 DESC-nulls-last]
+--- physical ---
+Table SecReading (postgres):
+ - primary key: sensorid, timeStart, timeEnd, timeSec
 
 === SensorMaxTemp
 ID:          default_catalog.default_database.SensorMaxTemp
@@ -134,13 +144,16 @@ Stage:       flink
 Primary key: sensorid
 Timestamp:   window_time
 Row count:   ~2e7
----
+--- definition ---
 Schema:
  - sensorid: BIGINT NOT NULL
  - window_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
  - maxTemp: DOUBLE NOT NULL
 Inputs:
  - default_catalog.default_database._SensorMaxTempWindow
+--- physical ---
+Table SensorMaxTemp (postgres):
+ - primary key: sensorid
 
 === SensorReading
 ID:          default_catalog.default_database.SensorReading
@@ -149,7 +162,7 @@ Stage:       flink
 Primary key: sensorid, time
 Timestamp:   timestamp
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - sensorid: BIGINT NOT NULL
  - time: BIGINT NOT NULL
@@ -160,6 +173,9 @@ Inputs:
  - default_catalog.default_database.SensorReading__base
 Annotations:
  - stream-root: SensorReading
+--- physical ---
+Table SensorReading (postgres):
+ - primary key: sensorid, time
 
 === Sensors
 ID:          default_catalog.default_database.Sensors
@@ -168,7 +184,7 @@ Stage:       flink
 Primary key: id, placed
 Timestamp:   timestamp
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - id: BIGINT NOT NULL
  - machineId: BIGINT NOT NULL
@@ -178,6 +194,9 @@ Inputs:
  - default_catalog.default_database.Sensors__base
 Annotations:
  - stream-root: Sensors
+--- physical ---
+Table Sensors (postgres):
+ - primary key: id, placed
 
 === _SensorMaxTempWindow
 ID:          default_catalog.default_database._SensorMaxTempWindow
@@ -186,7 +205,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   window_time
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - sensorid: BIGINT NOT NULL
  - window_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
@@ -794,7 +813,7 @@ CREATE TABLE IF NOT EXISTS "Sensors" ("id" BIGINT NOT NULL, "machineId" BIGINT N
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype MachineGroup {\n  groupId: Long!\n  groupName: String!\n  created: DateTime!\n  machines: [MachineGroup_machinesOutput]!\n}\n\ntype MachineGroup_machinesOutput {\n  machineId: Long!\n}\n\ntype Query {\n  MachineGroup(limit: Int = 10, offset: Int = 0): [MachineGroup!]\n  \"\"\"\n  Returns the sensor temperature for a sensor by id from most recent.\n      Sensor temperature readings are averaged per second.\n  \"\"\"\n  SecReading(sensorid: Long!, limit: Int = 10, offset: Int = 0): [SecReading!]\n  \"Returns the maximum temperature recorded for a given sensor\"\n  SensorMaxTemp(sensorid: Long, limit: Int = 10, offset: Int = 0): [SensorMaxTemp!]\n  SensorReading(limit: Int = 10, offset: Int = 0): [SensorReading!]\n  Sensors(limit: Int = 10, offset: Int = 0): [Sensors!]\n}\n\n\"\"\"\nReturns the sensor temperature for a sensor by id from most recent.\n    Sensor temperature readings are averaged per second.\n\"\"\"\ntype SecReading {\n  sensorid: Long!\n  timeSec: DateTime!\n  timeStart: DateTime!\n  timeEnd: DateTime!\n  temp: Float!\n}\n\n\"Returns the maximum temperature recorded for a given sensor\"\ntype SensorMaxTemp {\n  sensorid: Long!\n  window_time: DateTime!\n  maxTemp: Float!\n}\n\ntype SensorReading {\n  sensorid: Long!\n  time: Long!\n  temperature: Float!\n  humidity: Float!\n  timestamp: DateTime!\n}\n\ntype Sensors {\n  id: Long!\n  machineId: Long!\n  placed: Long!\n  timestamp: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n  RESOURCE\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype MachineGroup {\n  groupId: Long!\n  groupName: String!\n  created: DateTime!\n  machines: [MachineGroup_machinesOutput]!\n}\n\ntype MachineGroup_machinesOutput {\n  machineId: Long!\n}\n\ntype Query {\n  MachineGroup(limit: Int = 10, offset: Int = 0): [MachineGroup!]\n  \"\"\"\n  Returns the sensor temperature for a sensor by id from most recent.\n      Sensor temperature readings are averaged per second.\n  \"\"\"\n  SecReading(sensorid: Long!, limit: Int = 10, offset: Int = 0): [SecReading!]\n  \"Returns the maximum temperature recorded for a given sensor\"\n  SensorMaxTemp(sensorid: Long, limit: Int = 10, offset: Int = 0): [SensorMaxTemp!]\n  SensorReading(limit: Int = 10, offset: Int = 0): [SensorReading!]\n  Sensors(limit: Int = 10, offset: Int = 0): [Sensors!]\n}\n\n\"\"\"\nReturns the sensor temperature for a sensor by id from most recent.\n    Sensor temperature readings are averaged per second.\n\"\"\"\ntype SecReading {\n  sensorid: Long!\n  timeSec: DateTime!\n  timeStart: DateTime!\n  timeEnd: DateTime!\n  temp: Float!\n}\n\n\"Returns the maximum temperature recorded for a given sensor\"\ntype SensorMaxTemp {\n  sensorid: Long!\n  window_time: DateTime!\n  maxTemp: Float!\n}\n\ntype SensorReading {\n  sensorid: Long!\n  time: Long!\n  temperature: Float!\n  humidity: Float!\n  timestamp: DateTime!\n}\n\ntype Sensors {\n  id: Long!\n  machineId: Long!\n  placed: Long!\n  timestamp: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

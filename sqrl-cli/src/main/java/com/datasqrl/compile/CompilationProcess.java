@@ -17,12 +17,14 @@ package com.datasqrl.compile;
 
 import static com.datasqrl.server.openapi.OpenApiService.OPENAPI_JSON_ARTIFACT_NAME_SUFFIX_TEMPLATE;
 
+import com.datasqrl.canonicalizer.NamePath;
 import com.datasqrl.config.GraphqlSourceLoader;
 import com.datasqrl.config.PackageJson;
 import com.datasqrl.config.WorkspacePaths;
 import com.datasqrl.deployment.model.JdbcStatementModel.Type;
 import com.datasqrl.engine.EnginePhysicalPlan.DeploymentArtifact;
 import com.datasqrl.engine.PhysicalPlan;
+import com.datasqrl.engine.database.AnalyticDatabaseEngine;
 import com.datasqrl.engine.database.relational.JdbcPhysicalPlan;
 import com.datasqrl.engine.server.ServerPhysicalPlan;
 import com.datasqrl.engine.stream.flink.FlinkStreamEngine;
@@ -33,8 +35,10 @@ import com.datasqrl.plan.global.PhysicalPlanRewriter;
 import com.datasqrl.plan.validate.ExecutionGoal;
 import com.datasqrl.planner.SqlScriptPlanner;
 import com.datasqrl.planner.Sqrl2FlinkSQLTranslator;
+import com.datasqrl.planner.contract.DataContractStage;
 import com.datasqrl.planner.dag.DAGPlanner;
 import com.datasqrl.planner.dag.plan.MutationDatabase;
+import com.datasqrl.planner.tables.SqrlTableFunction;
 import com.datasqrl.server.ServerModelManager;
 import com.datasqrl.util.ServiceLoaderDiscovery;
 import java.nio.file.Path;
@@ -61,6 +65,7 @@ public class CompilationProcess {
   private final GraphqlSourceLoader graphqlSourceLoader;
   private final ServerModelManager serverModelManager;
   private final ExecutionGoal executionGoal;
+  private final DataContractStage dataContractStage;
   private final ErrorCollector errors;
 
   public Pair<PhysicalPlan, TestPlan> executeCompilation(Optional<Path> testsPath) {
@@ -68,7 +73,8 @@ public class CompilationProcess {
         new Sqrl2FlinkSQLTranslator(
             workspacePaths,
             (FlinkStreamEngine) planner.getStreamStage().engine(),
-            config.getCompilerConfig())) {
+            config.getCompilerConfig(),
+            errors)) {
 
       return executeCompilationInternal(testsPath, environment);
     }
@@ -78,11 +84,20 @@ public class CompilationProcess {
       Optional<Path> testsPath, Sqrl2FlinkSQLTranslator environment) {
 
     planner.planMain(mainScript, Optional.empty(), environment);
+    // The differences between the tables and their data contracts are recorded like tag
+    // violations, so that both are reported together
+    dataContractStage.check(environment);
+    // Tag violations, including those in the tag configuration, are recorded without aborting so
+    // that all of them are reported. Don't optimize or assemble a plan with known errors.
+    errors.abortOnErrors();
     var dagBuilder = planner.getDagBuilder();
     var dag = dagPlanner.optimize(dagBuilder.getDag());
     var physicalPlan = dagPlanner.assemble(dag, environment);
+    // The contracts are generated from the plan, which has the public tables as the engines
+    // store them
+    physicalPlan =
+        physicalPlan.withDataContracts(dataContractStage.generate(dag, physicalPlan, environment));
     var mutationDatabase = physicalPlan.getMutationDatabase(environment);
-    dagWriter.run(dag, planner.getCompleteScript().toString(), mutationDatabase);
 
     TestPlan testPlan = null;
     // There can only be a single server plan
@@ -121,6 +136,9 @@ public class CompilationProcess {
                         String.format(OPENAPI_JSON_ARTIFACT_NAME_SUFFIX_TEMPLATE, api.version()),
                         generatedOpenApi));
           });
+      if (loadResult.inferredSchema().isEmpty()) {
+        warnUnservedEndpoints(serverPlan);
+      }
 
       // create test artifact
       if (executionGoal == ExecutionGoal.TEST) {
@@ -140,6 +158,9 @@ public class CompilationProcess {
     var rewriters = ServiceLoaderDiscovery.getAll(PhysicalPlanRewriter.class);
     physicalPlan = physicalPlan.applyRewriting(rewriters, environment, errors);
 
+    // Write out the DAG after the physical plan is final
+    dagWriter.run(dag, physicalPlan, planner.getCompleteScript().toString(), mutationDatabase);
+
     // Read database file if configured and check compatibility
     mainScript
         .getMutationDatabase()
@@ -150,5 +171,36 @@ public class CompilationProcess {
                         mutationDatabase, compareDb, environment, errors),
                     "The mutation tables defined by the script are not backwards compatible with the provided database. See warnings above for incompatibilities."));
     return Pair.of(physicalPlan, testPlan);
+  }
+
+  /**
+   * Warns about the endpoints that no custom GraphQL schema uses, since they are still computed.
+   * Endpoints on an analytic database, like Iceberg, are left out: such a table is a data product
+   * that other engines read from the catalog, so the API is not its only reader. Postgres tables
+   * exist to serve the API, so a Postgres endpoint is listed even when something reads its view
+   * directly.
+   */
+  private void warnUnservedEndpoints(ServerPhysicalPlan serverPlan) {
+    var unserved =
+        serverPlan.getFunctions().stream()
+            .filter(fn -> !fn.getVisibility().isTest())
+            .filter(
+                fn ->
+                    !(fn.getExecutableQuery().getStage().engine()
+                        instanceof AnalyticDatabaseEngine))
+            .map(SqrlTableFunction::getFullPath)
+            .filter(path -> !serverPlan.getServedFunctions().contains(path))
+            .map(NamePath::getDisplay)
+            .sorted()
+            .toList();
+    if (!unserved.isEmpty()) {
+      errors.warn(
+          "No GraphQL schema uses these endpoints, but they are still computed and written to the"
+              + " database or log: %s. Add them to a schema if the API should serve them. Otherwise,"
+              + " remove them or start their names with `_`. If a table has to stay, because it is"
+              + " a mutation table or a relationship or table function in the schema returns its"
+              + " rows, hint it `/*+no_query*/` instead.",
+          String.join(", ", unserved));
+    }
   }
 }

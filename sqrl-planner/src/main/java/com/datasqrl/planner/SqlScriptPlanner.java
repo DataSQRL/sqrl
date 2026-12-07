@@ -25,7 +25,9 @@ import com.datasqrl.canonicalizer.NamePath;
 import com.datasqrl.config.EngineType;
 import com.datasqrl.config.PackageJson;
 import com.datasqrl.config.SystemBuiltInConnectors;
+import com.datasqrl.engine.EngineFeature;
 import com.datasqrl.engine.log.MutationEngine;
+import com.datasqrl.engine.log.MutationEngine.MutationSettings;
 import com.datasqrl.engine.pipeline.ExecutionPipeline;
 import com.datasqrl.engine.pipeline.ExecutionStage;
 import com.datasqrl.engine.stream.flink.FlinkEngineFactory;
@@ -39,6 +41,8 @@ import com.datasqrl.error.ErrorLocation.FileLocation;
 import com.datasqrl.function.FlinkUdfNsObject;
 import com.datasqrl.io.schema.SchemaConversionResult;
 import com.datasqrl.loaders.FlinkTableNamespaceObject;
+import com.datasqrl.loaders.FlinkTableNamespaceObject.FlinkTable;
+import com.datasqrl.loaders.IncludedScript;
 import com.datasqrl.loaders.ModuleLoader;
 import com.datasqrl.loaders.ModuleLoaderImpl;
 import com.datasqrl.loaders.ModuleLoaders;
@@ -58,8 +62,10 @@ import com.datasqrl.planner.Sqrl2FlinkSQLTranslator.MutationBuilder;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.analyzer.TableOrFunctionAnalysis;
 import com.datasqrl.planner.analyzer.cost.CostModel;
+import com.datasqrl.planner.contract.TableContracts;
 import com.datasqrl.planner.dag.DAGBuilder;
 import com.datasqrl.planner.dag.nodes.ExportNode;
+import com.datasqrl.planner.dag.nodes.PipelineNode;
 import com.datasqrl.planner.dag.nodes.TableFunctionNode;
 import com.datasqrl.planner.dag.nodes.TableNode;
 import com.datasqrl.planner.dag.plan.MutationMetadataExtractor;
@@ -80,10 +86,12 @@ import com.datasqrl.planner.parser.ParsePosUtil;
 import com.datasqrl.planner.parser.ParsedObject;
 import com.datasqrl.planner.parser.ParsedStatement;
 import com.datasqrl.planner.parser.SQLStatement;
+import com.datasqrl.planner.parser.ScriptStatement;
 import com.datasqrl.planner.parser.SqlScriptStatementSplitter;
 import com.datasqrl.planner.parser.SqrlAddColumnStatement;
 import com.datasqrl.planner.parser.SqrlCreateTableStatement;
 import com.datasqrl.planner.parser.SqrlDefinition;
+import com.datasqrl.planner.parser.SqrlDistinctStatement;
 import com.datasqrl.planner.parser.SqrlExportStatement;
 import com.datasqrl.planner.parser.SqrlImportStatement;
 import com.datasqrl.planner.parser.SqrlNextBatch;
@@ -95,9 +103,12 @@ import com.datasqrl.planner.parser.SqrlTableFunctionStatement;
 import com.datasqrl.planner.parser.SqrlTableFunctionStatement.ParsedArgument;
 import com.datasqrl.planner.parser.StackableStatement;
 import com.datasqrl.planner.parser.StatementParserException;
+import com.datasqrl.planner.parser.UnparsedStatement;
 import com.datasqrl.planner.tables.AccessVisibility;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
+import com.datasqrl.planner.tables.SourceSinkTableAnalysis;
 import com.datasqrl.planner.tables.SqrlTableFunction;
+import com.datasqrl.planner.util.Documented.Documentation;
 import com.datasqrl.planner.util.SqlScriptPlannerUtil;
 import com.datasqrl.planner.util.SqlScriptWriter;
 import com.datasqrl.planner.util.SqlTableNameExtractor;
@@ -106,9 +117,7 @@ import com.datasqrl.util.FunctionUtil;
 import com.google.common.base.Preconditions;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -118,10 +127,13 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.Setter;
+import lombok.With;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeField;
 import org.apache.calcite.schema.FunctionParameter;
@@ -130,13 +142,13 @@ import org.apache.commons.lang3.Strings;
 import org.apache.flink.sql.parser.ddl.catalog.SqlCreateCatalog;
 import org.apache.flink.sql.parser.ddl.table.SqlAlterTable;
 import org.apache.flink.sql.parser.ddl.table.SqlCreateTable;
+import org.apache.flink.sql.parser.ddl.table.SqlCreateTableLike;
 import org.apache.flink.sql.parser.ddl.table.SqlDropTable;
 import org.apache.flink.sql.parser.ddl.view.SqlAlterView;
 import org.apache.flink.sql.parser.ddl.view.SqlAlterViewAs;
 import org.apache.flink.sql.parser.ddl.view.SqlCreateView;
 import org.apache.flink.sql.parser.ddl.view.SqlDropView;
 import org.apache.flink.sql.parser.dml.RichSqlInsert;
-import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.functions.UserDefinedFunction;
 import org.springframework.context.annotation.Lazy;
@@ -163,8 +175,8 @@ public class SqlScriptPlanner {
 
   private final ErrorCollector errorCollector;
 
-  /** Tables that failed to plan, whose dependent statements are skipped */
-  private final FailedTables failedTables = new FailedTables();
+  /** Where every created table is registered, so that its data contract is applied to it */
+  private final TableContracts tableContracts;
 
   /** Used to assemble the full script with imports as a string */
   @Getter private final SqlScriptWriter completeScript;
@@ -183,6 +195,9 @@ public class SqlScriptPlanner {
   /** Manages the context of the script that is processed, adjusted for imports */
   private ScriptContext scriptContext;
 
+  /** The hints and doc string of the last table definition, which column expressions extend */
+  private HintsAndDoc tableDefinitionHintsAndDoc = HintsAndDoc.EMPTY;
+
   /** Notified of the planned statements, tables and queries, e.g. for a language server */
   @Setter private PlannerListener listener = PlannerListener.NONE;
 
@@ -192,10 +207,19 @@ public class SqlScriptPlanner {
       SqrlStatementParser sqrlParser,
       PackageJson packageJson,
       ExecutionPipeline pipeline,
-      ExecutionGoal executionGoal) {
+      ExecutionGoal executionGoal,
+      TableContracts tableContracts) {
     this.errorCollector = errorCollector;
+    this.tableContracts = tableContracts;
     this.completeScript = new SqlScriptWriter();
-    this.scriptContext = new ScriptContext(moduleLoaders, FLINK_DEFAULT_DATABASE, true);
+    this.scriptContext =
+        new ScriptContext(
+            moduleLoaders,
+            FLINK_DEFAULT_DATABASE,
+            true,
+            Optional.empty(),
+            new FailedObjects(),
+            Optional.empty());
     this.sqrlParser = sqrlParser;
     this.packageJson = packageJson;
     this.pipeline = pipeline;
@@ -242,100 +266,51 @@ public class SqlScriptPlanner {
       Sqrl2FlinkSQLTranslator sqrlEnv) {
 
     var scriptErrors = errorCollector.withScript(mainScript.getPath(), mainScript.getContent());
+    scriptContext = scriptContext.withScriptPath(mainScript.getPath());
     var parsedScript = sqrlParser.parseScript(mainScript.getContent(), scriptErrors);
+    var failures = scriptContext.failures();
     sqrlEnv.setListener(listener);
     List<StackableStatement> statementStack = new ArrayList<>();
-    // Statements that failed to parse are skipped, the rest are still planned to report all errors
-    CollectedException firstError = parsedScript.firstError().orElse(null);
-    var unparsedStatements = new ArrayDeque<>(parsedScript.unparsedStatements());
+    // A statement that fails to parse or plan is skipped and the rest are still planned, so that
+    // all errors are reported. The script fails with the first one after the loop
+    RuntimeException firstError = parsedScript.firstError().orElse(null);
 
-    for (ParsedStatement sourceStmt : parsedScript.statements()) {
+    for (ScriptStatement scriptStatement : parsedScript.statements()) {
+      if (scriptStatement instanceof UnparsedStatement unparsed) {
+        // Its error is already reported. Like a statement that failed to plan, it ends the
+        // statement stack, unless it adds a column
+        var objects = StatementObjects.ofUnparsed(unparsed.source().get());
+        failures.record(objects);
+        if (!objects.addsColumn()) {
+          statementStack = new ArrayList<>();
+        }
+        continue;
+      }
+      var sourceStmt = (ParsedStatement) scriptStatement;
       var statement = sourceStmt.statement();
       var lineErrors = scriptErrors.atFile(statement.getFileLocation());
       var sqlStatement = statement.get();
-      recordUnparsedStatements(unparsedStatements, statement.getFileLocation());
+      var objects = StatementObjects.of(sqlStatement, sqrlEnv::parseSQL);
 
-      if (failedTables.isContextFailed()
-          || failedTables.isDependent(
-              sqlStatement,
-              sourceStmt.source(),
-              failedTableNamespace(),
-              path -> isDefined(path, sqrlEnv))) {
-        // Its errors would only be knock-on errors of a failed table or USE statement, which is
+      if (failures.isContextFailed()
+          || failures.isDependent(objects, path -> isDefined(path, sqrlEnv))) {
+        // Its errors would only be knock-on errors of a failed object or USE statement, which is
         // already reported
-        failedTables.recordSkipped(sqlStatement, sourceStmt.source(), failedTableNamespace());
+        failures.record(objects);
         statementStack = stackAfterFailure(sqlStatement, statementStack);
         continue;
       }
-      var failuresBefore = failedTables.size();
-
+      var failuresBefore = failures.mark();
       listener.statementStarted(sourceStmt, lineErrors.getLocation());
       try {
-        try {
-          planStatement(sqlStatement, statementStack, inheritedHints, sqrlEnv, lineErrors);
-
-        } catch (CollectedException | CancellationException e) {
-          // Already reported, or a listener stopped planning, e.g. for an outdated check
-          throw e;
-
-        } catch (NoLocationStatementParserException e) {
-          FileLocation location;
-          if (sqlStatement instanceof SqrlStatement sqrlStmt) {
-            location = sqrlStmt.getDefaultLocation();
-          } else {
-            location = statement.getFileLocation();
-          }
-
-          throw lineErrors.handle(new StatementParserException(location, e));
-
-        } catch (Throwable e) {
-          if (e instanceof VirtualMachineError vmError) {
-            // E.g. out of memory, so stop planning instead of planning the remaining statements
-            throw vmError;
-          }
-          if (failedTables.isKnockOnError(e, failedTableNamespace())) {
-            // It uses a table, column or function that failed, whose error is already reported
-            failedTables.recordSkipped(sqlStatement, sourceStmt.source(), failedTableNamespace());
-            statementStack = stackAfterFailure(sqlStatement, statementStack);
-            continue;
-          }
-          // Map errors from the Flink parser/planner by adjusting the line numbers
-          var converted = ParsePosUtil.convertFlinkParserException(e);
-          if (converted.isPresent()) {
-            var msgLocation = converted.get();
-            scriptErrors
-                .atFile(
-                    statement
-                        .getFileLocation()
-                        .add(sqlStatement.mapSqlLocation(msgLocation.location())))
-                .fatal("%s", msgLocation.message());
-          }
-          if (e instanceof ValidationException) {
-            if (e.getCause() != null && e.getCause() != e) {
-              e = e.getCause();
-            }
-          }
-
-          // Print stack trace for unknown exceptions
-          if (e.getMessage() == null
-              || e instanceof IllegalStateException
-              || e instanceof NullPointerException) {
-            e.printStackTrace();
-          }
-          // Use registered error handlers
-          throw lineErrors.handle(e);
-        }
-
-      } catch (CollectedException e) {
-        // The error is already in the collector: keep planning the remaining statements so that
-        // all errors are reported, and fail with the first one after the loop
-        failedTables.recordFailure(
-            sqlStatement,
-            sourceStmt.source(),
-            failedTables.size() > failuresBefore,
-            failedTableNamespace());
+        planStatement(sqlStatement, statementStack, inheritedHints, sqrlEnv, lineErrors);
+      } catch (CancellationException e) {
+        // A listener stopped planning, e.g. for an outdated check
+        throw e;
+      } catch (Throwable e) {
+        var error = recordFailure(e, statement, objects, failuresBefore, lineErrors);
         if (firstError == null) {
-          firstError = e;
+          firstError = error.orElse(null);
         }
         statementStack = stackAfterFailure(sqlStatement, statementStack);
         continue;
@@ -366,15 +341,54 @@ public class SqlScriptPlanner {
   }
 
   /**
-   * Records the statements that failed to parse before the location, in the order of the script, so
-   * that the knock-on errors of the tables they define are not reported.
+   * Records a statement that failed to plan. Its error is reported, unless it is a knock-on error
+   * of an object that failed, whose error is already reported.
+   *
+   * @param failuresBefore the mark of the failures before the statement was planned
+   * @param errors the errors at the location of the statement
+   * @return the reported error, or empty for a knock-on error
    */
-  private void recordUnparsedStatements(
-      Deque<ParsedObject<String>> unparsedStatements, FileLocation location) {
-    while (!unparsedStatements.isEmpty()
-        && isBefore(unparsedStatements.peek().getFileLocation(), location)) {
-      failedTables.recordUnparsed(unparsedStatements.poll().get(), failedTableNamespace());
+  private Optional<RuntimeException> recordFailure(
+      Throwable e,
+      ParsedObject<SQLStatement> statement,
+      StatementObjects objects,
+      int failuresBefore,
+      ErrorCollector errors) {
+    if (e instanceof VirtualMachineError vmError) {
+      // E.g. out of memory, so stop planning instead of planning the remaining statements
+      throw vmError;
     }
+    var failures = scriptContext.failures();
+    if (!(e instanceof CollectedException) && failures.isKnockOnError(e)) {
+      failures.record(objects);
+      return Optional.empty();
+    }
+
+    var error = reportStatementError(e, statement, errors);
+    if (!failures.recordedSince(failuresBefore)) {
+      // Unless planning it recorded which of its objects failed, e.g. those of an imported script
+      failures.record(objects);
+    }
+    return Optional.of(error);
+  }
+
+  /**
+   * Reports an error of planning a statement at its position in the script.
+   *
+   * @param errors the errors at the location of the statement
+   * @return the reported error
+   */
+  private static RuntimeException reportStatementError(
+      Throwable e, ParsedObject<SQLStatement> statement, ErrorCollector errors) {
+    var sqlStatement = statement.get();
+    if (e instanceof NoLocationStatementParserException noLocation) {
+      var location =
+          sqlStatement instanceof SqrlStatement sqrlStmt
+              ? sqrlStmt.getDefaultLocation()
+              : statement.getFileLocation();
+      return errors.handle(new StatementParserException(location, noLocation));
+    }
+    return ParsePosUtil.reportError(errors, e, sqlStatement::mapSqlLocation);
   }
 
   /** Whether a table, as written in a statement (e.g. {@code sources.Orders}), is defined */
@@ -383,11 +397,6 @@ public class SqlScriptPlanner {
     return identifier != null
         && (dagBuilder.getNode(identifier).isPresent()
             || sqrlEnv.getTableLookup().lookupSourceTable(identifier) != null);
-  }
-
-  private static boolean isBefore(FileLocation location, FileLocation other) {
-    return location.line() < other.line()
-        || (location.line() == other.line() && location.offset() < other.offset());
   }
 
   /**
@@ -416,25 +425,14 @@ public class SqlScriptPlanner {
       Optional<PlannerHints> inheritedHints,
       Sqrl2FlinkSQLTranslator sqrlEnv,
       ErrorCollector errors) {
-    var hintsAndDocs =
-        stmt instanceof SqrlStatement statement
-            ? getHintsAndDoc(statement, inheritedHints, errors)
-            : HintsAndDoc.EMPTY;
+    var hintsAndDocs = getStatementHintsAndDoc(stmt, inheritedHints, sqrlEnv, errors);
     var hints = hintsAndDocs.hints();
     if (stmt instanceof SqrlImportStatement statement) {
       addImport(statement, hintsAndDocs, sqrlEnv, errors);
     } else if (stmt instanceof SqrlExportStatement statement) {
-      addExport(statement, sqrlEnv);
+      addExport(statement, sqrlEnv, errors);
     } else if (stmt instanceof SqrlCreateTableStatement statement) {
-      sqrlEnv
-          .createTable(
-              statement.toSql(),
-              getMutationBuilder(hintsAndDocs),
-              scriptContext.mainModuleLoader().getSchemaLoader(),
-              hintsAndDocs)
-          .ifPresent(
-              tableAnalysis ->
-                  addSourceToDag(tableAnalysis, hintsAndDocs, sqrlEnv, errors.getLocation()));
+      addCreateTable(statement.toSql(), hintsAndDocs, sqrlEnv, errors);
     } else if (stmt instanceof SqrlDefinition sqrlDef) {
       var access = sqrlDef.getAccess();
       var tablePath = sqrlDef.getPath();
@@ -467,8 +465,20 @@ public class SqlScriptPlanner {
               || (shouldExcludeTestTable(hints))
               || (hints.isWorkload() && !(hints.isTest() && executionGoal == ExecutionGoal.TEST));
 
+      // The deployment of a standalone include writes the subscriptions that it exposes, also when
+      // this project does not expose them, e.g. for a script that it does not import inline
+      var subscribingInclude =
+          !isHidden && access == AccessModifier.SUBSCRIPTION
+              ? scriptContext
+                  .includedScript()
+                  .filter(IncludedScript::exposesSubscriptions)
+                  .map(IncludedScript::include)
+              : Optional.<String>empty();
+
       // Ignore any hidden table
       access = adjustAccess(isHidden ? AccessModifier.NONE : access);
+      // Tables in the API must declare their tags, but test tables are never deployed
+      var mustDeclareTags = !isHidden && !hints.isTest();
 
       var originalSql = sqrlDef.toSql(sqrlEnv, statementStack);
       // Relationships and Table functions require special handling
@@ -600,6 +610,7 @@ public class SqlScriptPlanner {
                   passthroughStmt.getReturnType(),
                   fromTables,
                   hintsAndDocs,
+                  mustDeclareTags && !tblFnStmt.isRelationship(),
                   errors);
         } else {
           fnBuilder =
@@ -609,6 +620,7 @@ public class SqlScriptPlanner {
                   new ArrayList<>(arguments.values()),
                   argumentIndexMap,
                   hintsAndDocs,
+                  mustDeclareTags && !tblFnStmt.isRelationship(),
                   errors);
         }
         fnBuilder.fullPath(tblFnStmt.getPath());
@@ -629,17 +641,32 @@ public class SqlScriptPlanner {
         if (!fn.getVisibility().isAccessOnly()) {
           sqrlEnv.registerSqrlTableFunction(fn);
         }
+        // The log engine serves a subscription function from the table that it reads
+        markSubscribedBy(
+            subscribingInclude,
+            fn.getFunctionAnalysis().getFromTables().stream()
+                .flatMap(table -> dagBuilder.getNode(table.getIdentifier()).stream()));
       } else {
         var visibility = new AccessVisibility(access, hints.isTest(), true, isHidden);
 
         if (!shouldExcludeTestTable(hints)) {
-          addTableToDag(
-              sqrlEnv.addView(originalSql, hintsAndDocs, errors),
-              hintsAndDocs,
-              visibility,
-              false,
-              sqrlEnv,
-              errors.getLocation());
+          if (sqrlDef instanceof SqrlDistinctStatement) {
+            // The view is added from SQL that toSql generated from the plan of the statement. The
+            // listener got the query of the statement when toSql validated it
+            sqrlEnv.setListener(PlannerListener.NONE);
+          }
+          try {
+            addViewToDag(
+                originalSql,
+                hintsAndDocs,
+                mustDeclareTags,
+                visibility,
+                subscribingInclude,
+                errors,
+                sqrlEnv);
+          } finally {
+            sqrlEnv.setListener(listener);
+          }
         }
       }
     } else if (stmt instanceof SqrlNextBatch) {
@@ -655,26 +682,20 @@ public class SqlScriptPlanner {
     } else if (stmt instanceof FlinkSQLStatement flinkStmt) {
       var node = sqrlEnv.parseSQL(flinkStmt.sql().get());
       if (node instanceof SqlCreateView || node instanceof SqlAlterViewAs) {
-        // plan like other definitions from above
+        // plan like other definitions from above, but a Flink SQL statement has no doc string to
+        // declare its tags in, so the view only inherits them
         var visibility =
             new AccessVisibility(adjustAccess(AccessModifier.QUERY), false, true, false);
-        addTableToDag(
-            sqrlEnv.addView(flinkStmt.sql().get(), hintsAndDocs, errors),
+        addViewToDag(
+            flinkStmt.sql().get(),
             hintsAndDocs,
-            visibility,
             false,
-            sqrlEnv,
-            errors.getLocation());
+            visibility,
+            Optional.empty(),
+            errors,
+            sqrlEnv);
       } else if (node instanceof SqlCreateTable) {
-        sqrlEnv
-            .createTable(
-                flinkStmt.sql().get(),
-                getMutationBuilder(hintsAndDocs),
-                scriptContext.mainModuleLoader().getSchemaLoader(),
-                hintsAndDocs)
-            .ifPresent(
-                tableAnalysis ->
-                    addSourceToDag(tableAnalysis, hintsAndDocs, sqrlEnv, errors.getLocation()));
+        addCreateTable(flinkStmt.sql().get(), hintsAndDocs, sqrlEnv, errors);
       } else if (node instanceof RichSqlInsert insert) {
         addInsert(insert, hintsAndDocs, sqrlEnv, errors);
       } else if (node instanceof SqlAlterTable || node instanceof SqlAlterView) {
@@ -693,18 +714,81 @@ public class SqlScriptPlanner {
     }
   }
 
+  /**
+   * The hints and doc string of a statement. A column expression extends the table definition it
+   * follows, so it keeps the hints and doc string of the definition.
+   */
+  private HintsAndDoc getStatementHintsAndDoc(
+      SQLStatement stmt,
+      Optional<PlannerHints> inheritedHints,
+      Sqrl2FlinkSQLTranslator sqrlEnv,
+      ErrorCollector errors) {
+
+    var hintsAndDoc = HintsAndDoc.EMPTY;
+    if (stmt instanceof SqrlAddColumnStatement statement) {
+      hintsAndDoc =
+          getHintsAndDoc(
+                  statement, Optional.of(tableDefinitionHintsAndDoc.hints()), sqrlEnv, errors)
+              .updateDocsIfAbsent(tableDefinitionHintsAndDoc.doc());
+
+    } else if (stmt instanceof SqrlStatement statement) {
+      hintsAndDoc = getHintsAndDoc(statement, inheritedHints, sqrlEnv, errors);
+    }
+
+    if (stmt instanceof StackableStatement) {
+      tableDefinitionHintsAndDoc = hintsAndDoc;
+    }
+
+    return hintsAndDoc;
+  }
+
+  /**
+   * Adds a view to Flink and its table to the DAG. If the table fails before it is in the DAG, its
+   * view is removed again, so that the statements that use it fail as knock-on errors instead of
+   * being planned on a table that is not in the DAG.
+   */
+  private void addViewToDag(
+      String viewSql,
+      HintsAndDoc hintsAndDoc,
+      boolean mustDeclareTags,
+      AccessVisibility visibility,
+      Optional<String> subscribingInclude,
+      ErrorCollector errors,
+      Sqrl2FlinkSQLTranslator sqrlEnv) {
+
+    var tableAnalysis = sqrlEnv.addView(viewSql, hintsAndDoc, mustDeclareTags, errors);
+    try {
+      addTableToDag(
+          tableAnalysis,
+          hintsAndDoc,
+          hintsAndDoc.getDocumentation(),
+          visibility,
+          subscribingInclude,
+          false,
+          sqrlEnv,
+          errors.getLocation());
+    } catch (RuntimeException e) {
+      // Unlike a new table, a column replaces the view of a table that is in the DAG
+      if (dagBuilder.getNode(tableAnalysis.getIdentifier()).isEmpty()) {
+        sqrlEnv.removeFailedView(tableAnalysis.getObjectIdentifier(), e);
+      }
+      throw e;
+    }
+  }
+
+  /** Parses the hints and doc string of a statement and validates the tags in the doc string. */
   private HintsAndDoc getHintsAndDoc(
-      SqrlStatement statement, Optional<PlannerHints> inheritedHints, ErrorCollector errors) {
+      SqrlStatement statement,
+      Optional<PlannerHints> inheritedHints,
+      Sqrl2FlinkSQLTranslator sqrlEnv,
+      ErrorCollector errors) {
+
     var comments = statement.getComments();
     var hints = PlannerHints.from(comments, inheritedHints, errors);
-    var documentation =
-        comments.documentation().isEmpty()
-            ? Optional.<String>empty()
-            : Optional.of(
-                comments.documentation().stream()
-                    .map(ParsedObject::get)
-                    .map(String::trim)
-                    .collect(Collectors.joining("\n")));
+    var documentation = comments.docString();
+
+    documentation.ifPresent(doc -> sqrlEnv.getTagAnalyzer().validateTags(doc, errors));
+
     return new HintsAndDoc(hints, documentation);
   }
 
@@ -748,7 +832,7 @@ public class SqlScriptPlanner {
    */
   private Map<ExecutionStage, StageAnalysis> getStageAnalysis(
       TableAnalysis tableAnalysis, List<ExecutionStage> availableStages) {
-    Map<ExecutionStage, StageAnalysis> stageAnalysis = new HashMap<>();
+    Map<ExecutionStage, StageAnalysis> stageAnalysis = new LinkedHashMap<>();
     for (ExecutionStage executionStage : availableStages) {
       List<EngineCapability> unsupported =
           tableAnalysis.getRequiredCapabilities().stream()
@@ -862,7 +946,79 @@ public class SqlScriptPlanner {
             false,
             true,
             isHidden);
-    addTableToDag(tableAnalysis, hintsAndDoc, visibility, true, sqrlEnv, location);
+
+    // The analysis of a created table has its documentation: the doc string, or the one of the
+    // table its LIKE clause copies, with the column comments
+    addTableToDag(
+        tableAnalysis,
+        hintsAndDoc,
+        tableAnalysis.getDocumentation(),
+        visibility,
+        Optional.empty(),
+        true,
+        sqrlEnv,
+        location);
+  }
+
+  /** Plans a {@code CREATE TABLE} statement of the script that is planned. */
+  private void addCreateTable(
+      String createTableSql,
+      HintsAndDoc hintsAndDocs,
+      Sqrl2FlinkSQLTranslator sqrlEnv,
+      ErrorCollector errors) {
+
+    var created =
+        sqrlEnv.createTable(
+            createTableSql,
+            getMutationBuilder(hintsAndDocs),
+            scriptContext.mainModuleLoader().getSchemaLoader(),
+            hintsAndDocs,
+            errors);
+    registerCreatedTable(created, scriptContext.scriptPath(), sqrlEnv);
+    created
+        .sourceView()
+        .ifPresent(
+            tableAnalysis ->
+                addSourceToDag(tableAnalysis, hintsAndDocs, sqrlEnv, errors.getLocation()));
+  }
+
+  /**
+   * Registers a created table with the file whose statement defines it, so that the data contract
+   * next to that file is applied to the table.
+   */
+  private void registerCreatedTable(
+      AddTableResult created, Optional<Path> definingFile, Sqrl2FlinkSQLTranslator sqrlEnv) {
+
+    var extendedTable =
+        created.createdTable() instanceof SqlCreateTableLike likeTable
+            ? Optional.of(sqrlEnv.qualifyIdentifier(likeTable.getTableLike().getSourceTable()))
+            : Optional.<ObjectIdentifier>empty();
+
+    tableContracts.register(created, definingFile, extendedTable);
+  }
+
+  /**
+   * Validates that a created table declares the tags of the data that is written into it. A table
+   * with a data contract must always declare them, since the contract lists the tags of its table.
+   * For the other tables see {@link Sqrl2FlinkSQLTranslator#checkWriteTags}.
+   */
+  private void checkWriteTags(
+      ObjectIdentifier sinkTableId,
+      List<? extends TableOrFunctionAnalysis> inputs,
+      Sqrl2FlinkSQLTranslator sqrlEnv,
+      ErrorCollector errors) {
+
+    var contractTable =
+        tableContracts.get(sinkTableId).filter(table -> table.contract().isPresent());
+
+    if (contractTable.isPresent()) {
+      var table = contractTable.get();
+      sqrlEnv
+          .getTagAnalyzer()
+          .checkWrite(table.name(), table.created().tableAnalysis().getTags(), inputs, errors);
+    } else {
+      sqrlEnv.checkWriteTags(sinkTableId, inputs, errors);
+    }
   }
 
   /**
@@ -870,15 +1026,20 @@ public class SqlScriptPlanner {
    * and provided hints.
    *
    * @param tableAnalysis
-   * @param hintsAndDoc
+   * @param hintsAndDoc the hints and doc string of the statement that defines the table
+   * @param documentation the documentation of the table's access function
    * @param visibility
+   * @param subscribingInclude the standalone include whose script declares the table as a
+   *     subscription, or empty
    * @param sqrlEnv
    * @param location where the table is defined
    */
   private void addTableToDag(
       TableAnalysis tableAnalysis,
       HintsAndDoc hintsAndDoc,
+      Documentation documentation,
       AccessVisibility visibility,
+      Optional<String> subscribingInclude,
       boolean isSource,
       Sqrl2FlinkSQLTranslator sqrlEnv,
       ErrorLocation location) {
@@ -896,6 +1057,10 @@ public class SqlScriptPlanner {
 
     // Figure out if and what type of access function we should add for this table
     var queryByHint = hintsAndDoc.hints().getQueryByHint();
+    if (queryByHint.filter(NoQueryHint.class::isInstance).isEmpty()) {
+      // Without an access function, the include does not subscribe to the table either
+      markSubscribedBy(subscribingInclude, Stream.of(tableNode));
+    }
     if (visibility.isEndpoint()) { // only add function if this table is an endpoint
       var relBuilder = sqrlEnv.getTableScan(tableAnalysis.getObjectIdentifier());
       List<FunctionParameter> parameters = List.of();
@@ -923,7 +1088,7 @@ public class SqlScriptPlanner {
               scriptContext.toIdentifier(fnName), relBuilder.build(), parameters, tableAnalysis);
       fnBuilder.fullPath(NamePath.of(tableName));
       fnBuilder.visibility(visibility);
-      fnBuilder.documentation(hintsAndDoc.getDocumentation());
+      fnBuilder.documentation(documentation);
       fnBuilder.cacheDuration(getCacheDuration(hintsAndDoc));
       addFunctionToDag(
           fnBuilder.build(), hintsAndDoc.dropHints()); // hints don't apply to the function access
@@ -996,21 +1161,22 @@ public class SqlScriptPlanner {
       // For multiple imports, the alias serves as a prefix.
       Function<String, String> nameModifier =
           alias.isPresent() ? name -> alias.get() + name : Function.identity();
+      var failures = scriptContext.failures();
       RuntimeException firstError = null;
       for (var namespaceObject : module.getNamespaceObjects()) {
-        var failuresBefore = failedTables.size();
+        var failuresBefore = failures.mark();
         try {
           addImport(namespaceObject, nameModifier, hintsAndDoc, sqrlEnv);
         } catch (CancellationException e) {
           throw e;
         } catch (RuntimeException e) {
           // Import the other objects, so that the statements that use them are still planned
-          if (failedTables.size() == failuresBefore) {
-            failedTables.recordImported(
-                nameModifier.apply(namespaceObject.name().getDisplay()), failedTableNamespace());
+          if (!failures.recordedSince(failuresBefore)) {
+            failures.recordImported(nameModifier.apply(namespaceObject.name().getDisplay()));
           }
+          var error = ParsePosUtil.reportError(errors, e, UnaryOperator.identity());
           if (firstError == null) {
-            firstError = e instanceof CollectedException ? e : errors.handle(e);
+            firstError = error;
           }
         }
       }
@@ -1054,22 +1220,31 @@ public class SqlScriptPlanner {
               .map(
                   statement ->
                       getHintsAndDoc(
-                          statement, Optional.of(hintsAndDoc.hints()), flinkTable.errorCollector()))
+                          statement,
+                          Optional.of(hintsAndDoc.hints()),
+                          sqrlEnv,
+                          flinkTable.errorCollector()))
               .orElse(hintsAndDoc);
       try {
-        var tableAnalysis =
+        var created =
             sqrlEnv.createTableWithSchema(
                 importNameModifier,
                 flinkTable.sqlCreateTable,
                 flinkTable.schemaLoader(),
-                getMutationBuilder(importedHintsAndDoc),
-                importedHintsAndDoc);
-        importedHintsAndDoc.hints().updateColumnNamesHints(tableAnalysis::getField);
+                getMutationBuilder(
+                    importedHintsAndDoc,
+                    scriptContext.isRootContext(),
+                    getStandaloneInclude(object.table())),
+                importedHintsAndDoc,
+                flinkTable.errorCollector());
+        registerCreatedTable(created, Optional.of(flinkTable.sourcePath()), sqrlEnv);
+        var tableAnalysis = created.sourceView().orElseThrow();
+        importedHintsAndDoc.hints().updateColumnNamesHints(tableAnalysis.getRowType());
         addSourceToDag(
             tableAnalysis, importedHintsAndDoc, sqrlEnv, flinkTable.errorCollector().getLocation());
         completeScript.append(tableAnalysis.getOriginalSql());
       } catch (Throwable e) {
-        throw handleTableError(flinkTable.errorCollector, e);
+        throw ParsePosUtil.reportError(flinkTable.errorCollector, e, UnaryOperator.identity());
       }
     } else if (nsObject instanceof FlinkUdfNsObject fnsObject) {
       Preconditions.checkArgument(
@@ -1081,11 +1256,13 @@ public class SqlScriptPlanner {
       completeScript.append(sqlNode);
     } else if (nsObject instanceof ScriptNamespaceObject scriptObject) {
       final ScriptContext priorContext = scriptContext;
+      var script = scriptObject.getScript();
       scriptContext =
           priorContext.fromImport(
               scriptObject.getModuleLoader(),
               scriptObject.isInline(),
-              importNameModifier.apply(scriptObject.name().getDisplay()));
+              importNameModifier.apply(scriptObject.name().getDisplay()),
+              script.getPath());
 
       if (priorContext.hasDifferentDatabase(scriptContext)) {
         // Switch DB
@@ -1097,15 +1274,10 @@ public class SqlScriptPlanner {
           hintsAndDoc.hints().isEmpty()
               ? Optional.<PlannerHints>empty()
               : Optional.of(hintsAndDoc.hints());
-      var contextFailed = failedTables.isContextFailed();
       try {
-        planMain(scriptObject.getScript(), hints, sqrlEnv);
+        planMain(script, hints, sqrlEnv);
       } finally {
         // Restore the context even on errors, since planning continues with the next statement
-        if (!scriptObject.isInline()) {
-          // The script used catalogs and databases of its own, unlike one that is imported inline
-          failedTables.restoreContextFailed(contextFailed);
-        }
         if (priorContext.hasDifferentDatabase(scriptContext)) {
           // Switch it back
           var stmts = sqrlEnv.setDatabase(priorContext.databaseName(), true);
@@ -1118,46 +1290,79 @@ public class SqlScriptPlanner {
     }
   }
 
-  /** The namespace of the tables of the script that is planned, null for the main script. */
-  private String failedTableNamespace() {
-    return scriptContext.isRootContext() ? null : scriptContext.databaseName();
-  }
-
-  /**
-   * Handles an error for a table that is defined in another file, mapping the position of Flink
-   * errors to the location of the table definition in that file.
-   */
-  private static RuntimeException handleTableError(ErrorCollector errors, Throwable e) {
-    if (e instanceof VirtualMachineError vmError) {
-      // E.g. out of memory, so stop planning instead of planning the remaining statements
-      throw vmError;
-    }
-    if (e instanceof CollectedException collected) {
-      return collected;
-    }
-    var converted = ParsePosUtil.convertFlinkParserException(e);
-    if (converted.isEmpty()) {
-      return errors.handle(e);
-    }
-    var location = errors.getLocation();
-    var base = location.hasFile() ? location.getFileLocation() : FileLocation.START;
-    return errors
-        .atFile(base.add(converted.get().location()))
-        .exception("%s", converted.get().message());
+  private Optional<String> getStandaloneInclude(FlinkTable table) {
+    return scriptContext.moduleLoaders().getStandaloneInclude(table.scriptPath());
   }
 
   /** Provides connector settings for CREATE TABLE statements managed by a configured engine. */
   private Optional<MutationBuilder> getMutationBuilder(HintsAndDoc hintsAndDoc) {
-    return getMutationBuilder(hintsAndDoc, scriptContext.isRootContext());
+    return getMutationBuilder(
+        hintsAndDoc,
+        scriptContext.isRootContext(),
+        scriptContext.includedScript().map(IncludedScript::include));
+  }
+
+  private Optional<ExecutionStage> getMutationStage(HintsAndDoc hintsAndDoc) {
+    return hintsAndDoc
+        .hints()
+        .getHint(EngineHint.class)
+        .flatMap(engineHint -> pipeline.getStage(engineHint.getStageNames().get(0)));
+  }
+
+  /**
+   * Records that the deployment of a standalone include subscribes to the given tables, so that the
+   * DAG planner reads them where that deployment writes them, instead of writing them again.
+   */
+  private static void markSubscribedBy(
+      Optional<String> standaloneInclude, Stream<? extends PipelineNode> tables) {
+
+    standaloneInclude.ifPresent(
+        include ->
+            tables
+                .filter(TableNode.class::isInstance)
+                .forEach(table -> ((TableNode) table).markSubscribedBy(include)));
+  }
+
+  /**
+   * Returns whether the deployment of the standalone include that the current script belongs to
+   * runs a statement of the script that writes into a sink that the deployments share, and reports
+   * a notice if so. The current project then skips the statement, so that the sink is not written
+   * twice.
+   */
+  private boolean isRunByStandaloneInclude(boolean sharedSink, ErrorCollector errors) {
+    var include =
+        scriptContext
+            .includedScript()
+            .filter(script -> sharedSink && script.runsStatements())
+            .map(IncludedScript::include);
+
+    include.ifPresent(
+        name ->
+            errors.notice(
+                "This project skips the statement, since the deployment of the standalone include"
+                    + " '%s' runs it and writes into the same sink",
+                name));
+
+    return include.isPresent();
+  }
+
+  /** The deployments share the tables of an engine that supports it, e.g. Kafka topics. */
+  private static boolean isShared(ExecutionStage stage) {
+    return stage.supportsFeature(EngineFeature.SHARED_WITH_STANDALONE_INCLUDES);
+  }
+
+  /**
+   * The deployments share an external table, i.e. a table with a connector, and an internal table
+   * of an engine whose tables they share.
+   */
+  private static boolean isShared(SourceSinkTableAnalysis table) {
+    var mutation = table.mutationDefinition();
+    return mutation == null || isShared(mutation.getStage());
   }
 
   private Optional<MutationBuilder> getMutationBuilder(
-      HintsAndDoc hintsAndDoc, boolean generateAccess) {
-    var mutationStage =
-        hintsAndDoc
-            .hints()
-            .getHint(EngineHint.class)
-            .flatMap(engineHint -> pipeline.getStage(engineHint.getStageNames().get(0)));
+      HintsAndDoc hintsAndDoc, boolean generateAccess, Optional<String> standaloneInclude) {
+    var mutationStage = getMutationStage(hintsAndDoc);
 
     if (mutationStage.isEmpty()) {
       return Optional.empty();
@@ -1180,17 +1385,19 @@ public class SqlScriptPlanner {
                   .getHint(MutationInsertHint.class)
                   .map(MutationInsertHint::getInsertType)
                   .orElse(MutationInsertType.SINGLE);
+          mutationBuilder.partitionKey(tableBuilder.getPartition());
           mutationBuilder.createTable(
               mutationEngine.createMutation(
                   mutationStage.get(),
                   origTableName,
                   tableBuilder,
                   dataType,
-                  insertType,
-                  hintsAndDoc.hints().getHint(TtlHint.class).flatMap(TtlHint::getTtl)));
+                  new MutationSettings(
+                      insertType,
+                      hintsAndDoc.hints().getHint(TtlHint.class).flatMap(TtlHint::getTtl),
+                      standaloneInclude)));
           mutationBuilder.name(Name.system(origTableName));
           mutationBuilder.insertType(insertType);
-          mutationBuilder.documentation(hintsAndDoc.getDocumentation());
           mutationBuilder.tableBuilder(tableBuilder);
           // UUID and TIMESTAMP are special cases
           tableBuilder
@@ -1205,8 +1412,10 @@ public class SqlScriptPlanner {
    *
    * @param exportStmt
    * @param sqrlEnv
+   * @param errors the errors of the statement
    */
-  private void addExport(SqrlExportStatement exportStmt, Sqrl2FlinkSQLTranslator sqrlEnv) {
+  private void addExport(
+      SqrlExportStatement exportStmt, Sqrl2FlinkSQLTranslator sqrlEnv, ErrorCollector errors) {
     var sinkPath = exportStmt.getPackageIdentifier().get();
     var sinkName = sinkPath.getLast();
     var tablePath = exportStmt.getTableIdentifier().get();
@@ -1260,6 +1469,9 @@ public class SqlScriptPlanner {
             engineName);
         exportStage = optStage.get();
       }
+      if (isRunByStandaloneInclude(isShared(exportStage), errors)) {
+        return;
+      }
       exportNode =
           new ExportNode(
               stageAnalysis,
@@ -1270,6 +1482,12 @@ public class SqlScriptPlanner {
               Optional.empty());
     } else if ((existingTable = sqrlEnv.getTableLookup().lookupSourceTable(sinkTableId)) != null) {
       // 2nd: the sink path resolves to a table source (i.e. CREATE TABLE)
+      if (isRunByStandaloneInclude(
+          existingTable.getSourceSinkTable().map(SqlScriptPlanner::isShared).orElse(false),
+          errors)) {
+        return;
+      }
+      checkWriteTags(sinkTableId, List.of(inputNode.getTableAnalysis()), sqrlEnv, errors);
       exportNode =
           new ExportNode(
               stageAnalysis,
@@ -1308,12 +1526,13 @@ public class SqlScriptPlanner {
               .sqrlStatement()
               .map(
                   statement ->
-                      getHintsAndDoc(statement, Optional.empty(), flinkTable.errorCollector()))
+                      getHintsAndDoc(
+                          statement, Optional.empty(), sqrlEnv, flinkTable.errorCollector()))
               .orElse(HintsAndDoc.EMPTY);
       var mutationBuilder =
           sinkTable.table().external()
               ? Optional.<MutationBuilder>empty()
-              : getMutationBuilder(sinkHintsAndDoc, false);
+              : getMutationBuilder(sinkHintsAndDoc, false, getStandaloneInclude(sinkTable.table()));
       flinkTable
           .errorCollector()
           .checkFatal(
@@ -1321,6 +1540,13 @@ public class SqlScriptPlanner {
               ErrorCode.INVALID_INDIVIDUAL_SCRIPT_TABLE,
               "Referenced table '%s' must specify a connector or an engine hint",
               sinkName);
+      // Checked before the sink is added to Flink
+      var sharedSink =
+          sinkTable.table().external()
+              || getMutationStage(sinkHintsAndDoc).map(SqlScriptPlanner::isShared).orElse(false);
+      if (isRunByStandaloneInclude(sharedSink, errors)) {
+        return;
+      }
       AtomicReference<RelDataType> exportSchemaRef = new AtomicReference<>(null);
       SchemaLoader schemaLoader =
           (tableName, schemaReference, tableProps) -> {
@@ -1337,8 +1563,17 @@ public class SqlScriptPlanner {
       try {
         addTableResult =
             sqrlEnv.addExternalExport(
-                tableNameModifier, flinkTable.sqlCreateTable, schemaLoader, mutationBuilder);
+                tableNameModifier,
+                flinkTable.sqlCreateTable,
+                schemaLoader,
+                mutationBuilder,
+                sinkHintsAndDoc,
+                flinkTable.errorCollector());
+        registerCreatedTable(addTableResult, Optional.of(flinkTable.sourcePath()), sqrlEnv);
+
         var tableId = addTableResult.baseTableIdentifier();
+        checkWriteTags(tableId, List.of(inputNode.getTableAnalysis()), sqrlEnv, errors);
+
         exportNode =
             new ExportNode(
                 stageAnalysis,
@@ -1348,8 +1583,9 @@ public class SqlScriptPlanner {
                 Optional.of(tableId),
                 addTableResult.tableAnalysis().getSourceSinkTable());
       } catch (Throwable e) {
-        throw handleTableError(flinkTable.errorCollector, e);
+        throw ParsePosUtil.reportError(flinkTable.errorCollector, e, UnaryOperator.identity());
       }
+
       if (exportSchemaRef.get() != null) {
         FlinkTableBuilder tblBuilder = FlinkTableBuilder.toBuilder(addTableResult.createdTable());
         tblBuilder.addColumns(exportSchemaRef.get());
@@ -1376,6 +1612,11 @@ public class SqlScriptPlanner {
             NamePath.of(target.names.toArray(String[]::new)),
             new FileLocation(targetPosition.getLineNum(), targetPosition.getColumnNum())));
 
+    if (isRunByStandaloneInclude(
+        sinkTable.getSourceSinkTable().map(SqlScriptPlanner::isShared).orElse(false), errors)) {
+      return;
+    }
+
     var inputTable =
         sqrlEnv.analyzeInsertQuery(
             insert.getSource(),
@@ -1383,6 +1624,7 @@ public class SqlScriptPlanner {
                 sinkTableId.getObjectName() + INSERT_SUFFIX + insertTableCounter.incrementAndGet()),
             hintsAndDocs,
             errors);
+    checkWriteTags(sinkTableId, inputTable.getFromTables(), sqrlEnv, errors);
     FlinkSqlNodes.qualifyIdentifier(
         (SqlIdentifier) insert.getTargetTableID(), sinkTableId.toList());
     var inputNode =
@@ -1456,15 +1698,35 @@ public class SqlScriptPlanner {
    * @param databaseName corresponding database name for the script context
    * @param isRootContext {@code true} if the context refers to the main script or an inline import,
    *     {@code false} for regular imports
+   * @param includedScript the standalone included project that the script belongs to, with how its
+   *     own deployment plans the script, or empty if the project owns the script's tables
+   * @param failures the objects that failed, as seen from the script, whose knock-on errors are not
+   *     reported
    */
   private record ScriptContext(
-      ModuleLoaders moduleLoaders, String databaseName, boolean isRootContext) {
+      ModuleLoaders moduleLoaders,
+      String databaseName,
+      boolean isRootContext,
+      Optional<IncludedScript> includedScript,
+      FailedObjects failures,
+      @With Optional<Path> scriptPath) {
 
-    ScriptContext fromImport(ModuleLoader moduleLoader, boolean inline, String databaseName) {
+    ScriptContext fromImport(
+        ModuleLoader moduleLoader, boolean inline, String databaseName, Optional<Path> scriptPath) {
+
+      var importLoaders = moduleLoaders.withMainLoader(moduleLoader);
+      var includedScript = scriptPath.flatMap(moduleLoaders::getIncludedScript);
+
       return inline
           ? new ScriptContext(
-              moduleLoaders.withMainLoader(moduleLoader), this.databaseName, isRootContext)
-          : new ScriptContext(moduleLoaders.withMainLoader(moduleLoader), databaseName, false);
+              importLoaders, this.databaseName, isRootContext, includedScript, failures, scriptPath)
+          : new ScriptContext(
+              importLoaders,
+              databaseName,
+              false,
+              includedScript,
+              failures.forImportedScript(databaseName),
+              scriptPath);
     }
 
     ModuleLoader mainModuleLoader() {

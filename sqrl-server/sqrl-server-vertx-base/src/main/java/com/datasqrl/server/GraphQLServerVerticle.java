@@ -17,6 +17,7 @@ package com.datasqrl.server;
 
 import static com.datasqrl.server.config.ServerConfigUtil.createVersionedGraphiQLHandlerOptions;
 
+import com.datasqrl.server.auth.AuthHandlerFactory;
 import com.datasqrl.server.auth.AuthMetadataReader;
 import com.datasqrl.server.auth.JwtFailureHandler;
 import com.datasqrl.server.config.ServerConfig;
@@ -30,8 +31,11 @@ import com.datasqrl.server.graphql.OperationOnlyPreparsedDocumentProvider;
 import com.datasqrl.server.graphql.RootGraphQLModel;
 import com.datasqrl.server.jdbc.DatabaseType;
 import com.datasqrl.server.jdbc.JdbcClientsConfig;
+import com.datasqrl.server.jdbc.JdbcStatementListener;
 import com.datasqrl.server.jdbc.VertxJdbcClient;
 import com.datasqrl.server.jdbc.VertxParamArgumentTypeMapper;
+import com.datasqrl.server.logging.FailedStatementLogger;
+import com.datasqrl.server.logging.LargeResultLogger;
 import com.datasqrl.server.operation.ApiOperation;
 import com.google.common.collect.ImmutableMap;
 import com.symbaloo.graphqlmicrometer.MicrometerInstrumentation;
@@ -41,11 +45,7 @@ import graphql.execution.instrumentation.Instrumentation;
 import io.vertx.core.AbstractVerticle;
 import io.vertx.core.Promise;
 import io.vertx.ext.auth.authentication.AuthenticationProvider;
-import io.vertx.ext.auth.jwt.JWTAuth;
 import io.vertx.ext.web.Router;
-import io.vertx.ext.web.handler.AuthenticationHandler;
-import io.vertx.ext.web.handler.ChainAuthHandler;
-import io.vertx.ext.web.handler.JWTAuthHandler;
 import io.vertx.ext.web.handler.graphql.GraphQLHandler;
 import io.vertx.ext.web.handler.graphql.GraphiQLHandler;
 import io.vertx.ext.web.handler.graphql.ws.GraphQLWSHandler;
@@ -140,7 +140,7 @@ public class GraphQLServerVerticle extends AbstractVerticle {
           this.config.getServletConfig().getGraphQLEndpoint(modelVersion));
       // Required for adding auth on ws handler
       System.setProperty("io.vertx.web.router.setup.lenient", "true");
-      handler.handler(createChainAuthHandler());
+      handler.handler(AuthHandlerFactory.create(authProviders));
       handler.failureHandler(new JwtFailureHandler());
     }
 
@@ -159,37 +159,13 @@ public class GraphQLServerVerticle extends AbstractVerticle {
     return readers.build();
   }
 
-  /**
-   * Creates a chained authentication handler that accepts any of the configured auth methods. Uses
-   * ChainAuthHandler.any() so a request is authenticated if ANY provider succeeds.
-   */
-  private AuthenticationHandler createChainAuthHandler() {
-    if (authProviders.size() == 1) {
-      return createAuthHandler(authProviders.get(0));
-    }
-
-    var chain = ChainAuthHandler.any();
-    for (var provider : authProviders) {
-      chain.add(createAuthHandler(provider));
-    }
-    return chain;
-  }
-
-  private AuthenticationHandler createAuthHandler(AuthenticationProvider auth) {
-    if (auth instanceof JWTAuth jwtAuth) {
-      return JWTAuthHandler.create(jwtAuth);
-    } else {
-      throw new IllegalArgumentException("Unsupported auth provider type: " + auth.getClass());
-    }
-  }
-
   public GraphQL createGraphQL(
       Map<DatabaseType, SqlClient> clients,
       SubscriptionConfigurationImpl subscriptionConfig,
       Map<MetadataType, MetadataReader> metadataReaders,
       FunctionExecutor functionExecutor) {
     try {
-      var vertxJdbcClient = new VertxJdbcClient(clients);
+      var vertxJdbcClient = new VertxJdbcClient(clients, statementListeners(config));
       var vertxServerCtx =
           new VertxServerContext(
               vertxJdbcClient,
@@ -233,5 +209,18 @@ public class GraphQLServerVerticle extends AbstractVerticle {
       log.error("Unable to create GraphQL", e);
       throw e;
     }
+  }
+
+  /** Every failed statement is logged; large results only when that logging is enabled. */
+  static List<JdbcStatementListener> statementListeners(ServerConfig config) {
+    var listeners = new ArrayList<JdbcStatementListener>();
+    listeners.add(new FailedStatementLogger());
+
+    var largeResults = config.getJdbcStatementLogConfig().getLargeResults();
+    if (largeResults.isEnabled() && largeResults.getRowCountThreshold() > 0) {
+      listeners.add(new LargeResultLogger(largeResults.getRowCountThreshold()));
+    }
+
+    return listeners;
   }
 }
