@@ -103,15 +103,20 @@ import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexShuttle;
 import org.apache.calcite.rex.RexSubQuery;
 import org.apache.calcite.schema.FunctionParameter;
+import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlDynamicParam;
 import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.SqlOrderBy;
 import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlSyntax;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.sql.validate.SqlNameMatchers;
 import org.apache.calcite.sql.validate.SqlValidator;
 import org.apache.flink.api.common.RuntimeExecutionMode;
@@ -702,11 +707,14 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     var parameters = getFunctionParameters(arguments);
     // Analyze Query
     var funcDef2 = parseSQL(originalSql);
+    var declaredTypes = castParametersToDeclaredTypes(funcDef2, arguments, argumentIndexMap);
     var viewAnalysis = analyzeView(funcDef2, false, hintsAndDoc, errors);
     // Remap parameters in query so the RexDynamicParam point directly at the function parameter by
     // index
     var updateParameters =
-        viewAnalysis.relNode().accept(new DynamicParameterReplacer(argumentIndexMap));
+        viewAnalysis
+            .relNode()
+            .accept(new DynamicParameterReplacer(argumentIndexMap, declaredTypes));
     var tblBuilder = viewAnalysis.tableAnalysis();
     tblBuilder.collapsedRelnode(updateParameters);
     tblBuilder.objectIdentifier(identifier);
@@ -757,6 +765,94 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
         .parameters(parameters)
         .passthrough(true)
         .limit(Optional.empty());
+  }
+
+  /**
+   * Casts the parameters in the query of a table function to the types that the function's
+   * signature declares for them. The validator infers the type of a parameter from where the query
+   * uses it, and fails where nothing gives the parameter a type, as in {@code ROUND(:x, 2)}. A
+   * parameter compared with a value is not cast: it takes the type of the value, so that a column
+   * is compared without a cast and its index serves the comparison. Parameters of other than atomic
+   * types keep the inferred type.
+   *
+   * @param query the parsed query, which is changed in place
+   * @param arguments the arguments of the signature, by index
+   * @param argumentIndexMap the index of each parameter in the query, mapped to its argument
+   * @return the declared types of the parameters, by the index of the parameter in the query
+   */
+  private static Map<Integer, RelDataType> castParametersToDeclaredTypes(
+      SqlNode query, List<ParsedArgument> arguments, Map<Integer, Integer> argumentIndexMap) {
+    var declaredTypes = new HashMap<Integer, RelDataType>();
+    argumentIndexMap.forEach(
+        (parameterIndex, argumentIndex) -> {
+          var type = arguments.get(argumentIndex).getResolvedRelDataType();
+          if (SqlTypeUtil.isAtomic(type)) {
+            declaredTypes.put(parameterIndex, type);
+          }
+        });
+    castParameters(query, declaredTypes);
+    return declaredTypes;
+  }
+
+  private static void castParameters(SqlNode node, Map<Integer, RelDataType> declaredTypes) {
+    if (node instanceof SqlNodeList list) {
+      for (var i = 0; i < list.size(); i++) {
+        var child = list.get(i);
+        var cast = castParameter(child, declaredTypes);
+        if (cast.isPresent()) {
+          list.set(i, cast.get());
+        } else {
+          castParameters(child, declaredTypes);
+        }
+      }
+    } else if (node instanceof SqlCall call) {
+      var operands = call.getOperandList();
+      for (var i = 0; i < operands.size(); i++) {
+        var operand = operands.get(i);
+        if (isOffsetOrFetch(call, operand) || isComparedWithValue(call, operand)) {
+          continue;
+        }
+        var cast = castParameter(operand, declaredTypes);
+        if (cast.isPresent()) {
+          call.setOperand(i, cast.get());
+        } else {
+          castParameters(operand, declaredTypes);
+        }
+      }
+    }
+  }
+
+  private static Optional<SqlNode> castParameter(
+      SqlNode node, Map<Integer, RelDataType> declaredTypes) {
+    if (!(node instanceof SqlDynamicParam parameter)
+        || !declaredTypes.containsKey(parameter.getIndex())) {
+      return Optional.empty();
+    }
+    var type = declaredTypes.get(parameter.getIndex());
+    var typeSpec = SqlTypeUtil.convertTypeToSpec(type).withNullable(type.isNullable());
+    return Optional.of(
+        SqlStdOperatorTable.CAST.createCall(parameter.getParserPosition(), parameter, typeSpec));
+  }
+
+  /**
+   * Whether the operand is a parameter that the call compares with a value other than a parameter.
+   */
+  private static boolean isComparedWithValue(SqlCall call, SqlNode operand) {
+    return operand instanceof SqlDynamicParam
+        && call.getKind().belongsTo(SqlKind.BINARY_COMPARISON)
+        && call.getOperandList().stream()
+            .anyMatch(other -> other != operand && !(other instanceof SqlDynamicParam));
+  }
+
+  /** OFFSET and FETCH take a literal or a parameter, not an expression. */
+  private static boolean isOffsetOrFetch(SqlCall call, SqlNode operand) {
+    if (call instanceof SqlSelect select) {
+      return operand == select.getOffset() || operand == select.getFetch();
+    }
+    if (call instanceof SqlOrderBy orderBy) {
+      return operand == orderBy.offset || operand == orderBy.fetch;
+    }
+    return false;
   }
 
   private static List<FunctionParameter> getFunctionParameters(List<ParsedArgument> args) {
@@ -820,13 +916,30 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
    * Replaces Dynamic Parameters to use their argument index from the function signature. Apache
    * Calcite does not support dynamic parameter indexes in the parser, so all parameters are `?`. We
    * iterate through them and map them back to the index of the parameter from the signature.
+   *
+   * <p>A parameter cast to its declared type by {@link #castParametersToDeclaredTypes} becomes a
+   * parameter of that type: the cast only gives the validator the type of the parameter.
    */
   @AllArgsConstructor
   private static class DynamicParameterReplacer extends RelShuttleImpl {
 
     final Map<Integer, Integer> argumentIndexMap;
+    final Map<Integer, RelDataType> declaredTypes;
     final RexShuttle rexShuttle =
         new RexShuttle() {
+          @Override
+          public RexNode visitCall(RexCall call) {
+            if (call.getKind() == SqlKind.CAST
+                && call.getOperands().get(0) instanceof RexDynamicParam parameter
+                && declaredTypes.containsKey(parameter.getIndex())
+                && SqlTypeUtil.equalSansNullability(
+                    call.getType(), declaredTypes.get(parameter.getIndex()))) {
+              return new RexDynamicParam(
+                  call.getType(), argumentIndexMap.get(parameter.getIndex()));
+            }
+            return super.visitCall(call);
+          }
+
           @Override
           public RexNode visitDynamicParam(RexDynamicParam dynamicParam) {
             int newIndex = argumentIndexMap.get(dynamicParam.getIndex());

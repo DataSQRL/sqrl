@@ -1,0 +1,5 @@
+IMPORT ecommerceTs.customer;
+
+-- Nothing in the queries gives :x and :label a type, so they take the types the signatures declare
+CustomerRounded(x DOUBLE NOT NULL) := SELECT customerid, ROUND(:x, 2) AS rounded FROM Customer;
+CustomerLabeled(label STRING NOT NULL) := SELECT customerid, :label AS label FROM Customer;
