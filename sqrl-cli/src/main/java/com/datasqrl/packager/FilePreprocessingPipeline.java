@@ -17,14 +17,12 @@ package com.datasqrl.packager;
 
 import static com.google.common.base.Preconditions.checkArgument;
 
-import com.datasqrl.canonicalizer.NamePath;
 import com.datasqrl.config.SqrlConstants;
 import com.datasqrl.config.WorkspacePaths;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.io.schema.TableSchemaFactory;
 import com.datasqrl.packager.preprocess.Preprocessor;
 import com.datasqrl.util.FilenameAnalyzer;
-import com.datasqrl.util.NameUtil;
 import java.io.IOException;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
@@ -37,6 +35,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
@@ -47,6 +46,10 @@ import org.springframework.stereotype.Component;
  * Helps to preprocess files which means 1) copying all relevant files into the build directory
  * (preserving relative paths) 2) running all registered preprocessors for more elaborate
  * preprocessing than just copying files.
+ *
+ * <p>Symbolic links are followed as long as they stay inside the workspace, which is considered
+ * safe to read. A link that leads outside is skipped, so that the build holds no file from outside
+ * the workspace, with a warning unless it is in a hidden folder.
  */
 @Component
 public class FilePreprocessingPipeline {
@@ -68,17 +71,23 @@ public class FilePreprocessingPipeline {
   }
 
   public void run(Path sourceDir, ErrorCollector errors) throws IOException {
-    run(sourceDir, NamePath.ROOT, errors);
+    run(sourceDir, workspacePaths.buildDir(), Optional.empty(), errors);
   }
 
-  public void run(Path sourceDir, NamePath namePath, ErrorCollector errors) throws IOException {
-    Path buildDir = NameUtil.namepath2Path(workspacePaths.buildDir(), namePath);
+  /** Preprocesses an included project into the build directory of its namespace. */
+  public void runInclude(Path includeDir, String namespace, ErrorCollector errors)
+      throws IOException {
+    run(includeDir, workspacePaths.getIncludePath(namespace), Optional.of(namespace), errors);
+  }
 
+  private void run(
+      Path sourceDir, Path buildDir, Optional<String> includeNamespace, ErrorCollector errors)
+      throws IOException {
     Files.walkFileTree(
         sourceDir,
         EnumSet.of(FileVisitOption.FOLLOW_LINKS),
         Integer.MAX_VALUE,
-        new PathVisitor(sourceDir, buildBaseDir, buildDir, errors));
+        new PathVisitor(sourceDir, buildBaseDir, buildDir, includeNamespace, errors));
     preprocessors.forEach(Preprocessor::complete);
   }
 
@@ -88,6 +97,8 @@ public class FilePreprocessingPipeline {
     copyExtensions.add(SqrlConstants.GRAPHQL_EXTENSION);
     copyExtensions.add(SqrlConstants.CONFIG_EXTENSION);
     copyExtensions.add(SqrlConstants.GRAPHQL_SCHEMA_EXTENSION);
+    // MCP apps
+    copyExtensions.add(SqrlConstants.HTML_EXTENSION);
     return copyExtensions;
   }
 
@@ -102,11 +113,12 @@ public class FilePreprocessingPipeline {
     private final Path sourceDir;
     private final Path buildBaseDir;
     private final Path buildDir;
+    private final Optional<String> includeNamespace;
     private final ErrorCollector errors;
 
     @Override
     public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-      if (dir.startsWith(buildBaseDir)) {
+      if (dir.startsWith(buildBaseDir) || isLinkOutside(dir)) {
         return FileVisitResult.SKIP_SUBTREE;
       }
 
@@ -118,6 +130,7 @@ public class FilePreprocessingPipeline {
                 buildDir,
                 workspacePaths.getUdfPath(),
                 workspacePaths.getDataPath(),
+                includeNamespace,
                 errors,
                 sourceFiles);
       }
@@ -136,7 +149,7 @@ public class FilePreprocessingPipeline {
 
     @Override
     public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-      if (Files.isRegularFile(file)) {
+      if (Files.isRegularFile(file) && !isLinkOutside(file)) {
 
         var ctx = ctxDeque.peek();
         if (FILENAME_ANALYZER.analyze(file).isPresent()) {
@@ -148,6 +161,40 @@ public class FilePreprocessingPipeline {
 
       return FileVisitResult.CONTINUE;
     }
+
+    /**
+     * Returns whether the path is a symbolic link that leads outside the workspace, and warns if
+     * so. Checking the links is enough: the visitor skips a directory link that leads outside, so
+     * every other path below a directory inside the workspace resolves inside it.
+     *
+     * <p>A link in a hidden folder, such as the skills that a coding agent links into {@code
+     * .claude/skills}, is skipped without a warning: it holds tool files, not project sources, and
+     * SQRL imports cannot name a hidden folder.
+     */
+    private boolean isLinkOutside(Path path) {
+      if (!Files.isSymbolicLink(path) || workspacePaths.projectPaths().isInsideWorkspace(path)) {
+        return false;
+      }
+      var relativePath = sourceDir.relativize(path);
+      if (!isHidden(relativePath)) {
+        errors.warn(
+            "Skipped the symbolic link '%s'%s, because it leads outside the workspace",
+            relativePath,
+            includeNamespace
+                .map(namespace -> " of the included project '%s'".formatted(namespace))
+                .orElse(""));
+      }
+      return true;
+    }
+
+    private static boolean isHidden(Path relativePath) {
+      for (var name : relativePath) {
+        if (name.toString().startsWith(".")) {
+          return true;
+        }
+      }
+      return false;
+    }
   }
 
   public record Context(
@@ -155,6 +202,7 @@ public class FilePreprocessingPipeline {
       Path buildDir,
       Path libDir,
       Path dataDir,
+      Optional<String> includeNamespace,
       ErrorCollector errorCollector,
       SourceFiles sourceFiles) {
 
@@ -188,6 +236,7 @@ public class FilePreprocessingPipeline {
           getRelativeBuildPath(newSourceDir),
           libDir,
           dataDir,
+          includeNamespace,
           errorCollector,
           sourceFiles);
     }
@@ -213,13 +262,17 @@ public class FilePreprocessingPipeline {
       copy(file, dataDir);
     }
 
-    public void copyToLib(Path file) {
-      copy(file, libDir);
+    public void copyToLib(Path file, String fileName) {
+      copy(file, libDir, fileName);
+    }
+
+    private Path copy(Path file, Path targetDir) {
+      return copy(file, targetDir, file.getFileName().toString());
     }
 
     @SneakyThrows
-    private Path copy(Path file, Path targetDir) {
-      var copyPath = targetDir.resolve(file.getFileName());
+    private Path copy(Path file, Path targetDir, String fileName) {
+      var copyPath = targetDir.resolve(fileName);
       ensureDirectoryExists(targetDir);
 
       return Files.copy(file, copyPath, StandardCopyOption.REPLACE_EXISTING);

@@ -17,6 +17,9 @@ package com.datasqrl.container.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -30,8 +33,17 @@ class JBangContainerIT {
     var res = sqrl.sqrlCmd("test", "package.json");
 
     assertThat(res.logs()).contains("MyTableTest", "MyAsyncTableTest", "BUILD SUCCESS");
+    assertThat(res.logs()).doesNotContain("only come with the provided Flink dependencies");
 
     var fatJar = sqrl.getTestDir().resolve("build/deploy/flink/lib/jbang-udfs.jar");
     assertThat(fatJar).exists().isRegularFile();
+    assertThat(Files.size(fatJar))
+        .as("JBang JAR should only contain UDF classes and declared //DEPS, not Flink")
+        .isLessThan(1_000_000L);
+    try (var jar = new JarFile(fatJar.toFile())) {
+      var entryNames = jar.stream().map(JarEntry::getName).toList();
+      assertThat(entryNames).contains("MyScalarFunction.class", "com/google/gson/Gson.class");
+      assertThat(entryNames).noneMatch(name -> name.startsWith("org/apache/flink/"));
+    }
   }
 }

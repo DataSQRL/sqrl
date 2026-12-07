@@ -6,7 +6,7 @@ description: Use when designing or modifying the API exposed by a DataSQRL data 
 Prefer designing the API implicitly by defining tables, functions, and relationships in SQRL that map to the desired API. After compiling, the generated API schema is found in `build/inferred_schema.graphqls`.
 Only configure an explicit schema in the `package.json` configuration if:
 - the schema needs to be static (e.g. to align with consumers of the API)
-- the user wants to adjust the schema (e.g. introduce enums, add interfaces, remove fields, or rename/consolidate types)
+- the user wants to adjust the schema (e.g. introduce enums, add interfaces, remove fields from result types, or rename/consolidate types). To remove an endpoint, change the SQRL script instead (see Schema Customization below)
 
 Use the `/configure-sqrl` skill to configure the API, which protocols to expose, and how the exposed API endpoints are generated.
 
@@ -41,6 +41,7 @@ Maps to GraphQL query `Customer(limit: Int = 10, offset: Int = 0): [Customer!]` 
 - Change cardinalities, scalar types, mutation argument names, field types
 - Add enums and interfaces
 - Compiler validates compatibility with SQRL script(s)
+- Leaving a query, relationship, or subscription out of the schema does not stop the compiler from computing it. The compiler lists such endpoints in a warning, except those on Iceberg: an Iceberg table is a data product that other engines read from the catalog. A Postgres endpoint is listed even when something reads its view directly. `test` uses the inferred schema by default, so it does not warn: check the output of `compile`. To stop computing an endpoint that nothing in the schema reads, remove it or start its name with `_`. If the table has to stay, because it is a mutation table or a relationship or table function in the schema returns its rows, hint it `/*+no_query*/` instead (see [interface.md](interface.md)).
 - A relationship field resolves to `<GraphQL type name>.<field name>` or, if there is neither such a relationship nor a column with that name, to the relationship on the base table. All tables/functions that return a type must resolve its relationship fields the same way (see [interface.md](interface.md)).
 
 ## REST and MCP Endpoints
@@ -51,11 +52,12 @@ Maps to GraphQL query `Customer(limit: Int = 10, offset: Int = 0): [Customer!]` 
 - `@api(mcp: NONE)` on a query or mutation field omits its generated operation from MCP
 - Results follow relationships in GraphQL up to configured `max-result-depth`
 - Mutation input types are followed to the leaf input types to construct the expected request payload. 
+- MCP apps (interactive HTML UIs for MCP tools) are self-contained `.html` files in the directory set by `script.api.<version>.mcp-apps`. A tool is linked to the app with its name, or to the one its `appName` names; names match regardless of case (see [interface.md](interface.md))
 - MCP is served over Streamable HTTP at `/<version>/mcp` (e.g. `/v1/mcp`) and supports MCP protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25`. The server echoes the client's requested version if supported, otherwise it responds with `2025-11-25` (see [interface.md](interface.md)).
 
 ### Custom Operations
 
-Defined in `.graphql` files and configured in `package.json` under `script.operations`, or under `script.api.<version>.operations` for a versioned API.
+Defined in `.graphql` files and configured in `package.json` under `script.api.<version>.operations`. The top-level `script.operations` is deprecated.
 
 ```graphql
 # Returns up to 10 people of the given age.
@@ -67,8 +69,10 @@ query GetPersonByAge($age: Int!)
 
 **`@api` Directive:**
 - `rest`: `NONE` | `GET` | `POST` (HTTP method or disable)
-- `mcp`: `NONE` | `TOOL` | `RESOURCE` (MCP exposure type)
+- `mcp`: `NONE` | `TOOL` (not exposed, or MCP tool)
 - `uri`: RFC 6570 template (args in template = path params, others = payload requiring POST)
+- `appName`: links the tool to the MCP app of that name; `appName: ""` links none (see MCP Apps in [interface.md](interface.md))
+- `visibility`: `[MODEL]` | `[APP]` | `[MODEL, APP]` (who an MCP tool is for when MCP apps are used; default both; applied by the host, not an access restriction)
 
 **Rules:**
 - Operation name = MCP tool name = REST endpoint name (must be unique)
@@ -82,7 +86,7 @@ API consumers read these descriptions in GraphQL, REST (OpenAPI) and MCP. Each o
 |---|---|
 | Generated schema | The SQRL `/** ... */` doc-strings, with their `# Columns:` and `# Arguments:` sections (see `/implement-sqrl`, Comments & Doc-strings) |
 | Custom schema | The `"..."` or `"""..."""` descriptions in the schema file. A `#` line above a type, field, argument, input field or enum value without a `"..."` description also becomes its description. The SQRL doc-strings do not reach the API |
-| Custom operation | All `#` lines above the operation, back to the end of the previous operation or to the top of the file, joined with spaces into one text. So a `#` note between two operations, or in the file header, becomes part of the next operation's description. They describe the REST operation and the MCP tool or resource. A `#` line above a variable describes that argument in MCP, and in the REST request body of a `POST` operation. A `"""` description before an operation fails the compile with `Invalid syntax` |
+| Custom operation | All `#` lines above the operation, back to the end of the previous operation or to the top of the file, joined with spaces into one text. So a `#` note between two operations, or in the file header, becomes part of the next operation's description. They describe the REST operation and the MCP tool. A `#` line above a variable describes that argument in MCP, and in the REST request body of a `POST` operation. A `"""` description before an operation fails the compile with `Invalid syntax` |
 
 Write every description for the API consumer. Describe each field, argument, input field and enum value whose name does not show its full meaning. For a mutation field in a custom schema, state what it creates or changes and what it returns.
 
@@ -144,7 +148,7 @@ This definition maps to query endpoint `CustomerByIdRange(fromId: Long!, toId: L
 
 ### Authentication & Authorization
 
-DataSQRL authenticates JWT tokens as configured in the server engine and maps claims to function arguments with `METADATA FROM 'auth.[claim-name]'`.
+DataSQRL authenticates JWT tokens as configured in the server engine and maps claims to function arguments with `METADATA FROM 'auth.[claim-name]'`. A dot in the claim name steps into a nested object claim: `'auth.org.id'` reads the field `id` of the claim `org`. A key can also contain dots, at the top level and inside an object. At each level, the server uses the longest key that it finds in the token, and steps into objects only for the rest of the path. For example, `'auth.https://example.com/org_id'` reads the top-level claim `https://example.com/org_id`, `'auth.https://example.com/org.id'` reads the field `id` of the claim `https://example.com/org`, and `'auth.resource_access.com.example.app.roles'` reads the field `roles` of the key `com.example.app` inside the claim `resource_access`.
 
 ```sql
 MyUser(customerId BIGINT NOT NULL METADATA FROM 'auth.userId') :=
@@ -153,7 +157,7 @@ MyUser(customerId BIGINT NOT NULL METADATA FROM 'auth.userId') :=
 
 Maps to query endpoint `MyUser: Customer`; `customerId` is populated from the `userId` claim and is not a caller-supplied API argument.
 
-Read [authorization configuration](authorization.md) to configure OAuth or JWT based authentication and authorization.
+Read [authorization configuration](authorization.md) to configure authentication with the `auth` block and to generate test tokens.
 
 ## API Versioning and OpenAPI
 

@@ -19,6 +19,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 
 import com.datasqrl.config.ConnectorConf;
 import com.datasqrl.config.ConnectorConf.Context;
+import com.datasqrl.config.ConnectorConfImpl;
 import com.datasqrl.config.ConnectorFactoryFactory;
 import com.datasqrl.config.EngineType;
 import com.datasqrl.config.PackageJson;
@@ -26,6 +27,7 @@ import com.datasqrl.config.PackageJson.EngineConfig;
 import com.datasqrl.config.TestRunnerConfiguration;
 import com.datasqrl.datatype.DataTypeMapping;
 import com.datasqrl.datatype.flink.json.FlexibleJsonFlinkFormatTypeMapper;
+import com.datasqrl.deployment.model.KafkaIncludedTopicModel;
 import com.datasqrl.deployment.model.KafkaNewTopicModel;
 import com.datasqrl.engine.EngineFeature;
 import com.datasqrl.engine.EnginePhysicalPlan;
@@ -33,6 +35,8 @@ import com.datasqrl.engine.ExecutionEngine;
 import com.datasqrl.engine.database.EngineCreateTable;
 import com.datasqrl.engine.log.LogEngine;
 import com.datasqrl.engine.pipeline.ExecutionStage;
+import com.datasqrl.error.ErrorCollector;
+import com.datasqrl.flinkrunner.connector.kafka.KeyFieldsOptions;
 import com.datasqrl.flinkrunner.format.json.FlexibleJsonFormat;
 import com.datasqrl.io.schema.avro.AvroToRelDataTypeConverter;
 import com.datasqrl.io.tables.TableType;
@@ -42,6 +46,7 @@ import com.datasqrl.planner.dag.plan.MaterializationStagePlan.Query;
 import com.datasqrl.planner.parser.NoLocationStatementParserException;
 import com.datasqrl.planner.tables.FlinkConnectorConfigWrapper;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
+import com.datasqrl.planner.tags.TableTags;
 import com.datasqrl.server.MutationInsertType;
 import com.datasqrl.util.CalciteUtil;
 import com.datasqrl.util.StreamUtil;
@@ -76,15 +81,26 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
 
   public static final String CONNECTOR_TOPIC_KEY = "topic";
   public static final String UPSERT_FORMAT = "upsert-%s";
+  public static final String SUBSCRIPTION_TOPIC_SUFFIX = "-subscription";
 
   public static final String DEFAULT_TTL_KEY = "retention";
 
-  public static final EnumSet<EngineFeature> KAFKA_FEATURES = EnumSet.of(EngineFeature.MUTATIONS);
+  public static final EnumSet<EngineFeature> KAFKA_FEATURES =
+      EnumSet.of(EngineFeature.MUTATIONS, EngineFeature.SHARED_WITH_STANDALONE_INCLUDES);
+
+  private static final String TABLE_ID_VARIABLE = "table-id";
 
   @Getter private final EngineConfig engineConfig;
+  private final ErrorCollector errors;
+  private final KafkaFormatConfigurer formats;
   private final TestRunnerConfiguration testRunnerConfig;
   private final ConnectorConf streamConnectorConf;
   private final ConnectorConf mutationConnectorConf;
+  private final List<String> standaloneIncludes;
+  // The topics of the mutation tables, with the standalone include that owns each, or empty if this
+  // project owns it. Filled by createMutation, which runs for every mutation before the planner
+  // calls createTable
+  private final Map<String, Optional<String>> mutationTopicOwners = new HashMap<>();
 
   // === SETTINGS ===
   private final Optional<Duration> defaultTTL;
@@ -97,13 +113,17 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
   private final String format;
 
   @Inject
-  public KafkaLogEngine(PackageJson json, ConnectorFactoryFactory connectorFactory) {
+  public KafkaLogEngine(
+      PackageJson json, ConnectorFactoryFactory connectorFactory, ErrorCollector errors) {
     super(KafkaLogEngineFactory.ENGINE_NAME, EngineType.LOG, KAFKA_FEATURES);
     this.engineConfig = json.getEngines().getEngineConfigOrEmpty(KafkaLogEngineFactory.ENGINE_NAME);
+    this.errors = errors;
+    this.formats = new KafkaFormatConfigurer(errors);
     this.testRunnerConfig = json.getTestConfig();
     this.streamConnectorConf = connectorFactory.getConfig(KafkaLogEngineFactory.ENGINE_NAME);
     this.mutationConnectorConf =
         connectorFactory.getConfig(KafkaLogEngineFactory.ENGINE_NAME + "-mutation");
+    this.standaloneIncludes = json.getScriptConfig().getStandaloneIncludes();
     defaultTTL =
         engineConfig
             .getPropertyOptional(DEFAULT_TTL_KEY)
@@ -119,7 +139,7 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
     numPartitions = Integer.parseInt(engineConfig.getProperty("num-partitions"));
     replicationFactor = Short.parseShort(engineConfig.getProperty("replication-factor"));
     format =
-        String.valueOf(streamConnectorConf.toMap().get(FlinkConnectorConfigWrapper.FORMAT_KEY))
+        String.valueOf(KafkaFormatConfigurer.valueFormat(streamConnectorConf.toMap()))
             .trim()
             .toLowerCase();
   }
@@ -130,17 +150,16 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
       String originalTableName,
       FlinkTableBuilder tableBuilder,
       RelDataType relDataType,
-      MutationInsertType insertType,
-      Optional<Duration> ttl) {
+      MutationSettings settings) {
     return createInternal(
         stage,
         originalTableName,
         tableBuilder,
         relDataType,
         Optional.empty(),
-        ttl,
-        true,
-        insertType == MutationInsertType.TRANSACTION);
+        Optional.of(settings),
+        false,
+        Optional.empty());
   }
 
   @Override
@@ -156,20 +175,86 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
         tableBuilder,
         relDataType,
         Optional.of(tableAnalysis),
-        defaultTTL,
+        Optional.empty(),
         false,
-        false);
+        Optional.empty());
   }
 
-  public Table createInternal(
+  @Override
+  public EngineCreateTable createTableForExportStatement(
+      ExecutionStage stage,
+      String originalTableName,
+      FlinkTableBuilder tableBuilder,
+      RelDataType relDataType,
+      TableAnalysis tableAnalysis) {
+    return createInternal(
+        stage,
+        originalTableName,
+        tableBuilder,
+        relDataType,
+        Optional.of(tableAnalysis),
+        Optional.empty(),
+        true,
+        Optional.empty());
+  }
+
+  /**
+   * The table resolves its topic like {@link #createTable} does in the included project, which
+   * plans the table with the same statement, so it names the topic that the included project
+   * writes.
+   */
+  @Override
+  public EngineCreateTable createIncludedTable(
+      ExecutionStage stage,
+      String originalTableName,
+      FlinkTableBuilder tableBuilder,
+      RelDataType relDataType,
+      TableAnalysis tableAnalysis,
+      String standaloneInclude) {
+    // The table id is unique within a project, so the projects resolve different topics with it
+    errors.checkFatal(
+        !usesVariable(
+            streamConnectorConf.toMap().getOrDefault(CONNECTOR_TOPIC_KEY, ""), TABLE_ID_VARIABLE),
+        "Kafka table '%s' is written by the standalone include '%s', but the 'topic' option of"
+            + " the 'kafka' connector uses '${sqrl:%s}', so this project cannot resolve the topic"
+            + " that the include writes. Use '${sqrl:table-name}' instead.",
+        originalTableName,
+        standaloneInclude,
+        TABLE_ID_VARIABLE);
+    return createInternal(
+        stage,
+        originalTableName,
+        tableBuilder,
+        relDataType,
+        Optional.of(tableAnalysis),
+        Optional.empty(),
+        false,
+        Optional.of(standaloneInclude));
+  }
+
+  /**
+   * @param mutation the settings of a mutation table, or empty for a table that Flink writes
+   * @param includedBy the standalone include that writes a table that is not a mutation table, or
+   *     empty if this project writes it
+   */
+  private Table createInternal(
       ExecutionStage stage,
       String originalTableName,
       FlinkTableBuilder tableBuilder,
       RelDataType relDataType,
       Optional<TableAnalysis> tableAnalysis,
-      Optional<Duration> ttl,
-      boolean isMutation,
-      boolean isTransactional) {
+      Optional<MutationSettings> mutation,
+      boolean isExportStatement,
+      Optional<String> includedBy) {
+
+    boolean isMutation = mutation.isPresent();
+    var standaloneInclude =
+        mutation.flatMap(MutationSettings::standaloneInclude).or(() -> includedBy);
+    boolean isTransactional =
+        mutation
+            .map(settings -> settings.insertType() == MutationInsertType.TRANSACTION)
+            .orElse(false);
+    var ttl = mutation.map(MutationSettings::ttl).orElse(defaultTTL);
     var ctxBuilder =
         Context.builder().tableName(originalTableName).tableId(tableBuilder.getTableName());
     var conf = isMutation ? mutationConnectorConf : streamConnectorConf;
@@ -178,7 +263,10 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
     var topicConfig = new HashMap<String, String>();
 
     if (tableBuilder.hasPartition()) {
+      // PARTITIONED BY only declares the Kafka message key. Flink's Kafka sink rejects partitioned
+      // tables, so the clause must not reach Flink.
       messageKey = tableBuilder.getPartition();
+      tableBuilder.removePartition();
     }
 
     if (tableBuilder.hasPrimaryKey()) {
@@ -203,20 +291,24 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
       }
     }
 
-    // Configure format depending on type
-    String format = connectorConfig.get(FlinkConnectorConfigWrapper.FORMAT_KEY);
-    checkArgument(
-        format != null && !format.isBlank(),
-        "Need to configure a 'format' for connector {}",
-        KafkaLogEngineFactory.ENGINE_NAME);
+    // The message key is set in the connector options so that Flink writes it like the server does.
+    var hasMessageKey = !messageKey.isEmpty();
 
-    // The server keys mutation records itself; decoding that key in Flink would silently drop
-    // records written before the table was keyed, since a null key yields no key row. Upsert
-    // mutations still decode it because upsert-kafka requires a key, so this applies to them.
-    var decodeKey = isUpsert || (!isMutation && !messageKey.isEmpty());
-
-    if (decodeKey && !isUpsert) {
+    if (hasMessageKey && !isUpsert) {
       connectorConfig.put("key.fields", String.join(";", messageKey));
+      // Decoding the key drops records without a key; 'kafka-safe' can read the key fields from
+      // the value instead, since it holds every column ('value.fields-include' = 'ALL')
+      var connector = connectorConfig.get(FlinkConnectorConfigWrapper.CONNECTOR_KEY);
+      // TODO: Remove this '-safe' restriction and the warning once we update to an upstream Kafka
+      // connector version that reads records without a key
+      if (connector != null && connector.endsWith("-safe")) {
+        connectorConfig.put(KeyFieldsOptions.SCAN_KEY_FIELDS_READ_FROM_VALUE.key(), "true");
+      } else {
+        errors.warn(
+            "Kafka table '%s' uses the '%s' connector, which drops records without a message key"
+                + " when reading them. Use 'kafka-safe' to keep them.",
+            originalTableName, connector);
+      }
     }
 
     if (isUpsert) {
@@ -228,26 +320,9 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
       topicConfig.put("cleanup.policy", "compact");
     }
 
-    if (decodeKey) {
-      connectorConfig.remove(FlinkConnectorConfigWrapper.FORMAT_KEY);
-      connectorConfig.put(FlinkConnectorConfigWrapper.KEY_FORMAT_KEY, format);
-      connectorConfig.put(FlinkConnectorConfigWrapper.VALUE_FORMAT_KEY, format);
+    if (hasMessageKey) {
       connectorConfig.put(
           "value.fields-include", "ALL"); // it's slightly less efficient but easier for debugging
-      // Extract format-specific options and re-assign them with key. and value. prefixes
-      Map<String, String> formatOptions = new HashMap<>();
-      for (java.util.Iterator<Map.Entry<String, String>> it = connectorConfig.entrySet().iterator();
-          it.hasNext(); ) {
-        Map.Entry<String, String> entry = it.next();
-        if (entry.getKey().startsWith(format)) {
-          formatOptions.put(entry.getKey(), entry.getValue());
-          it.remove();
-        }
-      }
-      for (Map.Entry<String, String> entry : formatOptions.entrySet()) {
-        connectorConfig.put("value." + entry.getKey(), entry.getValue());
-        connectorConfig.put("key." + entry.getKey(), entry.getValue());
-      }
     }
 
     if (isTransactional) {
@@ -257,16 +332,55 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
     ttl.ifPresent(duration -> topicConfig.put("retention.ms", String.valueOf(duration.toMillis())));
     // preserve any existing connector options
     connectorConfig.putAll(tableBuilder.getConnectorOptions());
+    // after merging, so formats and format options given in WITH are configured as well
+    var valueFormat =
+        formats.configure(connectorConfig, originalTableName, hasMessageKey, isMutation);
+    var topicName = connectorConfig.get(CONNECTOR_TOPIC_KEY);
+    if (isMutation) {
+      mutationTopicOwners.put(topicName, standaloneInclude);
+    } else if (mutationTopicOwners.containsKey(topicName)) {
+      // Only the mutation table writes its topic: another writer mixes its rows into the
+      // mutation, and a writer that reads the mutation reads its own output in an endless loop
+      errors.checkFatal(
+          !isExportStatement,
+          "Kafka table '%s' of an EXPORT statement writes into the topic '%s' of a mutation"
+              + " table. Use a different table name in the EXPORT statement.",
+          originalTableName,
+          topicName);
+      // A standalone include renames the topic only for its own mutation tables, the ones its
+      // deployment knows, so it would write into the mutation topic of another project
+      errors.checkFatal(
+          includedBy.isEmpty() || mutationTopicOwners.get(topicName).equals(includedBy),
+          "Kafka table '%s' is written by the standalone include '%s' into the topic '%s', which"
+              + " is the topic of a mutation table that '%2$s' does not define. Rename one of"
+              + " the tables.",
+          originalTableName,
+          includedBy.orElse(""),
+          topicName);
+      topicName =
+          conf.toMapWithSubstitution(
+                  ctxBuilder.tableName(originalTableName + SUBSCRIPTION_TOPIC_SUFFIX).build())
+              .get(CONNECTOR_TOPIC_KEY);
+      errors.checkFatal(
+          !mutationTopicOwners.containsKey(topicName),
+          "Kafka table '%s' writes into the topic '%s' of a mutation table. Use"
+              + " '${sqrl:table-name}' in the 'topic' option of the 'kafka' connector.",
+          originalTableName,
+          topicName);
+      connectorConfig.put(CONNECTOR_TOPIC_KEY, topicName);
+    }
     tableBuilder.setConnectorOptions(connectorConfig);
-    String topicName = connectorConfig.get(CONNECTOR_TOPIC_KEY);
+    // A mutation table gets its tags later, see MutationCreateTable#withTags
     return new Table(
         topicName,
         tableBuilder.getTableName(),
         originalTableName,
-        format,
+        valueFormat,
         messageKey,
         relDataType,
-        topicConfig);
+        topicConfig,
+        standaloneInclude,
+        tableAnalysis.map(TableAnalysis::getTags).orElse(TableTags.EMPTY));
   }
 
   @Override
@@ -345,14 +459,18 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
           .function()
           .setExecutableQuery(new KafkaQuery(stagePlan.getStage(), topicName, filterColumns));
     }
-    // Plan topic creation
+    // Plan topic creation. The topics that a standalone included project writes, of the mutation
+    // tables that it defines and of the computed tables that it subscribes to, belong to that
+    // project, so they are listed separately, without settings, from the topics this deployment
+    // owns.
+    var tablesByInclusion = partitionByInclusion(stagePlan.getTables());
+    var mutationsByInclusion = partitionByInclusion(stagePlan.getMutations());
+
     var topics =
         Streams.concat(
-                stagePlan.getTables().stream()
-                    .map(Table.class::cast)
+                tablesByInclusion.get(false).stream()
                     .map(t -> createNewTopic(t, KafkaNewTopicModel.Type.SUBSCRIPTION)),
-                stagePlan.getMutations().stream()
-                    .map(Table.class::cast)
+                mutationsByInclusion.get(false).stream()
                     .map(t -> createNewTopic(t, KafkaNewTopicModel.Type.MUTATION)))
             .toList();
 
@@ -361,7 +479,47 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
             .map(topicName -> new KafkaNewTopic(new KafkaNewTopicModel(topicName, topicName)))
             .toList();
 
-    return new KafkaPhysicalPlan(topics, testRunnerTopics);
+    var includedTopics =
+        Streams.concat(
+                tablesByInclusion.get(true).stream(), mutationsByInclusion.get(true).stream())
+            .map(KafkaLogEngine::toIncludedTopic)
+            .toList();
+    noticeStandaloneIncludesWithoutTopics(includedTopics);
+
+    return new KafkaPhysicalPlan(topics, testRunnerTopics, includedTopics);
+  }
+
+  private static boolean usesVariable(String template, String variable) {
+    var matcher = ConnectorConfImpl.SQRL_VARIABLE_FINDER.matcher(template);
+    while (matcher.find()) {
+      if (matcher.group("identifier").equalsIgnoreCase(variable)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static Map<Boolean, List<Table>> partitionByInclusion(
+      List<? extends EngineCreateTable> tables) {
+    return tables.stream()
+        .map(Table.class::cast)
+        .collect(Collectors.partitioningBy(table -> table.standaloneInclude().isPresent()));
+  }
+
+  private void noticeStandaloneIncludesWithoutTopics(List<KafkaIncludedTopicModel> includedTopics) {
+    var includesWithTopics =
+        includedTopics.stream().map(KafkaIncludedTopicModel::include).collect(Collectors.toSet());
+
+    standaloneIncludes.stream()
+        .filter(include -> !includesWithTopics.contains(include))
+        .forEach(
+            include ->
+                errors.notice(
+                    "Include '%1$s' sets \"standalone\": true, but this project uses no Kafka"
+                        + " topic that '%1$s' writes, i.e. of an internal table that it defines or"
+                        + " of a table that it subscribes to, so kafka.json lists no topic of"
+                        + " '%1$s' under \"includedTopics\"",
+                    include));
   }
 
   private void setWatermark(
@@ -371,7 +529,7 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
       boolean isTransactional) {
 
     var timestampMetadata =
-        metadataCol.getMetadataAlias().filter(s -> s.equalsIgnoreCase("timestamp")).isPresent();
+        FlinkTableBuilder.metadataKey(metadataCol).equalsIgnoreCase("timestamp");
 
     if (!timestampMetadata || tableBuilder.hasWatermark()) {
       return;
@@ -412,7 +570,16 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
             type,
             table.messageKeys(),
             messageSchema,
-            table.config()));
+            table.config(),
+            table.tags().toValueMap()));
+  }
+
+  private static KafkaIncludedTopicModel toIncludedTopic(Table table) {
+    return new KafkaIncludedTopicModel(
+        table.topicName(),
+        table.tableName(),
+        table.logicalName(),
+        table.standaloneInclude().orElseThrow());
   }
 
   public record Table(
@@ -422,13 +589,37 @@ public class KafkaLogEngine extends ExecutionEngine.Base implements LogEngine {
       String format,
       List<String> messageKeys,
       RelDataType valueType,
-      Map<String, String> config)
+      Map<String, String> config,
+      Optional<String> standaloneInclude,
+      TableTags tags)
       implements MutationCreateTable {
 
     @Override
     public MutationCreateTable withValueType(RelDataType inputValueType) {
       return new Table(
-          topicName, tableName, logicalName, format, messageKeys, inputValueType, config);
+          topicName,
+          tableName,
+          logicalName,
+          format,
+          messageKeys,
+          inputValueType,
+          config,
+          standaloneInclude,
+          tags);
+    }
+
+    @Override
+    public MutationCreateTable withTags(TableTags tags) {
+      return new Table(
+          topicName,
+          tableName,
+          logicalName,
+          format,
+          messageKeys,
+          valueType,
+          config,
+          standaloneInclude,
+          tags);
     }
 
     @Override

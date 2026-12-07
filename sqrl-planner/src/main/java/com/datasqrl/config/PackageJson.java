@@ -66,6 +66,21 @@ public interface PackageJson {
     String getLogger();
 
     boolean isExtendedScalarTypes();
+
+    /**
+     * The tag definitions under {@code compiler.tags}, keyed by tag name. Empty when not
+     * configured, which disables tag processing.
+     */
+    Optional<Map<String, TagConfig>> getTags();
+  }
+
+  interface TagConfig {
+
+    /** Allowed values ordered from lowest to highest; empty for boolean tags */
+    List<String> getValues();
+
+    /** The type of each column that every table carrying the tag must have, keyed by column */
+    Map<String, String> getRequiredColumns();
   }
 
   interface CompilerApiConfig {
@@ -104,6 +119,13 @@ public interface PackageJson {
 
     List<IncludeConfig> getIncludeConfigs();
 
+    default List<String> getStandaloneIncludes() {
+      return getIncludeConfigs().stream()
+          .filter(IncludeConfig::isStandalone)
+          .map(IncludeConfig::getNamespace)
+          .toList();
+    }
+
     List<ScriptApiConfig> getScriptApiConfigs();
 
     Optional<String> getGraphql();
@@ -126,6 +148,8 @@ public interface PackageJson {
     String getPackage();
 
     Map<String, Object> getConfig();
+
+    boolean isStandalone();
   }
 
   interface ScriptApiConfig {
@@ -141,6 +165,11 @@ public interface PackageJson {
     }
 
     default Optional<String> getOpenApi() {
+      return Optional.empty();
+    }
+
+    /** The directory with the MCP apps of this API version, if it has MCP Apps support. */
+    default Optional<String> getMcpApps() {
       return Optional.empty();
     }
   }
@@ -176,7 +205,40 @@ public interface PackageJson {
 
     Map<String, Object> getConfig();
 
+    /** The {@code index-selection} settings of a database engine that selects indexes. */
+    IndexSelectionConfig getIndexSelection();
+
     boolean isEmpty();
+  }
+
+  /** How a database engine selects the indexes for the queries it serves. */
+  interface IndexSelectionConfig {
+
+    /** The most indexes to create for one table. */
+    int getMaxIndexes();
+
+    /** The most columns of one index. */
+    int getMaxIndexColumns();
+
+    /**
+     * The most distinct filter patterns on one table before the compiler creates a single-column
+     * index for each filtered column instead of composite indexes.
+     */
+    int getMaxFilterPatterns();
+
+    /**
+     * The fraction by which an index must at least cut the cost of the queries it serves, for
+     * example {@code 0.05} for 5%.
+     */
+    double getMinCostReduction();
+
+    /** A table that holds at most this many rows gets no automatic index. */
+    int getSmallTableRowLimit();
+
+    /**
+     * A filtered column with fewer distinct values than this gets no place in an automatic index.
+     */
+    int getMinDistinctCount();
   }
 
   @AllArgsConstructor
@@ -210,6 +272,12 @@ public interface PackageJson {
     @Override
     public Map<String, Object> getConfig() {
       return Map.of();
+    }
+
+    @Override
+    public IndexSelectionConfig getIndexSelection() {
+      throw new IllegalArgumentException(
+          "Engine " + engineName + " does not have configuration options");
     }
 
     @Override

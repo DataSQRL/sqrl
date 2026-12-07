@@ -21,7 +21,7 @@
   <parent>
     <groupId>com.datasqrl</groupId>
     <artifactId>sqrl-testing</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <version>0.14-SNAPSHOT</version>
   </parent>
 
   <artifactId>sqrl-testing-integration</artifactId>
@@ -37,23 +37,6 @@
       <groupId>com.datasqrl</groupId>
       <artifactId>sqrl-cli</artifactId>
       <type>test-jar</type>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>io.vertx</groupId>
-      <artifactId>vertx-junit5</artifactId>
-      <scope>test</scope>
-      <!-- JUnit 4 is no longer necessary, so we exclude it -->
-      <exclusions>
-        <exclusion>
-          <groupId>junit</groupId>
-          <artifactId>junit</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>io.vertx</groupId>
-      <artifactId>vertx-web-client</artifactId>
       <scope>test</scope>
     </dependency>
 
@@ -95,16 +78,6 @@
       <groupId>org.apache.flink</groupId>
       <artifactId>flink-test-utils</artifactId>
       <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.theokanning.openai-gpt3-java</groupId>
-      <artifactId>api</artifactId>
-      <version>${openai-gpt3-java.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.theokanning.openai-gpt3-java</groupId>
-      <artifactId>service</artifactId>
     </dependency>
     <dependency>
       <groupId>org.awaitility</groupId>

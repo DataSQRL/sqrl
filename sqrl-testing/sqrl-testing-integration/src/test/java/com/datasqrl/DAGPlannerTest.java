@@ -20,11 +20,13 @@ import static com.datasqrl.SnapshotTestSupport.getResourcesDirectory;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.datasqrl.SnapshotTestSupport.TestNameModifier;
+import com.datasqrl.planner.contract.odcs.OdcsConstants;
 import com.datasqrl.util.ArgumentsProviders;
 import com.datasqrl.util.SnapshotTest.Snapshot;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -102,7 +104,8 @@ public class DAGPlannerTest {
         switch (file.getFileName().toString()) {
           case "pipeline_explain.txt" -> true;
           case "pipeline_mutation_database.json" ->
-              script.getFileName().toString().equals("createTableLike.sqrl");
+              Set.of("createTableLike.sqrl", "partitionedKafkaMutation.sqrl")
+                  .contains(script.getFileName().toString());
           default -> false;
         };
   }
@@ -118,6 +121,8 @@ public class DAGPlannerTest {
           || path.getFileName().toString().contains("partman")
           || path.getFileName().toString().contains("openapi")
           || path.getFileName().toString().endsWith("ser")
+          // The data contracts are in the snapshots of the contracts use cases
+          || path.getFileName().toString().endsWith(OdcsConstants.FILE_EXTENSION)
           || path.getFileName().toString().startsWith("vertx-config.json")) {
         return false;
       }

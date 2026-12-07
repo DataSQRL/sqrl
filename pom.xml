@@ -21,13 +21,12 @@
 
   <groupId>com.datasqrl</groupId>
   <artifactId>sqrl-root</artifactId>
-  <version>1.0-SNAPSHOT</version>
+  <version>0.14-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>SQRL</name>
-  <description>DataSQRL is an open-source data engineering harness for building data engineering agents designed around
-    human control, correctness, and safety. It extends coding agents with a SQL compiler, validator, and event-time
-    simulator to build data pipelines, data APIs, and data products.</description>
+  <description>DataSQRL is an open-source harness for agentic data engineering on operational data: agents build
+    real-time pipelines, data APIs, and data products; a compiler verifies them.</description>
   <url>https://docs.datasqrl.com/</url>
 
   <inceptionYear>2021</inceptionYear>
@@ -83,10 +82,6 @@
   </scm>
 
   <distributionManagement>
-    <repository>
-      <id>github</id>
-      <url>https://maven.pkg.github.com/DataSQRL/sqrl</url>
-    </repository>
     <snapshotRepository>
       <id>github</id>
       <url>https://maven.pkg.github.com/DataSQRL/sqrl</url>
@@ -99,7 +94,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
     <!-- Flink runner props -->
-    <flinkrunner.version>1.0-SNAPSHOT</flinkrunner.version>
+    <flinkrunner.version>0.14-SNAPSHOT</flinkrunner.version>
     <flinkrunner.image.repo>ghcr.io</flinkrunner.image.repo>
 
     <!-- Params -->
@@ -114,71 +109,61 @@
     <flink-client.version>1.1.4</flink-client.version>
 
     <!-- Dependency versions -->
-    <agroal.version>3.2.1</agroal.version>
-    <antlr.version>4.13.2</antlr.version>
+    <agroal.version>3.3</agroal.version>
     <assertj.version>3.27.7</assertj.version>
     <autoservice.version>1.1.1</autoservice.version>
     <avro.version>1.12.2</avro.version>
     <awaitility.version>4.3.0</awaitility.version>
     <!-- Keep AWS SDK version in sync with the Flink SQL Runner -->
     <awssdk.version>2.44.4</awssdk.version>
-    <aws-msk-iam-auth.version>2.3.9</aws-msk-iam-auth.version>
+    <aws-msk-iam-auth.version>2.4.0</aws-msk-iam-auth.version>
     <commons-collections4.version>4.6.0</commons-collections4.version>
-    <commons-csv.version>1.14.1</commons-csv.version>
     <commons-exec.version>1.6.0</commons-exec.version>
     <commons-io.version>2.22.0</commons-io.version>
-    <commons-lang3.version>3.21.0</commons-lang3.version>
-    <duckdb.version>1.5.6.0</duckdb.version>
-    <feign.version>13.17</feign.version>
-    <freemarker.version>2.3.35</freemarker.version>
-    <glassfish.version>3.0.0</glassfish.version>
+    <commons-lang3.version>3.22.0</commons-lang3.version>
+    <duckdb.version>2.0.1.0</duckdb.version>
+    <feign.version>13.18</feign.version>
     <graphql-java-extended-scalars.version>24.0</graphql-java-extended-scalars.version>
-    <graphql-java.version>26.1</graphql-java.version>
+    <graphql-java.version>26.2</graphql-java.version>
     <graphql-micrometer.version>1.0.1</graphql-micrometer.version>
-    <guava.version>33.7.2-jre</guava.version>
-    <h2.version>2.5.252</h2.version>
-    <spring-framework.version>7.0.9</spring-framework.version>
-    <hikari.version>7.1.0</hikari.version>
+    <guava.version>33.8.0-jre</guava.version>
+    <spring-framework.version>7.1.0</spring-framework.version>
     <!-- Do not touch Hadoop version unless it has been updated on the Flink side.
          Otherwise, it might break the Flink filesystem integration. -->
     <hadoop.version>3.3.4</hadoop.version>
     <httpcomponents.version>4.5.14</httpcomponents.version>
     <iceberg.version>1.12.0</iceberg.version>
-    <jackson.version>2.22.3</jackson.version>
-    <jacoco.version>0.8.15</jacoco.version>
+    <jackson.version>2.23.0</jackson.version>
+    <jacoco.version>0.8.16</jacoco.version>
     <jakarta.annotation.version>3.0.0</jakarta.annotation.version>
     <jakarta.inject.version>2.0.1</jakarta.inject.version>
-    <javax.validation.version>2.0.1.Final</javax.validation.version>
     <jjwt.version>0.13.0</jjwt.version>
     <json-schema.version>2.0.8</json-schema.version>
     <junit.jupiter.version>6.1.3</junit.jupiter.version>
-    <kafka.version>3.9.1</kafka.version>
+    <kafka.version>4.2.2</kafka.version>
     <log4j.version>2.26.1</log4j.version>
     <lombok.version>1.18.48</lombok.version>
     <lsp4j.version>1.0.0</lsp4j.version>
-    <mcp-sdk.version>2.1.0</mcp-sdk.version>
-    <micrometer.version>1.17.1</micrometer.version>
+    <mcp-sdk.version>2.2.0</mcp-sdk.version>
+    <micrometer.version>1.18.0</micrometer.version>
     <mockito.version>4.8.0</mockito.version>
     <mustache.version>0.9.14</mustache.version>
-    <openai-gpt3-java.version>0.18.2</openai-gpt3-java.version>
     <openapi-diff.version>2.1.7</openapi-diff.version>
-    <opencsv.version>5.12.0</opencsv.version>
     <picocli.version>4.7.7</picocli.version>
     <postgres.version>42.7.14</postgres.version>
-    <projectreactor.version>3.8.7</projectreactor.version>
+    <projectreactor.version>3.9.0</projectreactor.version>
     <protobuf.version>4.36.2</protobuf.version>
-    <scala.version>2.12</scala.version>
-    <scram.version>2.1</scram.version>
     <slf4j.version>1.7.36</slf4j.version>
-    <snowflake-jdbc.version>4.4.0</snowflake-jdbc.version>
+    <snowflake-jdbc.version>4.4.1</snowflake-jdbc.version>
     <snakeyaml.version>2.7</snakeyaml.version>
-    <swagger-core.version>2.2.55</swagger-core.version>
+    <swagger-core.version>2.2.56</swagger-core.version>
     <system-stubs.version>2.1.8</system-stubs.version>
     <testcontainers.version>2.0.5</testcontainers.version>
-    <vertx.version>5.2.1</vertx.version>
+    <vertx.version>5.2.3</vertx.version>
 
     <!-- Plugin versions -->
     <docker-maven-plugin.version>0.49.0</docker-maven-plugin.version>
+    <download-maven-plugin.version>2.2.0</download-maven-plugin.version>
     <git-code-format-maven-plugin.version>5.6</git-code-format-maven-plugin.version>
     <license-maven-plugin.version>5.1.2</license-maven-plugin.version>
     <maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
@@ -254,12 +239,6 @@
         <artifactId>sqrl-planner</artifactId>
         <version>${project.version}</version>
       </dependency>
-      <!-- tests -->
-      <dependency>
-        <groupId>com.datasqrl</groupId>
-        <artifactId>sqrl-testing-integration</artifactId>
-        <version>${project.version}</version>
-      </dependency>
       <!-- tools -->
       <dependency>
         <groupId>com.datasqrl</groupId>
@@ -288,14 +267,6 @@
         <scope>test</scope>
       </dependency>
 
-      <!-- Test utils -->
-      <dependency>
-        <groupId>com.theokanning.openai-gpt3-java</groupId>
-        <artifactId>service</artifactId>
-        <version>0.18.2</version>
-        <scope>test</scope>
-      </dependency>
-
       <!-- General utils -->
       <dependency>
         <groupId>org.yaml</groupId>
@@ -311,11 +282,6 @@
         <groupId>com.google.guava</groupId>
         <artifactId>guava</artifactId>
         <version>${guava.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.antlr</groupId>
-        <artifactId>antlr4-runtime</artifactId>
-        <version>${antlr.version}</version>
       </dependency>
       <dependency>
         <groupId>org.projectlombok</groupId>
@@ -335,11 +301,6 @@
       </dependency>
       <dependency>
         <groupId>org.apache.commons</groupId>
-        <artifactId>commons-csv</artifactId>
-        <version>${commons-csv.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.apache.commons</groupId>
         <artifactId>commons-exec</artifactId>
         <version>${commons-exec.version}</version>
       </dependency>
@@ -355,7 +316,7 @@
       </dependency>
       <dependency>
         <groupId>org.apache.httpcomponents</groupId>
-        <artifactId>httpmime</artifactId>
+        <artifactId>httpclient</artifactId>
         <version>${httpcomponents.version}</version>
       </dependency>
       <dependency>
@@ -403,24 +364,6 @@
         <groupId>io.agroal</groupId>
         <artifactId>agroal-pool</artifactId>
         <version>${agroal.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>com.zaxxer</groupId>
-        <artifactId>HikariCP</artifactId>
-        <version>${hikari.version}</version>
-      </dependency>
-
-      <!-- validation -->
-      <dependency>
-        <groupId>javax.validation</groupId>
-        <artifactId>validation-api</artifactId>
-        <version>${javax.validation.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>org.glassfish</groupId>
-        <artifactId>javax.el</artifactId>
-        <version>${glassfish.version}</version>
       </dependency>
 
       <!-- Flink -->
@@ -509,57 +452,11 @@
         <scope>compile</scope>
       </dependency>
 
-      <!-- stream: csv -->
-      <dependency>
-        <groupId>com.opencsv</groupId>
-        <artifactId>opencsv</artifactId>
-        <version>${opencsv.version}</version>
-      </dependency>
-
       <!-- stream: sources -->
       <dependency>
         <groupId>org.apache.kafka</groupId>
         <artifactId>kafka-clients</artifactId>
         <version>${kafka.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.apache.kafka</groupId>
-        <artifactId>kafka-clients</artifactId>
-        <version>${kafka.version}</version>
-        <classifier>test</classifier>
-        <scope>test</scope>
-      </dependency>
-      <dependency>
-        <groupId>org.apache.kafka</groupId>
-        <artifactId>kafka_${scala.version}</artifactId>
-        <version>${kafka.version}</version>
-        <scope>test</scope>
-      </dependency>
-      <dependency>
-        <groupId>org.apache.kafka</groupId>
-        <artifactId>kafka_${scala.version}</artifactId>
-        <version>${kafka.version}</version>
-        <classifier>test</classifier>
-        <scope>test</scope>
-      </dependency>
-      <dependency>
-        <groupId>org.apache.kafka</groupId>
-        <artifactId>kafka-streams</artifactId>
-        <version>${kafka.version}</version>
-        <scope>test</scope>
-      </dependency>
-      <dependency>
-        <groupId>org.apache.kafka</groupId>
-        <artifactId>kafka-streams</artifactId>
-        <version>${kafka.version}</version>
-        <classifier>test</classifier>
-        <scope>test</scope>
-      </dependency>
-      <dependency>
-        <groupId>org.apache.kafka</groupId>
-        <artifactId>kafka-streams-test-utils</artifactId>
-        <version>${kafka.version}</version>
-        <scope>test</scope>
       </dependency>
 
       <!-- formats -->
@@ -573,30 +470,12 @@
       <dependency>
         <groupId>io.netty</groupId>
         <artifactId>netty-codec</artifactId>
-        <version>4.2.19.Final</version>
+        <version>4.2.21.Final</version>
       </dependency>
       <dependency>
         <groupId>org.postgresql</groupId>
         <artifactId>postgresql</artifactId>
         <version>${postgres.version}</version>
-      </dependency>
-      <!-- postgres required libs -->
-      <dependency>
-        <groupId>com.ongres.scram</groupId>
-        <artifactId>common</artifactId>
-        <version>${scram.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>com.ongres.scram</groupId>
-        <artifactId>client</artifactId>
-        <version>${scram.version}</version>
-      </dependency>
-
-      <!-- database: h2 -->
-      <dependency>
-        <groupId>com.h2database</groupId>
-        <artifactId>h2</artifactId>
-        <version>${h2.version}</version>
       </dependency>
 
       <!-- JSON Schema -->
@@ -604,12 +483,6 @@
         <groupId>com.networknt</groupId>
         <artifactId>json-schema-validator</artifactId>
         <version>${json-schema.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>org.freemarker</groupId>
-        <artifactId>freemarker</artifactId>
-        <version>${freemarker.version}</version>
       </dependency>
 
       <dependency>
@@ -712,13 +585,6 @@
         <groupId>org.apache.logging.log4j</groupId>
         <artifactId>log4j-slf4j-impl</artifactId>
         <version>${log4j.version}</version>
-      </dependency>
-
-      <!-- build -->
-      <dependency>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-compiler-plugin</artifactId>
-        <version>3.16.0</version>
       </dependency>
 
       <dependency>
@@ -825,14 +691,25 @@
 
   <repositories>
     <repository>
+      <id>central</id>
+      <url>https://repo.maven.apache.org/maven2</url>
       <releases>
+        <enabled>true</enabled>
+      </releases>
+      <snapshots>
         <enabled>false</enabled>
+      </snapshots>
+    </repository>
+
+    <repository>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/DataSQRL/flink-sql-runner</url>
+      <releases>
+        <enabled>true</enabled>
       </releases>
       <snapshots>
         <enabled>true</enabled>
       </snapshots>
-      <id>github</id>
-      <url>https://maven.pkg.github.com/DataSQRL/flink-sql-runner</url>
     </repository>
   </repositories>
 
@@ -847,7 +724,7 @@
         <plugin>
           <groupId>io.reactiverse</groupId>
           <artifactId>vertx-maven-plugin</artifactId>
-          <version>2.2.0</version>
+          <version>2.2.1</version>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
@@ -857,7 +734,12 @@
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>exec-maven-plugin</artifactId>
-          <version>3.6.4</version>
+          <version>3.7.0</version>
+        </plugin>
+        <plugin>
+          <groupId>io.github.download-maven-plugin</groupId>
+          <artifactId>download-maven-plugin</artifactId>
+          <version>${download-maven-plugin.version}</version>
         </plugin>
         <plugin>
           <groupId>io.fabric8</groupId>
@@ -887,7 +769,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-enforcer-plugin</artifactId>
-        <version>3.6.3</version>
+        <version>3.7.0</version>
         <executions>
           <execution>
             <id>enforce-slf4j-version</id>
@@ -959,7 +841,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.6.0</version>
+        <version>3.6.1</version>
         <configuration>
           <includes>
             <include>**/*Test.java</include>
@@ -970,7 +852,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
-        <version>3.6.0</version>
+        <version>3.6.1</version>
         <configuration>
           <includes>
             <include>**/*IT.java</include>
@@ -1016,6 +898,7 @@
                 <exclude>**/m2e-target/**</exclude>
                 <exclude>bin/**</exclude>
                 <exclude>documentation/**/index_features_list.txt</exclude>
+                <exclude>documentation/static/robots.txt</exclude>
                 <exclude>documentation/docs/stdlib-docs/**</exclude>
               </excludes>
             </licenseSet>
@@ -1202,7 +1085,7 @@
           <plugin>
             <groupId>org.codehaus.mojo</groupId>
             <artifactId>build-helper-maven-plugin</artifactId>
-            <version>3.6.2</version>
+            <version>3.8.0</version>
             <executions>
               <execution>
                 <id>add-source</id>
@@ -1251,8 +1134,14 @@
         </plugins>
       </build>
     </profile>
+
     <profile>
-      <id>release</id>
+      <id>central-release</id>
+      <properties>
+        <docker.skip>true</docker.skip>
+        <skipTests>true</skipTests>
+        <skipITs>true</skipITs>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1330,6 +1219,22 @@
           </plugin>
         </plugins>
       </build>
+    </profile>
+
+    <profile>
+      <id>github-release</id>
+      <properties>
+        <deployAtEnd>true</deployAtEnd>
+        <docker.skip>true</docker.skip>
+        <skipTests>true</skipTests>
+        <skipITs>true</skipITs>
+      </properties>
+      <distributionManagement>
+        <repository>
+          <id>github</id>
+          <url>https://maven.pkg.github.com/DataSQRL/sqrl</url>
+        </repository>
+      </distributionManagement>
     </profile>
 
     <profile>

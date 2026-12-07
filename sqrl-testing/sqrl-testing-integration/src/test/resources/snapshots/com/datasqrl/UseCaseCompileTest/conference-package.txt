@@ -96,7 +96,11 @@ type RecommendedEvents_speakersOutput {
 enum _McpMethodType {
   NONE
   TOOL
-  RESOURCE
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
 }
 
 enum _RestMethodType {
@@ -105,7 +109,7 @@ enum _RestMethodType {
   POST
 }
 
-directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String) on QUERY | MUTATION | FIELD_DEFINITION
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
 
 >>>pipeline_explain.txt
 === EventLikeCount
@@ -115,13 +119,16 @@ Stage:       flink
 Primary key: eventid
 Timestamp:   -
 Row count:   ~3e6
----
+--- definition ---
 Schema:
  - eventid: BIGINT NOT NULL
  - num: BIGINT NOT NULL
  - test: BIGINT NOT NULL
 Inputs:
  - default_catalog.default_database._UserLikes
+--- physical ---
+Table EventLikeCount (postgres):
+ - primary key: eventid
 
 === Events
 ID:          default_catalog.default_database.Events
@@ -130,7 +137,7 @@ Stage:       flink
 Primary key: id
 Timestamp:   last_updated
 Row count:   ~2e7
----
+--- definition ---
 Schema:
  - url: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - date: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
@@ -150,12 +157,16 @@ Inputs:
 Annotations:
  - mostRecentDistinct: true
  - stream-root: _EventStream
+--- physical ---
+Table Events (postgres):
+ - primary key: id
+ - index Events_text_c3c4 (text): title, abstract
 
 === EventsLiked
 ID:          default_catalog.default_database.EventsLiked
 Type:        query
 Stage:       postgres
----
+--- definition ---
 Inputs:
  - default_catalog.default_database.Events
  - default_catalog.default_database._UserLikes
@@ -167,7 +178,7 @@ Annotations:
 ID:          default_catalog.default_database.PersonalizedEventSearch
 Type:        query
 Stage:       postgres
----
+--- definition ---
 Inputs:
  - default_catalog.default_database.Events
  - default_catalog.default_database._UserInterests
@@ -179,7 +190,7 @@ Annotations:
 ID:          default_catalog.default_database.RecommendedEvents
 Type:        query
 Stage:       postgres
----
+--- definition ---
 Inputs:
  - default_catalog.default_database.Events
  - default_catalog.default_database._UserInterests
@@ -194,7 +205,7 @@ Stage:       flink
 Primary key: _uuid
 Timestamp:   event_time
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - _uuid: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - userid: BIGINT NOT NULL
@@ -213,7 +224,7 @@ Stage:       flink
 Primary key: _uuid
 Timestamp:   event_time
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - _uuid: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - userid: BIGINT NOT NULL
@@ -231,7 +242,7 @@ Stage:       flink
 Primary key: url, last_updated
 Timestamp:   last_updated
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - url: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - date: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
@@ -254,7 +265,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   event_time
 Row count:   ~2e7
----
+--- definition ---
 Schema:
  - userid: BIGINT NOT NULL
  - embedding: RAW('com.datasqrl.flinkrunner.stdlib.vector.FlinkVectorType', 'AEhjb20uZGF0YXNxcmwuZmxpbmtydW5uZXIuc3RkbGliLnZlY3Rvci5GbGlua1ZlY3RvclR5cGVTZXJpYWxpemVyU25hcHNob3QAAAAD')
@@ -275,7 +286,7 @@ Stage:       flink
 Primary key: _uuid
 Timestamp:   event_time
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - _uuid: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - userid: BIGINT NOT NULL
@@ -294,7 +305,7 @@ Stage:       flink
 Primary key: url, last_updated
 Timestamp:   last_updated
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - url: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - date: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
@@ -321,7 +332,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   event_time
 Row count:   ~2e8
----
+--- definition ---
 Schema:
  - userid: BIGINT NOT NULL
  - embedding: RAW('com.datasqrl.flinkrunner.stdlib.vector.FlinkVectorType', 'AEhjb20uZGF0YXNxcmwuZmxpbmtydW5uZXIuc3RkbGliLnZlY3Rvci5GbGlua1ZlY3RvclR5cGVTZXJpYWxpemVyU25hcHNob3QAAAAD')
@@ -337,12 +348,15 @@ Stage:       flink
 Primary key: userid
 Timestamp:   -
 Row count:   ~1e7
----
+--- definition ---
 Schema:
  - userid: BIGINT NOT NULL
  - interestVector: RAW('com.datasqrl.flinkrunner.stdlib.vector.FlinkVectorType', 'AEhjb20uZGF0YXNxcmwuZmxpbmtydW5uZXIuc3RkbGliLnZlY3Rvci5GbGlua1ZlY3RvclR5cGVTZXJpYWxpemVyU25hcHNob3QAAAAD')
 Inputs:
  - default_catalog.default_database._UserInterestVectors
+--- physical ---
+Table _UserInterests (postgres):
+ - primary key: userid
 
 === _UserLikes
 ID:          default_catalog.default_database._UserLikes
@@ -351,7 +365,7 @@ Stage:       flink
 Primary key: userid, eventid
 Timestamp:   event_time
 Row count:   ~2e7
----
+--- definition ---
 Schema:
  - _uuid: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - userid: BIGINT NOT NULL
@@ -363,6 +377,9 @@ Inputs:
 Annotations:
  - mostRecentDistinct: true
  - stream-root: _Likes
+--- physical ---
+Table _UserLikes (postgres):
+ - primary key: userid, eventid
 
 >>>flink-sql-no-functions.sql
 CREATE TEMPORARY TABLE `_EventStream__schema` (
@@ -1205,7 +1222,7 @@ CREATE INDEX IF NOT EXISTS "Events_text_c3c4" ON "Events" USING GIN (to_tsvector
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\ntype EventLikeCount {\n  eventid: Long!\n  num: Long!\n  test: Long!\n}\n\ntype Events {\n  url: String!\n  date: String!\n  time: String!\n  title: String!\n  abstract: String!\n  location: String!\n  speakers: [Events_speakersOutput]!\n  last_updated: DateTime!\n  id: Long!\n  full_text: String!\n  startTime: String\n  startTimestamp: DateTime\n  likeCount(limit: Int = 10, offset: Int = 0): [EventLikeCount!]\n}\n\ntype Events_speakersOutput {\n  name: String!\n  title: String!\n  company: String!\n}\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype PersonalizedEventSearch {\n  url: String!\n  date: String!\n  time: String!\n  title: String!\n  abstract: String!\n  location: String!\n  speakers: [PersonalizedEventSearch_speakersOutput]!\n  last_updated: DateTime!\n  id: Long!\n  full_text: String!\n  startTime: String\n  startTimestamp: DateTime\n  score: Float!\n}\n\ntype PersonalizedEventSearch_speakersOutput {\n  name: String!\n  title: String!\n  company: String!\n}\n\ntype Query {\n  Events(id: Long!, limit: Int = 10, offset: Int = 0): [Events!]\n  EventsLiked(userid: String!, limit: Int = 10, offset: Int = 0): [Events!]\n  PersonalizedEventSearch(query: String!, userid: String!, limit: Int = 10, offset: Int = 0): [PersonalizedEventSearch!]\n  RecommendedEvents(userid: String!, limit: Int = 10, offset: Int = 0): [RecommendedEvents!]\n}\n\ntype RecommendedEvents {\n  url: String!\n  date: String!\n  time: String!\n  title: String!\n  abstract: String!\n  location: String!\n  speakers: [RecommendedEvents_speakersOutput]!\n  last_updated: DateTime!\n  id: Long!\n  full_text: String!\n  startTime: String\n  startTimestamp: DateTime\n  score: Float\n}\n\ntype RecommendedEvents_speakersOutput {\n  name: String!\n  title: String!\n  company: String!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n  RESOURCE\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\ntype EventLikeCount {\n  eventid: Long!\n  num: Long!\n  test: Long!\n}\n\ntype Events {\n  url: String!\n  date: String!\n  time: String!\n  title: String!\n  abstract: String!\n  location: String!\n  speakers: [Events_speakersOutput]!\n  last_updated: DateTime!\n  id: Long!\n  full_text: String!\n  startTime: String\n  startTimestamp: DateTime\n  likeCount(limit: Int = 10, offset: Int = 0): [EventLikeCount!]\n}\n\ntype Events_speakersOutput {\n  name: String!\n  title: String!\n  company: String!\n}\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype PersonalizedEventSearch {\n  url: String!\n  date: String!\n  time: String!\n  title: String!\n  abstract: String!\n  location: String!\n  speakers: [PersonalizedEventSearch_speakersOutput]!\n  last_updated: DateTime!\n  id: Long!\n  full_text: String!\n  startTime: String\n  startTimestamp: DateTime\n  score: Float!\n}\n\ntype PersonalizedEventSearch_speakersOutput {\n  name: String!\n  title: String!\n  company: String!\n}\n\ntype Query {\n  Events(id: Long!, limit: Int = 10, offset: Int = 0): [Events!]\n  EventsLiked(userid: String!, limit: Int = 10, offset: Int = 0): [Events!]\n  PersonalizedEventSearch(query: String!, userid: String!, limit: Int = 10, offset: Int = 0): [PersonalizedEventSearch!]\n  RecommendedEvents(userid: String!, limit: Int = 10, offset: Int = 0): [RecommendedEvents!]\n}\n\ntype RecommendedEvents {\n  url: String!\n  date: String!\n  time: String!\n  title: String!\n  abstract: String!\n  location: String!\n  speakers: [RecommendedEvents_speakersOutput]!\n  last_updated: DateTime!\n  id: Long!\n  full_text: String!\n  startTime: String\n  startTimestamp: DateTime\n  score: Float\n}\n\ntype RecommendedEvents_speakersOutput {\n  name: String!\n  title: String!\n  company: String!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

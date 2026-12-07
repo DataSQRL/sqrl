@@ -76,7 +76,13 @@ public interface PlannerListener {
   /**
    * Called when a query of the current statement has been validated, so that the names in it can be
    * resolved with the validator, e.g. with {@link QueryReferences}. Positions in the query are
-   * relative to the SQL of the statement, see {@link SQLStatement#mapSqlLocation}.
+   * relative to the SQL of the statement, see {@link SQLStatement#mapSqlLocation}. Queries that the
+   * planner generates, e.g. the view over a created table, are not reported.
+   *
+   * <p>The query of a statement that adds a column selects the expression of the column from the
+   * query of its table, which follows the expression as a subquery on the next line. The positions
+   * from that line on do not belong to the statement, and the names in the expression refer to the
+   * columns of the subquery, not of a table.
    *
    * @param query the validated query
    * @param validator the validator that validated it

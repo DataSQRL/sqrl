@@ -33,7 +33,7 @@ import com.datasqrl.planner.dag.plan.MutationTable;
 import com.datasqrl.planner.parser.AccessModifier;
 import com.datasqrl.planner.tables.SqrlFunctionParameter;
 import com.datasqrl.planner.tables.SqrlTableFunction;
-import com.datasqrl.planner.util.Documented;
+import com.datasqrl.planner.util.Documented.Lookup;
 import com.datasqrl.server.graphql.CustomScalars;
 import com.datasqrl.server.util.GraphqlSchemaUtil;
 import graphql.Scalars;
@@ -43,6 +43,8 @@ import graphql.schema.GraphQLArgument;
 import graphql.schema.GraphQLDirective;
 import graphql.schema.GraphQLEnumType;
 import graphql.schema.GraphQLFieldDefinition;
+import graphql.schema.GraphQLInputType;
+import graphql.schema.GraphQLList;
 import graphql.schema.GraphQLNonNull;
 import graphql.schema.GraphQLObjectType;
 import graphql.schema.GraphQLOutputType;
@@ -59,7 +61,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.rel.type.RelDataTypeField;
-import org.apache.calcite.schema.FunctionParameter;
 import org.apache.commons.collections.ListUtils;
 import org.springframework.stereotype.Component;
 
@@ -192,8 +193,7 @@ public class GraphqlSchemaFactory {
     List<GraphQLFieldDefinition> fields = new ArrayList<>();
     for (RelDataTypeField field : rowType.getFieldList()) {
       final var fieldPath = typePath.concat(NamePath.of(field.getName()));
-      createRelDataTypeField(
-              field, fieldPath, table.getDocumentation().getColumnOpt(field.getName()))
+      createRelDataTypeField(field, fieldPath, table.getDocumentation().getColumnLookup())
           .map(fields::add);
     }
 
@@ -311,9 +311,10 @@ public class GraphqlSchemaFactory {
    * (which is no more planed as a table function) and which we recursively process
    */
   private Optional<GraphQLFieldDefinition> createRelDataTypeField(
-      RelDataTypeField field, NamePath fieldPath, Optional<String> docs) {
+      RelDataTypeField field, NamePath fieldPath, Lookup columnDocs) {
+    var docs = columnDocs.getDocsFor(field.getName());
     return getGraphQLOutputType(
-            field.getType(), fieldPath, extendedScalarTypes, Documented.NO_LOOKUP)
+            field.getType(), fieldPath, extendedScalarTypes, columnDocs.nested(field.getName()))
         .filter(type -> isValidGraphQLName(field.getName()))
         .filter(type -> isVisible(field))
         .map(
@@ -356,46 +357,36 @@ public class GraphqlSchemaFactory {
   }
 
   private List<GraphQLArgument> createArguments(SqrlTableFunction tableFunction) {
-    List<FunctionParameter> parameters =
+    var argumentDocs = tableFunction.getDocumentation().getArgumentLookup();
+    var parametersArguments =
         tableFunction.getParameters().stream()
             .filter(parameter -> ((SqrlFunctionParameter) parameter).isExternalArgument())
+            .flatMap(
+                parameter ->
+                    GraphqlSchemaUtil.getGraphQLInputType(
+                        parameter.getType(null),
+                        NamePath.of(parameter.getName()),
+                        extendedScalarTypes,
+                        argumentDocs.nested(parameter.getName()))
+                        .map(type -> createArgument(parameter.getName(), type, argumentDocs))
+                        .stream())
             .toList();
 
-    final List<GraphQLArgument> parametersArguments =
-        parameters.stream()
-            .filter(
-                p ->
-                    GraphqlSchemaUtil.getGraphQLInputType(
-                            p.getType(null),
-                            NamePath.of(p.getName()),
-                            extendedScalarTypes,
-                            Documented.NO_LOOKUP)
-                        .isPresent())
-            .map(
-                parameter -> {
-                  var builder =
-                      GraphQLArgument.newArgument()
-                          .name(parameter.getName())
-                          .type(
-                              GraphqlSchemaUtil.getGraphQLInputType(
-                                      parameter.getType(null),
-                                      NamePath.of(parameter.getName()),
-                                      extendedScalarTypes,
-                                      Documented.NO_LOOKUP)
-                                  .get());
-                  tableFunction
-                      .getDocumentation()
-                      .getArgumentOpt(parameter.getName())
-                      .ifPresent(builder::description);
-                  return builder.build();
-                })
-            .collect(Collectors.toList());
-    List<GraphQLArgument> limitAndOffsetArguments = List.of();
+    var limitAndOffsetArguments = List.<GraphQLArgument>of();
     if (tableFunction.getVisibility().access() != AccessModifier.SUBSCRIPTION
         && tableFunction.getMultiplicity() == Multiplicity.MANY) {
       limitAndOffsetArguments = generateLimitAndOffsetArguments(tableFunction);
     }
     return ListUtils.union(parametersArguments, limitAndOffsetArguments);
+  }
+
+  private static GraphQLArgument createArgument(
+      String name, GraphQLInputType type, Lookup argumentDocs) {
+
+    var builder = GraphQLArgument.newArgument().name(name).type(type);
+    argumentDocs.getDocsFor(name).ifPresent(builder::description);
+
+    return builder.build();
   }
 
   private List<GraphQLArgument> generateLimitAndOffsetArguments(SqrlTableFunction tableFunction) {
@@ -466,12 +457,10 @@ public class GraphqlSchemaFactory {
 
   private void addApiDirectiveTypes(GraphQLSchema.Builder graphQLSchemaBuilder) {
     var mcpMethodType =
-        GraphQLEnumType.newEnum()
-            .name("_McpMethodType")
-            .value("NONE")
-            .value("TOOL")
-            .value("RESOURCE")
-            .build();
+        GraphQLEnumType.newEnum().name("_McpMethodType").value("NONE").value("TOOL").build();
+
+    var mcpVisibilityType =
+        GraphQLEnumType.newEnum().name("_McpVisibility").value("MODEL").value("APP").build();
 
     var restMethodType =
         GraphQLEnumType.newEnum()
@@ -497,9 +486,17 @@ public class GraphqlSchemaFactory {
                     .name("rest")
                     .type(new GraphQLTypeReference("_RestMethodType")))
             .argument(GraphQLArgument.newArgument().name("uri").type(Scalars.GraphQLString))
+            .argument(GraphQLArgument.newArgument().name("appName").type(Scalars.GraphQLString))
+            .argument(
+                GraphQLArgument.newArgument()
+                    .name("visibility")
+                    .type(
+                        GraphQLList.list(
+                            GraphQLNonNull.nonNull(new GraphQLTypeReference("_McpVisibility")))))
             .build();
 
     graphQLSchemaBuilder.additionalType(mcpMethodType);
+    graphQLSchemaBuilder.additionalType(mcpVisibilityType);
     graphQLSchemaBuilder.additionalType(restMethodType);
     graphQLSchemaBuilder.additionalDirective(apiDirective);
   }

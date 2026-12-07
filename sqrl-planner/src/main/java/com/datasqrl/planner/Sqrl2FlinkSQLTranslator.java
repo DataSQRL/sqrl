@@ -21,6 +21,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import com.datasqrl.calcite.SqrlRexUtil;
 import com.datasqrl.calcite.expand.RelationAliasExpander;
 import com.datasqrl.config.PackageJson.CompilerConfig;
+import com.datasqrl.config.SqrlConstants;
 import com.datasqrl.config.WorkspacePaths;
 import com.datasqrl.engine.stream.flink.FlinkCalciteParser;
 import com.datasqrl.engine.stream.flink.FlinkSqlNodePlanner;
@@ -52,6 +53,10 @@ import com.datasqrl.planner.tables.FlinkTableBuilder;
 import com.datasqrl.planner.tables.SourceSinkTableAnalysis;
 import com.datasqrl.planner.tables.SqrlFunctionParameter;
 import com.datasqrl.planner.tables.SqrlTableFunction;
+import com.datasqrl.planner.tags.TableTags;
+import com.datasqrl.planner.tags.TagAnalyzer;
+import com.datasqrl.planner.tags.TagDefinitions;
+import com.datasqrl.planner.util.Documented.Documentation;
 import com.datasqrl.server.MetadataType;
 import com.datasqrl.server.exec.FlinkExecFunction;
 import com.datasqrl.server.exec.FlinkExecFunctionFactory;
@@ -66,6 +71,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -79,10 +85,12 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.annotation.Nullable;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.SneakyThrows;
+import lombok.With;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.RelShuttleImpl;
 import org.apache.calcite.rel.core.Sort;
@@ -115,6 +123,7 @@ import org.apache.calcite.sql.validate.SqlNameMatchers;
 import org.apache.calcite.sql.validate.SqlValidator;
 import org.apache.flink.api.common.RuntimeExecutionMode;
 import org.apache.flink.configuration.PipelineOptions;
+import org.apache.flink.sql.parser.ddl.SqlTableColumn;
 import org.apache.flink.sql.parser.ddl.table.SqlCreateTable;
 import org.apache.flink.sql.parser.ddl.table.SqlCreateTableLike;
 import org.apache.flink.sql.parser.ddl.table.SqlTableLike;
@@ -128,6 +137,7 @@ import org.apache.flink.table.api.bridge.java.StreamTableEnvironment;
 import org.apache.flink.table.api.bridge.java.internal.StreamTableEnvironmentImpl;
 import org.apache.flink.table.api.internal.TableResultInternal;
 import org.apache.flink.table.catalog.CatalogManager;
+import org.apache.flink.table.catalog.Column;
 import org.apache.flink.table.catalog.Column.ComputedColumn;
 import org.apache.flink.table.catalog.Column.MetadataColumn;
 import org.apache.flink.table.catalog.Column.PhysicalColumn;
@@ -191,6 +201,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
   @Getter private final FlinkTypeFactory typeFactory;
   @Getter private final FlinkExecFunctionFactory execFnFactory;
   @Getter private final RelDataTypeParser relDataTypeParser;
+  @Getter private final TagAnalyzer tagAnalyzer;
   private final FlinkInsertConflictPlanner insertConflictPlanner;
   private final FlinkSqlNodePlanner flinkSqlNodePlanner;
   private final RelationAliasExpander relationAliasExpander;
@@ -202,8 +213,14 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
   /** Notified of each validated query */
   @Setter private PlannerListener listener = PlannerListener.NONE;
 
+  /**
+   * @param errors collects the errors in the tag definitions of the compiler configuration
+   */
   public Sqrl2FlinkSQLTranslator(
-      WorkspacePaths workspacePaths, FlinkStreamEngine flink, CompilerConfig compilerConfig) {
+      WorkspacePaths workspacePaths,
+      FlinkStreamEngine flink,
+      CompilerConfig compilerConfig,
+      ErrorCollector errors) {
     this.executionMode = flink.getExecutionMode();
     this.compileFlinkPlan = compilerConfig.compileFlinkPlan();
     // Set up a StreamExecution Environment in Flink with configuration and access to jars
@@ -257,6 +274,12 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
 
     execFnFactory = new FlinkExecFunctionFactory(tEnv.getConfig());
     relDataTypeParser = new RelDataTypeParser(this);
+    tagAnalyzer =
+        new TagAnalyzer(
+            TagDefinitions.from(
+                compilerConfig.getTags(),
+                this::parseColumnType,
+                errors.withConfig(SqrlConstants.PACKAGE_JSON)));
 
     // Register SQRL standard library functions
     ServiceLoader<AutoRegisterSystemFunction> standardLibraryFunctions =
@@ -267,6 +290,15 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
                 FunctionUtil.getFunctionName(fct.getClass()).getDisplay(),
                 fct.getClass().getName(),
                 true));
+  }
+
+  /** Parses a column type, e.g. {@code STRING NOT NULL}, throws if the type is invalid. */
+  private RelDataType parseColumnType(String type) {
+    var fields =
+        relDataTypeParser.parseToRelDataType(
+            new ParsedObject<>("`column` " + type, FileLocation.START));
+    checkArgument(fields.size() == 1, "Expected a single type: %s", type);
+    return fields.get(0).field().getType();
   }
 
   @Override
@@ -285,6 +317,11 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     var sqlNode = FlinkCalciteParser.parseSql(sqlStatement, tEnv);
 
     return relationAliasExpander.expand(sqlNode);
+  }
+
+  /** Returns whether the Flink plan writes into any table. */
+  public boolean hasInserts() {
+    return planBuilder.hasSink();
   }
 
   /**
@@ -611,10 +648,13 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
    *
    * @param originalSql
    * @param hintsAndDoc
+   * @param mustDeclareTags whether the view must declare the tags it inherits, see {@link
+   *     TagAnalyzer}
    * @param errors
    * @return
    */
-  public TableAnalysis addView(String originalSql, HintsAndDoc hintsAndDoc, ErrorCollector errors) {
+  public TableAnalysis addView(
+      String originalSql, HintsAndDoc hintsAndDoc, boolean mustDeclareTags, ErrorCollector errors) {
     var viewDef = parseSQL(originalSql);
     checkArgument(
         viewDef instanceof SqlCreateView || viewDef instanceof SqlAlterViewAs,
@@ -630,10 +670,11 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     final var query = removeSort(originalQuery);
     var removedSort = originalQuery != query;
     final var rewrittenViewDef = updateViewQuery(query, viewDef);
-    if (rewrittenViewDef instanceof SqlAlterViewAs alterView) {
-      viewPlans.forget(
-          catalogManager.qualifyIdentifier(UnresolvedIdentifier.of(alterView.getFullName())));
-    }
+    // Flink skips CREATE VIEW IF NOT EXISTS of an existing view, which then keeps its own plan
+    var keepsExistingView =
+        rewrittenViewDef instanceof SqlCreateView createView
+            && createView.isIfNotExists()
+            && catalogManager.getTable(qualifyIdentifier(createView.getName())).isPresent();
     // Add the view to Flink using the rewritten SqlNode from stage 1.
     var op = executeSqlNode(rewrittenViewDef);
     ObjectIdentifier identifier;
@@ -650,15 +691,46 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
        - pull out top-level sort
      NOTE: Flink modifies the SqlSelect node during validation, so we have to re-create it from the original SQL
     */
-    var viewDef2 = parseSQL(originalSql);
-    var viewAnalysis = analyzeView(viewDef2, removedSort, hintsAndDoc, errors);
-    var tableAnalysis =
-        viewAnalysis.tableAnalysis().objectIdentifier(identifier).originalSql(originalSql).build();
-    tableLookup.registerTable(tableAnalysis);
-    // The analyzed plan is the query of the view without its top-level sort, as Flink expands it
-    viewPlans.reuse(identifier, viewAnalysis.originalRelnode());
+    try {
+      var viewDef2 = parseSQL(originalSql);
+      var viewAnalysis = analyzeView(viewDef2, removedSort, hintsAndDoc, errors);
+      var tableAnalysis =
+          buildWithTags(
+              viewAnalysis.tableAnalysis().objectIdentifier(identifier).originalSql(originalSql),
+              mustDeclareTags,
+              errors);
+      tableLookup.registerTable(tableAnalysis);
+      if (!keepsExistingView) {
+        // The analyzed plan is the view's query without its top-level sort, as Flink expands it
+        viewPlans.reuse(identifier, viewAnalysis.originalRelnode());
+      }
 
-    return tableAnalysis;
+      return tableAnalysis;
+    } catch (RuntimeException e) {
+      if (op instanceof CreateViewOperation) {
+        removeFailedView(identifier, e);
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Removes a view that {@link #addView} added, when its table failed. The statements that use the
+   * table then fail because it is not found, instead of being planned on a table that the planner
+   * does not know.
+   *
+   * @param failure the error of the table, which stays the error that is reported. If the view
+   *     cannot be removed, that error is added to it as suppressed.
+   */
+  public void removeFailedView(ObjectIdentifier identifier, Throwable failure) {
+    try {
+      // Flink does not drop a view while a temporary view shadows it
+      viewPlans.forget(identifier);
+      catalogManager.dropView(identifier, true);
+      tableLookup.removeView(identifier);
+    } catch (RuntimeException e) {
+      failure.addSuppressed(e);
+    }
   }
 
   /** Analyzes an independent copy and binds the output query's tables for deferred execution. */
@@ -685,12 +757,50 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
             flinkPlanner,
             errors);
 
-    return analyzer
-        .analyze(hintsAndDoc)
-        .tableAnalysis()
-        .objectIdentifier(identifier)
-        .originalSql(originalSql)
-        .build();
+    var builder =
+        analyzer
+            .analyze(hintsAndDoc)
+            .tableAnalysis()
+            .objectIdentifier(identifier)
+            .originalSql(originalSql);
+
+    // The query carries the tags it inherits, the target table must declare them (checkWriteTags)
+    return buildWithTags(builder, false, errors);
+  }
+
+  /**
+   * Builds the table analysis with its effective tags.
+   *
+   * @param mustDeclareTags whether the table must declare the tags it inherits
+   */
+  private TableAnalysis buildWithTags(
+      TableAnalysis.TableAnalysisBuilder builder, boolean mustDeclareTags, ErrorCollector errors) {
+
+    var tags = tagAnalyzer.analyze(builder.build(), mustDeclareTags, errors);
+    return builder.tags(tags).build();
+  }
+
+  /**
+   * Validates that a created table declares the tags of the data that {@code INSERT INTO} or {@code
+   * EXPORT} writes into it, see {@link TagAnalyzer#checkWrite}. Only tables that other tables read
+   * or that the pipeline manages, i.e. mutation tables, are checked: the data written into an
+   * external table that nothing reads leaves the pipeline.
+   *
+   * @param tableId the created table that is written into
+   * @param inputs the tables the written data is computed from
+   */
+  public void checkWriteTags(
+      ObjectIdentifier tableId,
+      List<? extends TableOrFunctionAnalysis> inputs,
+      ErrorCollector errors) {
+
+    var table = tableLookup.lookupSourceTable(tableId);
+    var mutation = table.getSourceSinkTable().map(SourceSinkTableAnalysis::mutationDefinition);
+    if (mutation.isPresent() || tableLookup.lookupView(tableId) != null) {
+      // The name of a mutation table is the name in its statement, without an export suffix
+      var name = mutation.map(m -> m.getName().getDisplay()).orElse(table.getName());
+      tagAnalyzer.checkWrite(name, table.getTags(), inputs, errors);
+    }
   }
 
   public ObjectIdentifier getInsertTarget(RichSqlInsert insert) {
@@ -714,6 +824,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
    * @param arguments
    * @param argumentIndexMap
    * @param hintsAndDoc
+   * @param mustDeclareTags whether the function must declare the tags it inherits
    * @param errors
    * @return
    */
@@ -723,6 +834,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
       List<ParsedArgument> arguments,
       Map<Integer, Integer> argumentIndexMap,
       HintsAndDoc hintsAndDoc,
+      boolean mustDeclareTags,
       ErrorCollector errors) {
 
     var parameters = getFunctionParameters(arguments);
@@ -737,7 +849,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     tblBuilder.collapsedRelnode(updateParameters);
     tblBuilder.objectIdentifier(identifier);
     tblBuilder.originalSql(originalSql);
-    var tableAnalysis = tblBuilder.build();
+    var tableAnalysis = buildWithTags(tblBuilder, mustDeclareTags, errors);
     // Build table function
     return SqrlTableFunction.builder()
         .functionAnalysis(tableAnalysis)
@@ -752,6 +864,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
       ParsedObject<String> returnType,
       List<TableOrFunctionAnalysis> fromTables,
       HintsAndDoc hintsAndDoc,
+      boolean mustDeclareTags,
       ErrorCollector errors) {
 
     var parameters = getFunctionParameters(arguments);
@@ -764,16 +877,18 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     // use values relnode from return type
     var values = flinkSqlNodePlanner.getRelBuilder(null).values(returnDataType).build();
     var tableAnalysis =
-        TableAnalysis.builder()
-            .objectIdentifier(identifier)
-            .originalSql(originalSql)
-            .originalRelnode(values)
-            .collapsedRelnode(values)
-            .hints(hintsAndDoc.hints())
-            .documentation(hintsAndDoc.getDocumentation())
-            .errors(errors)
-            .fromTables(fromTables)
-            .build();
+        buildWithTags(
+            TableAnalysis.builder()
+                .objectIdentifier(identifier)
+                .originalSql(originalSql)
+                .originalRelnode(values)
+                .collapsedRelnode(values)
+                .hints(hintsAndDoc.hints())
+                .documentation(hintsAndDoc.getDocumentation())
+                .errors(errors)
+                .fromTables(fromTables),
+            mustDeclareTags,
+            errors);
 
     return SqrlTableFunction.builder()
         .functionAnalysis(tableAnalysis)
@@ -826,6 +941,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
             .fromTables(List.of(baseTable))
             .hints(baseTable.getHints())
             .documentation(baseTable.getDocumentation())
+            .tags(baseTable.getTags())
             .errors(baseTable.getErrors())
             .tableStatistic(baseTable.getTableStatistic())
             .collapsedRelnode(relNode)
@@ -906,41 +1022,78 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
         String origTableName, FlinkTableBuilder tableBuilder, RelDataType dataType);
   }
 
-  public TableAnalysis createTableWithSchema(
+  public AddTableResult createTableWithSchema(
       Function<String, String> tableNameModifier,
       String tableDefinition,
       SchemaLoader schemaLoader,
       Optional<MutationBuilder> mutationBuilder,
-      HintsAndDoc hintsAndDoc) {
-    return addSourceTable(
-        addTable(tableNameModifier, tableDefinition, schemaLoader, mutationBuilder), hintsAndDoc);
+      HintsAndDoc hintsAndDoc,
+      ErrorCollector errors) {
+    var result =
+        addTable(
+            tableNameModifier, tableDefinition, schemaLoader, mutationBuilder, hintsAndDoc, errors);
+    return result.withSourceView(Optional.of(addSourceTable(result, errors)));
   }
 
   public AddTableResult addExternalExport(
       Function<String, String> tableNameModifier,
       String tableDefinition,
       SchemaLoader schemaLoader,
-      Optional<MutationBuilder> mutationBuilder) {
+      Optional<MutationBuilder> mutationBuilder,
+      HintsAndDoc hintsAndDoc,
+      ErrorCollector errors) {
 
-    return addTable(tableNameModifier, tableDefinition, schemaLoader, mutationBuilder);
+    var result =
+        addTable(
+            tableNameModifier, tableDefinition, schemaLoader, mutationBuilder, hintsAndDoc, errors);
+    checkRequiredColumns(result, errors);
+
+    return result;
   }
 
-  public Optional<TableAnalysis> createTable(
+  public AddTableResult createTable(
       String tableDefinition,
       Optional<MutationBuilder> mutationBuilder,
       SchemaLoader schemaLoader,
-      HintsAndDoc hintsAndDoc) {
-    var result = addTable(Function.identity(), tableDefinition, schemaLoader, mutationBuilder);
-    hintsAndDoc = updateDocumentationFromLike(result, hintsAndDoc);
-    if (result.isSourceTable()) return Optional.of(addSourceTable(result, hintsAndDoc));
-    else return Optional.empty();
+      HintsAndDoc hintsAndDoc,
+      ErrorCollector errors) {
+    var result =
+        addTable(
+            Function.identity(),
+            tableDefinition,
+            schemaLoader,
+            mutationBuilder,
+            hintsAndDoc,
+            errors);
+    if (result.isSourceTable()) {
+      return result.withSourceView(Optional.of(addSourceTable(result, errors)));
+    }
+    checkRequiredColumns(result, errors);
+    return result;
+  }
+
+  /**
+   * Validates that a created table has the columns that its declared tags require. Only needed for
+   * a table without a covering view, i.e. a table that is only written into, since the analysis of
+   * the covering view validates them otherwise, see {@link #addSourceTable}.
+   */
+  private void checkRequiredColumns(AddTableResult result, ErrorCollector errors) {
+    var table = result.tableAnalysis();
+    var schema = table.getSourceSinkTable().orElseThrow().schema();
+    tagAnalyzer.checkRequiredColumns(
+        result.statementName(),
+        () ->
+            typeFactory.createFieldTypeFromLogicalType(
+                schema.toSourceRowDataType().getLogicalType()),
+        table.getTags(),
+        errors);
   }
 
   private HintsAndDoc updateDocumentationFromLike(
-      AddTableResult addResult, HintsAndDoc hintsAndDoc) {
-    createTableDocumentation.put(addResult.baseTableIdentifier, hintsAndDoc.doc());
+      ObjectIdentifier tableId, SqlCreateTable createdTable, HintsAndDoc hintsAndDoc) {
+    createTableDocumentation.put(tableId, hintsAndDoc.doc());
     // check if we should inherit doc-string from LIKE table
-    if (addResult.createdTable instanceof SqlCreateTableLike createTableLike) {
+    if (createdTable instanceof SqlCreateTableLike createTableLike) {
       var sourceTable = createTableLike.getTableLike().getSourceTable();
       ObjectIdentifier oid = qualifyIdentifier(sourceTable);
       if (createTableDocumentation.containsKey(oid)) {
@@ -972,32 +1125,67 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
    * because of that repetition. By adding a view on top, we get a stable reference to the expanded
    * table that we can add to the tableLookup for resolution.
    *
+   * <p>The view inherits the tags of the created table.
+   *
    * @param addResult
    * @return
    */
-  private TableAnalysis addSourceTable(AddTableResult addResult, HintsAndDoc hintsAndDoc) {
+  private TableAnalysis addSourceTable(AddTableResult addResult, ErrorCollector errors) {
+
     var view =
         createScanView(addResult.tableName + TEMP_VIEW_SUFFIX, addResult.baseTableIdentifier);
-    var viewAnalysis = analyzeView(view, false, hintsAndDoc, ErrorCollector.root());
-    TableAnalysis.TableAnalysisBuilder tbBuilder = viewAnalysis.tableAnalysis();
-    tbBuilder
+    // The query of the view is generated, so it is no query of the statement for the listener
+    var statementListener = listener;
+    listener = PlannerListener.NONE;
+    ViewAnalysis viewAnalysis;
+    try {
+      viewAnalysis = analyzeView(view, false, addResult.hintsAndDoc, ErrorCollector.root());
+    } finally {
+      listener = statementListener;
+    }
+    var tableBuilder = viewAnalysis.tableAnalysis();
+    tableBuilder
         .objectIdentifier(addResult.baseTableIdentifier)
-        .originalSql(addResult.completeCreateTableSql);
+        .originalSql(addResult.completeCreateTableSql)
+        // The view analysis documents the table from its doc string, without the column comments
+        .documentation(addResult.documentation);
+
     // Remove trivial LogicalProject so that subsequent references match
-    RelNode relNode = tbBuilder.build().getOriginalRelnode();
-    if (CalciteUtil.isTrivialProject(relNode)) relNode = relNode.getInput(0);
-    var tableAnalysis = tbBuilder.originalRelnode(relNode).collapsedRelnode(relNode).build();
+    var relNode = tableBuilder.build().getOriginalRelnode();
+    if (CalciteUtil.isTrivialProject(relNode)) {
+      relNode = relNode.getInput(0);
+    }
+
+    var tableAnalysis =
+        buildWithTags(
+            tableBuilder.originalRelnode(relNode).collapsedRelnode(relNode), false, errors);
+
     tableLookup.registerTable(tableAnalysis);
+
     return tableAnalysis;
   }
 
+  /**
+   * @param tableName the name of the table in Flink, which has a suffix for an export
+   * @param statementName the name of the table in its {@code CREATE TABLE} statement
+   * @param hintsAndDoc the hints and doc string of the statement, with the doc string of the table
+   *     that its LIKE clause copies if it has none
+   * @param documentation the documentation of the table: its doc string, with the comments of the
+   *     columns that the doc string doesn't document
+   * @param sourceView the view that covers the table for the queries that read it, see {@link
+   *     #addSourceTable}; empty for a table that is only written
+   */
   public record AddTableResult(
       String tableName,
+      String statementName,
       ObjectIdentifier baseTableIdentifier,
       boolean isSourceTable,
       TableAnalysis tableAnalysis,
       SqlCreateTable createdTable,
-      String completeCreateTableSql) {}
+      String completeCreateTableSql,
+      HintsAndDoc hintsAndDoc,
+      Documentation documentation,
+      @With(AccessLevel.PRIVATE) Optional<TableAnalysis> sourceView) {}
 
   /**
    * Adds a table to Flink and analyzes the table for schema and primary key definition. If the
@@ -1008,13 +1196,17 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
    * @param createTableSql
    * @param schemaLoader
    * @param mutationBuilder
+   * @param hintsAndDoc the hints and doc string of the statement
    * @return
    */
   private AddTableResult addTable(
       Function<String, String> tableNameModifier,
       String createTableSql,
       SchemaLoader schemaLoader,
-      Optional<MutationBuilder> mutationBuilder) {
+      Optional<MutationBuilder> mutationBuilder,
+      HintsAndDoc hintsAndDoc,
+      ErrorCollector errors) {
+
     var tableSqlNode = parseSQL(createTableSql);
     checkArgument(tableSqlNode instanceof SqlCreateTable, "Expected CREATE TABLE statement");
     var tableDefinition = FlinkSqlNodes.resolveTableProperties((SqlCreateTable) tableSqlNode);
@@ -1076,6 +1268,12 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
 
     // Create table analysis
     var flinkSchema = tableOp.getCatalogTable().getResolvedSchema();
+    var tableId = tableOp.getTableIdentifier();
+    var tableHintsAndDoc = updateDocumentationFromLike(tableId, fullTable, hintsAndDoc);
+    // The comment of a column that the doc string doesn't document is its documentation
+    var columnComments = columnComments(flinkSchema);
+    var documentation = tableHintsAndDoc.getDocumentation().withColumnDocsIfAbsent(columnComments);
+    var tags = getDeclaredTags(origTableName, fullTable, columnComments, documentation, errors);
     // Map primary key
     var pk =
         flinkSchema
@@ -1100,6 +1298,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
             .orElse(PrimaryKeyMap.UNDEFINED);
     // Finish building mutation query by building input and output types from table schema
     if (mutationBld != null) {
+      validateMutationPartitionKey(flinkSchema, mutationBld.build().getPartitionKey());
       var fields = convertSchema2RelDataType(flinkSchema);
       var inputType = CalciteUtil.getRelTypeBuilder(typeFactory);
       var outputType = CalciteUtil.getRelTypeBuilder(typeFactory);
@@ -1121,8 +1320,9 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
       }
       mutationBld.inputDataType(inputType.build());
       mutationBld.outputDataType(outputType.build());
+      mutationBld.tags(tags);
+      mutationBld.documentation(documentation);
     }
-    ObjectIdentifier tableId = tableOp.getTableIdentifier();
     var connector =
         new FlinkConnectorConfigWrapper(
             tableOp.getCatalogTable().getOptions(),
@@ -1133,20 +1333,75 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
             new SourceSinkTableAnalysis(
                 connector, flinkSchema, mutationBld != null ? mutationBld.build() : null),
             connector.getTableType(),
-            pk);
+            pk,
+            tags);
     tableLookup.registerTable(tableAnalysis);
     completeCreateTableSql += RelToFlinkSql.convertToString(fullTable);
     return new AddTableResult(
         finalTableName,
+        origTableName,
         tableId,
         connector.isSourceConnector(),
         tableAnalysis,
         fullTable,
-        completeCreateTableSql);
+        completeCreateTableSql,
+        tableHintsAndDoc,
+        documentation,
+        Optional.empty());
+  }
+
+  /**
+   * The tags that a {@code CREATE TABLE} statement declares in its documentation, which includes
+   * the comments of the columns that its doc string doesn't document, also of the columns that a
+   * LIKE clause copies. All comments of the columns that the statement declares are validated,
+   * since the comments that a LIKE clause copies are validated on the table that declares them.
+   *
+   * @param tableName the name of the table in its {@code CREATE TABLE} statement
+   * @param columnComments the comments of all columns of the table, by column name
+   * @param documentation the documentation of the table
+   */
+  private TableTags getDeclaredTags(
+      String tableName,
+      SqlCreateTable createdTable,
+      Map<String, String> columnComments,
+      Documentation documentation,
+      ErrorCollector errors) {
+
+    createdTable.getColumnList().stream()
+        .map(column -> ((SqlTableColumn) column).getComment())
+        .forEach(comment -> tagAnalyzer.validateTags(comment, errors));
+
+    var declared = tagAnalyzer.declaredTags(documentation);
+    tagAnalyzer.checkCommentTagsDeclared(tableName, columnComments, declared, errors);
+
+    return declared;
+  }
+
+  /** The comments of the table's columns, by column name. */
+  private static Map<String, String> columnComments(ResolvedSchema schema) {
+    var comments = new LinkedHashMap<String, String>();
+    schema
+        .getColumns()
+        .forEach(
+            column ->
+                column
+                    .getComment()
+                    .filter(comment -> !comment.isBlank())
+                    .ifPresent(comment -> comments.put(column.getName(), comment)));
+    return comments;
   }
 
   public ObjectIdentifier createSinkTable(FlinkTableBuilder tableBuilder) {
     return ((CreateTableOperation) executeSqlNode(tableBuilder.buildSql(false)))
+        .getTableIdentifier();
+  }
+
+  /**
+   * Creates a table that only queries outside of Flink read, without adding it to the Flink plan,
+   * e.g. a table that the deployment of another project writes.
+   */
+  public ObjectIdentifier createTableOutsidePlan(FlinkTableBuilder tableBuilder) {
+    return ((CreateTableOperation) execute(tableBuilder.buildSql(false), false))
         .getTableIdentifier();
   }
 
@@ -1282,10 +1537,33 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
   }
 
   public Operation executeSqlNode(SqlNode sqlNode) {
-    planBuilder.add(sqlNode);
+    return execute(sqlNode, true);
+  }
+
+  private Operation execute(SqlNode sqlNode, boolean addToPlan) {
+    forgetShadowedView(sqlNode);
+    if (addToPlan) {
+      planBuilder.add(sqlNode);
+    }
     var operation = getOperation(sqlNode);
     checkResultOk(tEnv.executeInternal(operation));
     return operation;
+  }
+
+  /**
+   * Makes queries expand a view again before a statement that Flink refuses while a temporary view
+   * shadows the view: one that alters the view, or that creates a temporary view or table of its
+   * name, since there can only be one temporary object of a name.
+   */
+  private void forgetShadowedView(SqlNode sqlNode) {
+    if (sqlNode instanceof SqlAlterViewAs alterView) {
+      viewPlans.forget(
+          catalogManager.qualifyIdentifier(UnresolvedIdentifier.of(alterView.getFullName())));
+    } else if (sqlNode instanceof SqlCreateView view && view.isTemporary()) {
+      viewPlans.forget(qualifyIdentifier(view.getName()));
+    } else if (sqlNode instanceof SqlCreateTable table && table.isTemporary()) {
+      viewPlans.forget(qualifyIdentifier(table.getName()));
+    }
   }
 
   Operation getOperation(SqlNode sqlNode) {
@@ -1320,6 +1598,30 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
       throw new NoLocationStatementParserException(
           "Mutation engine hint \"/*+ engine(...) */\" is required for internal CREATE TABLE statements."
               + " Supported engines: \"kafka\", \"iceberg\".");
+    }
+  }
+
+  /**
+   * Partition columns must be physical, which includes the 'uuid' and 'auth' metadata columns the
+   * server fills in. Flink does not check this for engines that remove the partition from the
+   * table, e.g. Kafka uses it as the message key, which the server builds before the record is
+   * written.
+   */
+  private static void validateMutationPartitionKey(
+      ResolvedSchema schema, List<String> partitionKey) {
+
+    for (var colName : partitionKey) {
+      if (!schema.getColumn(colName).map(Column::isPhysical).orElse(false)) {
+        var availableCols =
+            schema.getColumns().stream()
+                .filter(Column::isPhysical)
+                .map(Column::getName)
+                .collect(Collectors.joining(", "));
+
+        throw new NoLocationStatementParserException(
+            "Invalid PARTITIONED BY column [%s]: partition columns must be regular columns or 'uuid' or 'auth' metadata columns. Available columns: [%s]"
+                .formatted(colName, availableCols));
+      }
     }
   }
 }

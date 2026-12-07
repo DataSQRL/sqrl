@@ -6,7 +6,7 @@ Stage:       flink
 Primary key: -
 Timestamp:   -
 Row count:   ~2e8
----
+--- definition ---
 Schema:
  - id_a: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - val: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
@@ -21,6 +21,9 @@ LogicalUnion(all=[true])
     LogicalTableScan(table=[[default_catalog, default_database, source_b]])
 SQL:
 CREATE VIEW `CombinedStream` AS  SELECT id_a, val FROM source_a UNION ALL SELECT val, id_b FROM source_b;
+--- physical ---
+Table CombinedStream_1 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 === source_a
 ID:          default_catalog.default_database.source_a
@@ -29,7 +32,7 @@ Stage:       flink
 Primary key: id_a
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - id_a: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - val: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
@@ -48,6 +51,10 @@ CREATE TABLE `source_a` (
 WITH (
   'connector' = 'datagen'
 )
+--- physical ---
+Table source_a_2 (postgres):
+ - primary key: id_a
+
 === source_b
 ID:          default_catalog.default_database.source_b
 Type:        stream
@@ -55,7 +62,7 @@ Stage:       flink
 Primary key: id_b
 Timestamp:   -
 Row count:   ~1e8
----
+--- definition ---
 Schema:
  - id_b: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
  - val: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
@@ -74,6 +81,10 @@ CREATE TABLE `source_b` (
 WITH (
   'connector' = 'datagen'
 )
+--- physical ---
+Table source_b_3 (postgres):
+ - primary key: id_b
+
 >>>flink-sql-no-functions.sql
 CREATE TABLE `source_a` (
   `id_a` STRING,
@@ -517,7 +528,7 @@ END
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type CombinedStream {\n  id_a: String\n  val: String\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  CombinedStream(limit: Int = 10, offset: Int = 0): [CombinedStream!]\n  source_a(limit: Int = 10, offset: Int = 0): [source_a!]\n  source_b(limit: Int = 10, offset: Int = 0): [source_b!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n  RESOURCE\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ntype source_a {\n  id_a: String!\n  val: String\n}\n\ntype source_b {\n  id_b: String!\n  val: String\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type CombinedStream {\n  id_a: String\n  val: String\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  CombinedStream(limit: Int = 10, offset: Int = 0): [CombinedStream!]\n  source_a(limit: Int = 10, offset: Int = 0): [source_a!]\n  source_b(limit: Int = 10, offset: Int = 0): [source_b!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ntype source_a {\n  id_a: String!\n  val: String\n}\n\ntype source_b {\n  id_b: String!\n  val: String\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }
