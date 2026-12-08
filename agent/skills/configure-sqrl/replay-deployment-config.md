@@ -13,7 +13,7 @@ The team that operates the project deploys it in two phases:
 1. The first deployment uses the replay overlay, and the job processes the old records.
 2. When the job reaches the newest records, the team upgrades the same deployment without the replay overlay. The job keeps its state and continues with the normal settings. This is the **steady-state deployment**.
 
-Your tasks are to create the replay overlay, [check it](#check-the-replay-overlay), and [write the deploy and upgrade steps](#deploy-and-upgrade) in the project README. The team does the deployment and the upgrade.
+Your tasks are the four steps below: write the replay overlay, compile it, check the steady state against it, and fix each break. Then [write the deploy and upgrade steps](#deploy-and-upgrade) in the project README. The team does the deployment and the upgrade.
 
 ## When to create a replay overlay
 
@@ -34,16 +34,6 @@ The team uses the same file again for each later deployment that starts with emp
 
 A batch job gets no replay overlay. A scheduled batch job runs to completion at each fire time, and then DataSQRL Cloud removes its Flink cluster. A batch job without a schedule runs once and then stops. Neither job stays at the newest records, so the team cannot upgrade it in place from a savepoint (see [Scheduled batch jobs](cloud-deployment.md#scheduled-batch-jobs)).
 
-## Layering
-
-The replay overlay is the last file in the list, after the production configuration:
-
-```bash
-/opt/agent/cmd.sh compile -r . <project>-shared-package.json <sub-project>-prod-package.json <sub-project>-replay-package.json -b <sub-project>-replay
-```
-
-Put only the values from [Values for the replay overlay](#values-for-the-replay-overlay) in the file. All other settings come from the base and the production overlay. Leave `script`, `compiler` and `test-runner` out of the file.
-
 ## The rule: each operator keeps its id, type and state
 
 At the upgrade, Flink takes a savepoint of the replay job. A savepoint is a saved copy of the state of each operator. The steady-state job then starts from that savepoint. Flink finds the state of each operator by the operator id in `deploy/plan/flink-compiled-plan.json`.
@@ -55,6 +45,10 @@ Before the upgrade, DataSQRL Cloud compares the replay plan with the steady-stat
 - The operator has a different `state`, `stateMetadata`, `joinSpec`, `inputProperties` or `inputChangelogMode` block.
 
 DataSQRL Cloud ignores all other fields of an operator, for example `configuration` and the connector `options`. An operator that only the steady-state plan has is accepted.
+
+## Step 1: Write the replay overlay
+
+Put only the values from [Values for the replay overlay](#values-for-the-replay-overlay) in the file. All other settings come from the base and the production overlay. Leave `script`, `compiler` and `test-runner` out of the file.
 
 Use this table to find out if a value can go in the replay overlay:
 
@@ -70,7 +64,7 @@ The listed keys change only the resources, the checkpoints and the write speed. 
 
 When the replay and the steady state both need a value, put it in the base or the production overlay. Then the replay job and the steady-state job both use it.
 
-## Values for the replay overlay
+### Values for the replay overlay
 
 Start from these values, and size them for the number of old records. At the upgrade, each value goes back to its production value, or to its default.
 
@@ -80,7 +74,7 @@ Start from these values, and size them for the number of old records. At the upg
 | `engines.flink.deployment.jobmanager-size` | one size larger, when the replay has more subtasks than the production size supports | A subtask is one copy of one operator. Twice the task managers give twice the subtasks. The number of subtasks is at most the number of operators in `deploy/plan/flink-compiled-plan.json` times the parallelism. Each job manager size supports a range, for example 100 to 800 subtasks for `small` (see [cloud-deployment.md](cloud-deployment.md)). |
 | `engines.flink.deployment.taskmanager-disk-size-gb` | larger than the default of the size, when the state is large | The RocksDB state grows fast during a replay. Kubernetes stops a task manager that uses more disk than it has. |
 | `engines.flink.deployment.do-not-disrupt` | `true` | The autoscaler does not stop the long replay job to move it to a different machine. |
-| `execution.checkpointing.interval` | `30 min` | Fewer checkpoints leave more time for processing. After a failure, the job repeats up to 30 minutes of work. Keep the production value when a Kafka sink uses `'sink.delivery-guarantee' = 'exactly-once'` (see below the table). |
+| `execution.checkpointing.interval` | `30 min` | Fewer checkpoints leave more time for processing. After a failure, the job repeats up to 30 minutes of work. Keep the production value when a Kafka sink uses `'sink.delivery-guarantee' = 'exactly-once'` (see [Values that stay out](#values-that-stay-out-of-the-replay-overlay)). |
 | `execution.checkpointing.timeout` | `30 min` | During a replay the job runs at full load, so each checkpoint takes longer. |
 | `execution.checkpointing.tolerable-failed-checkpoints` | `5` | One slow checkpoint does not stop the job. |
 | `execution.checkpointing.unaligned.enabled` | `true` | Checkpoints can complete while the job runs at full load. |
@@ -89,18 +83,13 @@ Start from these values, and size them for the number of old records. At the upg
 | `engines.postgres.deployment.instance-size` | one size larger than production | The database receives all the writes of the replay. Also set `disk-size-gb` in the production overlay (see [Values that stay out](#values-that-stay-out-of-the-replay-overlay)). |
 | `engines.postgres.deployment.create-indexes` | `false` | Writes to tables without indexes are faster. The upgrade builds the indexes. |
 | `engines.postgres.deployment.data-checksums` | `false` | Writes without data checksums are faster. At the upgrade, DataSQRL Cloud stops the database, turns the checksums on and starts the database again. This step takes longer for a larger database. |
-| `engines.postgres.deployment.parameters` | `shared_buffers` about a quarter of the instance memory, `max_wal_size: "32GB"` | These parameters make writes faster. Keep `synchronous_commit` at its default `on` (see below the table). At the upgrade, each parameter that the steady-state configuration does not set goes back to its default. |
+| `engines.postgres.deployment.parameters` | `shared_buffers` about a quarter of the instance memory, `max_wal_size: "32GB"` | These parameters make writes faster. Keep `synchronous_commit` at its default `on` (see [Values that stay out](#values-that-stay-out-of-the-replay-overlay)). At the upgrade, each parameter that the steady-state configuration does not set goes back to its default. |
 | `engines.postgres.deployment.replica-count` | `0` when production has replicas | Replicas copy every write of the replay, and they serve no traffic yet. |
 | `engines.vertx.deployment.instance-count` | `1` | The API serves no traffic before the upgrade. |
 
-Two values can lose data or stop the job, so keep them out of the replay overlay:
+### Values that stay out of the replay overlay
 
-- **`synchronous_commit: "off"`**: Postgres then confirms a write before the write is on disk. A Postgres crash can lose rows that Flink already counted in a checkpoint. Flink does not write these rows again, so the job continues without an error, and the rows are missing.
-- **A long checkpoint interval with an exactly-once Kafka sink**: a Kafka sink with `'sink.delivery-guarantee' = 'exactly-once'` keeps each transaction open from one checkpoint to the next. Kafka stops a transaction that stays open longer than `transaction.max.timeout.ms`, 15 minutes by default, and the job fails. For such a job, keep `execution.checkpointing.interval` and `execution.checkpointing.timeout` at their production values.
-
-## Values that stay out of the replay overlay
-
-Put these values in the base or the production overlay:
+Keep these values out of the replay overlay. Set them in the base or the production overlay, or leave them at their defaults:
 
 - **`pipeline.max-parallelism`**: keep the base as it is. Add no value, and change no value. The savepoint stores this value, so DataSQRL Cloud refuses an upgrade that changes it. DataSQRL Cloud also requires a parallelism that divides this value. The parallelism is `taskmanager-count` times the slots of `taskmanager-size` (see [cloud-deployment.md](cloud-deployment.md)). Check both deployments:
   - When the base sets the value, the replay parallelism and the steady-state parallelism must both divide it.
@@ -110,8 +99,10 @@ Put these values in the base or the production overlay:
 - **`engines.postgres.deployment.disk-size-gb`**: set it in the production overlay when the replay sets a larger `instance-size`. Each size has its own default disk, for example 256 GB for `medium` and 512 GB for `large`. A Postgres disk cannot shrink, so without the value the steady-state deployment keeps the larger disk of the replay.
 - **All `table.*` keys.** Some keys add, remove or change operators, for example `table.exec.mini-batch.*`, `table.optimizer.*` and `table.exec.sink.upsert-materialize`. The check finds these changes. Other keys change only the results, for example `table.local-time-zone`. The check does not find these changes, because it ignores the `configuration` of an operator.
 - **All `connectors.*` options.** A changed `topic`, `table-name` or `format` makes the replay write other data, or write it to another place. The check does not find these changes, because it ignores the connector `options`.
+- **`synchronous_commit: "off"`**: Postgres then confirms a write before the write is on disk. A Postgres crash can lose rows that Flink already counted in a checkpoint. Flink does not write these rows again, so the job continues without an error, and the rows are missing.
+- **A long checkpoint interval with an exactly-once Kafka sink**: a Kafka sink with `'sink.delivery-guarantee' = 'exactly-once'` keeps each transaction open from one checkpoint to the next. Kafka stops a transaction that stays open longer than `transaction.max.timeout.ms`, 15 minutes by default, and the job fails. For such a job, keep `execution.checkpointing.interval` and `execution.checkpointing.timeout` at their production values.
 
-## Source start position
+### Source start position
 
 The replay reads the old records only when the source starts at the oldest record. Set the start position in the production configuration, not in the replay overlay:
 
@@ -125,7 +116,7 @@ The default Iceberg `starting-strategy` is `INCREMENTAL_FROM_LATEST_SNAPSHOT`, s
 
 After the upgrade, the job continues from the source position in its state, so the start position has no effect then.
 
-## Example
+### Example
 
 `event_audit-replay-package.json`, after `event_audit-shared-package.json` and `event_audit-prod-package.json`:
 
@@ -167,9 +158,9 @@ After the upgrade, the job continues from the source position in its state, so t
 }
 ```
 
-## Check the replay overlay
+## Steps 2 and 3: Compile the replay overlay and check the steady state
 
-Compile the replay overlay first. Then compile the steady state with `--check-state-upgrade-from` and the build folder of the replay. The second compile compares the two Flink plans before the deployment.
+The replay overlay is the last file in the list, after the production configuration. The first command compiles the replay into `build/<sub-project>-replay` (step 2). The second command compiles the steady state with `--check-state-upgrade-from` and the build folder of the replay (step 3). It compares the two Flink plans before the deployment.
 
 ```bash
 /opt/agent/cmd.sh compile -r . <project>-shared-package.json <sub-project>-prod-package.json <sub-project>-replay-package.json -b <sub-project>-replay &&
@@ -182,7 +173,11 @@ Compile the replay overlay first. Then compile the steady state with `--check-st
 
 The check passes when the second compile exits with 0 and gives the notice "The new Flink plan passes the state upgrade check against the old build". Otherwise the compile fails with one line for each break, for example `operator id=7 changed: field 'state' differs: <old value> -> <new value> (<operator description>)`.
 
+## Step 4: Fix each break
+
 Fix each break, also a line with the mark `[unclaimed state]`. The steady-state job must keep all the state of the replay. Find the value in the replay overlay that causes the break, for example a value from [Values that stay out](#values-that-stay-out-of-the-replay-overlay). Move it to the base or the production overlay when the steady state can use the same value. Then run both compiles again.
+
+The check does not test the `pipeline.max-parallelism` rule of DataSQRL Cloud. Check it yourself for the replay sizes and the steady-state sizes (see [Values that stay out](#values-that-stay-out-of-the-replay-overlay)).
 
 ## Deploy and upgrade
 
