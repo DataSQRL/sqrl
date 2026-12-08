@@ -19,11 +19,19 @@ import com.datasqrl.calcite.Dialect;
 import com.datasqrl.calcite.DynamicParamSqlPrettyWriter;
 import com.datasqrl.calcite.SqrlConfigurations;
 import com.datasqrl.util.CalciteUtil;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.apache.calcite.rel.RelHomogeneousShuttle;
@@ -31,6 +39,7 @@ import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.core.Sort;
 import org.apache.calcite.rel.rel2sql.RelToSqlConverterWithHints;
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.rel.type.RelDataTypeFactory;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexDynamicParam;
@@ -56,9 +65,45 @@ abstract class AbstractSqlConverters implements SqlConverters {
 
   @Override
   public final SqlNode convert(RelNode relNode, Map<String, SqlIdentifier> tableNameMapping) {
+    return toSqlNode(rewriteForDatabase(relNode), tableNameMapping);
+  }
+
+  @Override
+  public final ConvertedQuery convertQuery(
+      RelNode relNode, Map<String, SqlIdentifier> tableNameMapping, int parameterCount) {
+
+    var rewritten = rewriteForDatabase(relNode);
+    if (!typesParameterOnce()) {
+      return new ConvertedQuery(toSqlNode(rewritten, tableNameMapping), Optional.empty());
+    }
+
+    var typeFactory = relNode.getCluster().getTypeFactory();
+    var occurrences = new ParameterOccurrenceCollector(typeFactory);
+    forEachExpression(rewritten, occurrences);
+
+    var splitter = new ParameterSplitter(typeFactory, occurrences.keptCastTypes(), parameterCount);
+    var split = forEachExpression(rewritten, splitter);
+
+    return new ConvertedQuery(toSqlNode(split, tableNameMapping), splitter.parameterMap());
+  }
+
+  /**
+   * Whether the database gives a parameter one type for the whole query, from its first occurrence.
+   * Then {@link #convertQuery} gives a parameter that the query writes with different types a
+   * positional parameter for each type, see {@link ParameterSplitter}.
+   */
+  protected boolean typesParameterOnce() {
+    return false;
+  }
+
+  private RelNode rewriteForDatabase(RelNode relNode) {
+    return compareIntegersDirectly(writeParameterTypes(relNode));
+  }
+
+  private SqlNode toSqlNode(RelNode relNode, Map<String, SqlIdentifier> tableNameMapping) {
     var sqlNode =
         new RelToSqlConverterWithHints(calciteSqlDialect, tableNameMapping)
-            .visitRoot(compareIntegersDirectly(writeParameterTypes(relNode)))
+            .visitRoot(relNode)
             .asStatement();
 
     IntervalLiterals.useValueUnits(sqlNode);
@@ -147,6 +192,33 @@ abstract class AbstractSqlConverters implements SqlConverters {
       return call;
     }
     return call.clone(call.getType(), operands);
+  }
+
+  /**
+   * Whether the operand is an untyped parameter that the database types from the call: a function
+   * argument, or a parameter compared with a value.
+   */
+  private static boolean takesTypeFromCall(RexCall call, RexNode operand) {
+    if (!(operand instanceof RexDynamicParam) || call.getKind() == SqlKind.CAST) {
+      return false;
+    }
+
+    if (call.getOperator() instanceof SqlFunction) {
+      return true;
+    }
+
+    return call.getKind().belongsTo(SqlKind.BINARY_COMPARISON)
+        && call.getOperands().stream().anyMatch(other -> !(other instanceof RexDynamicParam));
+  }
+
+  /** Whether the call casts a parameter, as in {@code CAST($1 AS BIGINT)}. */
+  private static boolean isCastOfParameter(RexCall call) {
+    return call.getKind() == SqlKind.CAST && call.getOperands().get(0) instanceof RexDynamicParam;
+  }
+
+  /** The cast's type without its nullability, so casts to the same type compare equal. */
+  private static RelDataType castType(RelDataTypeFactory typeFactory, RexCall cast) {
+    return typeFactory.createTypeWithNullability(cast.getType(), true);
   }
 
   @Override
@@ -289,6 +361,125 @@ abstract class AbstractSqlConverters implements SqlConverters {
       }
 
       return ((RexCall) operand).getOperands().get(0);
+    }
+  }
+
+  /**
+   * Finds the parameters that the query writes with different types: cast to several types, or cast
+   * and also untyped where the database types it from the call (see {@link #takesTypeFromCall}).
+   */
+  @RequiredArgsConstructor
+  private static class ParameterOccurrenceCollector extends SubQueryShuttle {
+
+    private final RelDataTypeFactory typeFactory;
+    private final Map<Integer, Set<RelDataType>> castTypes = new HashMap<>();
+    private final Set<Integer> typedFromCall = new HashSet<>();
+
+    @Override
+    public RexNode visitCall(RexCall call) {
+      if (isCastOfParameter(call)) {
+        var parameter = (RexDynamicParam) call.getOperands().get(0);
+        castTypes
+            .computeIfAbsent(parameter.getIndex(), index -> new LinkedHashSet<>())
+            .add(castType(typeFactory, call));
+
+        return call;
+      }
+
+      call.getOperands().stream()
+          .filter(operand -> takesTypeFromCall(call, operand))
+          .forEach(operand -> typedFromCall.add(((RexDynamicParam) operand).getIndex()));
+
+      return super.visitCall(call);
+    }
+
+    /** The first cast type of each parameter that the query writes with different types. */
+    private Map<Integer, RelDataType> keptCastTypes() {
+      return castTypes.entrySet().stream()
+          .filter(entry -> entry.getValue().size() > 1 || typedFromCall.contains(entry.getKey()))
+          .collect(Collectors.toMap(Entry::getKey, entry -> entry.getValue().iterator().next()));
+    }
+  }
+
+  /**
+   * Gives a parameter a positional parameter for each type that the query writes it with, for a
+   * database that types a parameter once. Postgres types {@code $1} as a bigint in {@code CAST($1
+   * AS BIGINT) + 1}, so {@code SUBSTRING("name", 1, $1)} fails if it comes later, and {@code
+   * CAST($1 AS TIMESTAMP WITHOUT TIME ZONE) IS NULL} makes a later {@code CAST($1 AS TIMESTAMP WITH
+   * TIME ZONE)} depend on the session time zone.
+   *
+   * <p>The occurrences cast to the parameter's first cast type keep its index. Each other cast type
+   * gets a new positional parameter, and so does each untyped occurrence that the database types
+   * from the call. An occurrence with nothing to take a type from, as in {@code $1 IS NULL}, keeps
+   * the index. The server binds the function parameter to each positional parameter.
+   */
+  @RequiredArgsConstructor
+  private static class ParameterSplitter extends SubQueryShuttle {
+
+    private final Map<Integer, Map<RelDataType, Integer>> castIndexes = new HashMap<>();
+    private final List<Integer> addedParameters = new ArrayList<>();
+
+    private final RelDataTypeFactory typeFactory;
+    private final Map<Integer, RelDataType> keptCastTypes;
+    private final int parameterCount;
+
+    @Override
+    public RexNode visitCall(RexCall call) {
+      if (isCastOfParameter(call)) {
+        var parameter = (RexDynamicParam) call.getOperands().get(0);
+
+        return withOperands(
+            call, List.of(visitCastParameter(parameter, castType(typeFactory, call))));
+      }
+
+      var operands =
+          call.getOperands().stream().map(operand -> visitOperand(call, operand)).toList();
+
+      return withOperands(call, operands);
+    }
+
+    private RexNode visitCastParameter(RexDynamicParam parameter, RelDataType type) {
+      var keptType = keptCastTypes.get(parameter.getIndex());
+      if (keptType == null || keptType.equals(type)) {
+        return parameter;
+      }
+
+      var index =
+          castIndexes
+              .computeIfAbsent(parameter.getIndex(), key -> new HashMap<>())
+              .computeIfAbsent(type, key -> addParameter(parameter.getIndex()));
+
+      return new RexDynamicParam(parameter.getType(), index);
+    }
+
+    private RexNode visitOperand(RexCall call, RexNode operand) {
+      if (!takesTypeFromCall(call, operand)) {
+        return operand.accept(this);
+      }
+
+      var parameter = (RexDynamicParam) operand;
+      if (!keptCastTypes.containsKey(parameter.getIndex())) {
+        return parameter;
+      }
+
+      return new RexDynamicParam(parameter.getType(), addParameter(parameter.getIndex()));
+    }
+
+    private int addParameter(int functionParameter) {
+      addedParameters.add(functionParameter);
+
+      return parameterCount + addedParameters.size() - 1;
+    }
+
+    /** The function parameter of each positional parameter, if the splitter added any. */
+    private Optional<List<Integer>> parameterMap() {
+      if (addedParameters.isEmpty()) {
+        return Optional.empty();
+      }
+
+      var functionParameters = IntStream.range(0, parameterCount).boxed();
+
+      return Optional.of(Stream.concat(functionParameters, addedParameters.stream()).toList());
     }
   }
 }

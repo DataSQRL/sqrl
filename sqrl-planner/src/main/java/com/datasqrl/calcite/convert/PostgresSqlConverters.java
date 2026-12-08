@@ -41,4 +41,10 @@ public class PostgresSqlConverters extends AbstractSqlConverters {
       default -> false;
     };
   }
+
+  /** Postgres types a parameter from its first occurrence in the query. */
+  @Override
+  protected boolean typesParameterOnce() {
+    return true;
+  }
 }

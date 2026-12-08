@@ -174,8 +174,15 @@ public class GraphqlModelGenerator extends GraphqlSchemaWalker {
         "This table function should be planned as an ExecutableJdbcReadQuery");
     final var executableJdbcReadQuery = (ExecutableJdbcReadQuery) executableQuery;
 
+    var functionParameters = tableFunction.getParameters();
     List<QueryParameterHandler> parameters =
-        tableFunction.getParameters().stream().map(GraphqlModelGenerator::convert).toList();
+        executableJdbcReadQuery
+            .getParameterMap()
+            .map(parameterMap -> parameterMap.stream().map(functionParameters::get).toList())
+            .orElse(functionParameters)
+            .stream()
+            .map(GraphqlModelGenerator::convert)
+            .toList();
     RootGraphQLModel.QueryBase queryBase;
 
     var hasLimitOrOffset =

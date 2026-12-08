@@ -192,10 +192,14 @@ public abstract class AbstractJdbcStatementFactory implements JdbcStatementFacto
       List<String> referencedTables,
       SqrlTableFunction function) {
     var rewrittenRelNode = dialectCallConverter.convert(relNode);
-    var sqlNode = sqlConverters.convert(rewrittenRelNode, tableNameMapping);
+    var query =
+        sqlConverters.convertQuery(
+            rewrittenRelNode, tableNameMapping, function.getParameters().size());
+    var sqlNode = query.sqlNode();
     var sql = sqlConverters.convert(sqlNode);
     var qBuilder = ExecutableJdbcReadQuery.builder();
     qBuilder.sql(sql);
+    qBuilder.parameterMap(query.parameterMap());
 
     JdbcStatement view = null;
     if (withView) {

@@ -29,9 +29,9 @@ import lombok.Value;
  * the query which contains parameter references to the parameters of the associated {@link
  * com.datasqrl.planner.tables.SqrlTableFunction}.
  *
- * <p>Some JDBC engines don't support parameter references, i.e. the parameters are just a list in
- * the order that '?' occurs in the SQL string. In that case, we need to map those parameter
- * occurences to the function parameters which the optional parameterMap does.
+ * <p>The SQL can bind a function parameter to more than one positional parameter (see {@link
+ * com.datasqrl.calcite.convert.SqlConverters#convertQuery}). Then the parameter map lists the index
+ * of the function parameter that each positional parameter binds.
  */
 @Value
 @Builder
@@ -41,5 +41,5 @@ public class ExecutableJdbcReadQuery implements ExecutableQuery {
   DatabaseType database;
   String sql;
   Duration cacheDuration;
-  Optional<List<Integer>> parameterMap = Optional.empty(); // Not yet supported
+  @Builder.Default Optional<List<Integer>> parameterMap = Optional.empty();
 }
