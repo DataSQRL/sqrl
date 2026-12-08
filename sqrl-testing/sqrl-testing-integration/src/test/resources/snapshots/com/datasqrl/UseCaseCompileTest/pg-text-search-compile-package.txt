@@ -295,7 +295,7 @@ CREATE INDEX IF NOT EXISTS "Posts_text_c1c2" ON "Posts" USING GIN (to_tsvector('
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"id\", \"title\", \"ts_rank_cd\"(\"to_tsvector\"('english', COALESCE(\"title\", '')), \"websearch_to_tsquery\"('english', $1)) AS \"score\"\nFROM (SELECT \"id\", \"title\", \"epoch_timestamp\", \"createdAt\"\n  FROM \"Articles\") AS \"t\"\nWHERE (\"to_tsvector\"('english', COALESCE(\"title\", '')) @@ \"websearch_to_tsquery\"('english', CAST($1 AS TEXT)))\nORDER BY \"ts_rank_cd\"(\"to_tsvector\"('english', COALESCE(\"title\", '')), \"websearch_to_tsquery\"('english', $1)) DESC NULLS LAST",
+              "sql" : "SELECT \"id\", \"title\", \"ts_rank_cd\"(\"to_tsvector\"('english', COALESCE(\"title\", '')), \"websearch_to_tsquery\"('english', $1)) AS \"score\"\nFROM (SELECT \"id\", \"title\", \"epoch_timestamp\", \"createdAt\"\n  FROM \"Articles\") AS \"t\"\nWHERE (\"to_tsvector\"('english', COALESCE(\"title\", '')) @@ \"websearch_to_tsquery\"('english', $1))\nORDER BY \"ts_rank_cd\"(\"to_tsvector\"('english', COALESCE(\"title\", '')), \"websearch_to_tsquery\"('english', $1)) DESC NULLS LAST",
               "parameters" : [
                 {
                   "type" : "arg",
@@ -330,7 +330,7 @@ CREATE INDEX IF NOT EXISTS "Posts_text_c1c2" ON "Posts" USING GIN (to_tsvector('
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"id\", \"title\", \"body\", \"ts_rank_cd\"(\"to_tsvector\"('english', COALESCE(\"title\", '') || ' ' || COALESCE(\"body\", '')), \"websearch_to_tsquery\"('english', $1)) AS \"score\"\nFROM (SELECT \"id\", \"title\", \"body\", \"epoch_timestamp\", \"createdAt\"\n  FROM \"Posts\") AS \"t\"\nWHERE (\"to_tsvector\"('english', COALESCE(\"title\", '') || ' ' || COALESCE(\"body\", '')) @@ \"websearch_to_tsquery\"('english', CAST($1 AS TEXT)))\nORDER BY \"ts_rank_cd\"(\"to_tsvector\"('english', COALESCE(\"title\", '') || ' ' || COALESCE(\"body\", '')), \"websearch_to_tsquery\"('english', $1)) DESC NULLS LAST",
+              "sql" : "SELECT \"id\", \"title\", \"body\", \"ts_rank_cd\"(\"to_tsvector\"('english', COALESCE(\"title\", '') || ' ' || COALESCE(\"body\", '')), \"websearch_to_tsquery\"('english', $1)) AS \"score\"\nFROM (SELECT \"id\", \"title\", \"body\", \"epoch_timestamp\", \"createdAt\"\n  FROM \"Posts\") AS \"t\"\nWHERE (\"to_tsvector\"('english', COALESCE(\"title\", '') || ' ' || COALESCE(\"body\", '')) @@ \"websearch_to_tsquery\"('english', $1))\nORDER BY \"ts_rank_cd\"(\"to_tsvector\"('english', COALESCE(\"title\", '') || ' ' || COALESCE(\"body\", '')), \"websearch_to_tsquery\"('english', $1)) DESC NULLS LAST",
               "parameters" : [
                 {
                   "type" : "arg",

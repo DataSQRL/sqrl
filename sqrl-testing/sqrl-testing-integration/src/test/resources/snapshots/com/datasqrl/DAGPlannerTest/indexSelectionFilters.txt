@@ -209,7 +209,7 @@ Annotations:
  - base-table: OrdersRewritten
 Plan:
 LogicalProject(order_id=[$0], agency_id=[$1], ts=[$2])
-  LogicalFilter(condition=[=($1, CAST(-(?0, 1)):BIGINT)])
+  LogicalFilter(condition=[=($1, -(?0, 1))])
     LogicalTableScan(table=[[default_catalog, default_database, OrdersRewritten]])
 SQL:
 CREATE VIEW `ByAgencyRewritten` AS  SELECT * FROM OrdersRewritten WHERE agency_id = ?       - 1;
@@ -260,6 +260,23 @@ LogicalAggregate(group=[{}], EXPR$0=[COUNT()])
 SQL:
 CREATE VIEW `ByOwnerCount` AS  SELECT * FROM OrdersScalar c
   WHERE (SELECT COUNT(*) FROM OwnersScalar o WHERE o.account_id = ?          AND o.customer_id = c.customer_id) >= ?         ;
+
+=== BySmallAgency
+ID:          default_catalog.default_database.BySmallAgency
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.SmallAgencyOrders
+Annotations:
+ - parameters: agency
+ - base-table: SmallAgencyOrders
+Plan:
+LogicalProject(order_id=[$0], agency_id=[$1], ts=[$2])
+  LogicalFilter(condition=[=(CAST($1):BIGINT NOT NULL, -(?0, 1))])
+    LogicalTableScan(table=[[default_catalog, default_database, SmallAgencyOrders]])
+SQL:
+CREATE VIEW `BySmallAgency` AS  SELECT * FROM SmallAgencyOrders WHERE agency_id = ?       - 1;
 
 === OrdersArith
 ID:          default_catalog.default_database.OrdersArith
@@ -999,6 +1016,39 @@ Table SinceOwners_22 (postgres):
  - primary key: __pk_hash (generated hash key)
  - index SinceOwners_22_btree_c0c1c2 (btree): account_id, customer_id, ts
 
+=== SmallAgencyOrders
+ID:          default_catalog.default_database.SmallAgencyOrders
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   ts
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - order_id: BIGINT NOT NULL
+ - agency_id: INTEGER NOT NULL
+ - ts: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.SmallAgencyOrders__base
+Plan:
+LogicalWatermarkAssigner(rowtime=[ts], watermark=[$2])
+  LogicalTableScan(table=[[default_catalog, default_database, SmallAgencyOrders]])
+SQL:
+CREATE TABLE `SmallAgencyOrders` (
+  `order_id` BIGINT NOT NULL,
+  `agency_id` INTEGER NOT NULL,
+  `ts` TIMESTAMP_LTZ(3) NOT NULL,
+  WATERMARK FOR `ts` AS `ts`
+)
+WITH (
+  'connector' = 'datagen',
+  'number-of-rows' = '10'
+)
+--- physical ---
+Table SmallAgencyOrders_23 (postgres):
+ - primary key: __pk_hash (generated hash key)
+ - index SmallAgencyOrders_23_hash_c1 (hash): agency_id
+
 >>>flink-sql-no-functions.sql
 CREATE TABLE `OrdersExists` (
   `order_id` BIGINT NOT NULL,
@@ -1202,6 +1252,16 @@ WITH (
 CREATE TABLE `OrdersRewritten` (
   `order_id` BIGINT NOT NULL,
   `agency_id` BIGINT NOT NULL,
+  `ts` TIMESTAMP_LTZ(3) NOT NULL,
+  WATERMARK FOR `ts` AS `ts`
+)
+WITH (
+  'connector' = 'datagen',
+  'number-of-rows' = '10'
+);
+CREATE TABLE `SmallAgencyOrders` (
+  `order_id` BIGINT NOT NULL,
+  `agency_id` INTEGER NOT NULL,
   `ts` TIMESTAMP_LTZ(3) NOT NULL,
   WATERMARK FOR `ts` AS `ts`
 )
@@ -1590,6 +1650,22 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
+CREATE TABLE `SmallAgencyOrders_23` (
+  `order_id` BIGINT NOT NULL,
+  `agency_id` INTEGER NOT NULL,
+  `ts` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'IGNORE',
+  'table-name' = 'SmallAgencyOrders_23',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
 EXECUTE STATEMENT SET BEGIN
 INSERT INTO `default_catalog`.`default_database`.`OrdersArith_1`
 SELECT `order_id`, `agency_id`, `ts`, `hash_key`(`order_id`, `agency_id`, `ts`) AS `__pk_hash`
@@ -1699,6 +1775,11 @@ ON CONFLICT DO DEDUPLICATE
 INSERT INTO `default_catalog`.`default_database`.`SinceOwners_22`
 SELECT `account_id`, `customer_id`, `ts`, `hash_key`(`account_id`, `customer_id`, `ts`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`SinceOwners`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`SmallAgencyOrders_23`
+SELECT `order_id`, `agency_id`, `ts`, `hash_key`(`order_id`, `agency_id`, `ts`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`SmallAgencyOrders`
 ON CONFLICT DO DEDUPLICATE
 ;
 END
@@ -2548,6 +2629,42 @@ END
       "role" : "MATERIALIZATION"
     },
     {
+      "name" : "SmallAgencyOrders_23",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"SmallAgencyOrders_23\" (\"order_id\" BIGINT NOT NULL, \"agency_id\" INTEGER NOT NULL, \"ts\" TIMESTAMP WITH TIME ZONE NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "order_id",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "agency_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "ts",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "SmallAgencyOrders",
+      "role" : "MATERIALIZATION"
+    },
+    {
       "name" : "OrdersArith",
       "type" : "VIEW",
       "sql" : "CREATE OR REPLACE VIEW \"OrdersArith\"(\"order_id\", \"agency_id\", \"ts\") AS SELECT \"order_id\", \"agency_id\", \"ts\"\nFROM \"OrdersArith_1\"",
@@ -3143,6 +3260,31 @@ END
       ]
     },
     {
+      "name" : "SmallAgencyOrders",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"SmallAgencyOrders\"(\"order_id\", \"agency_id\", \"ts\") AS SELECT \"order_id\", \"agency_id\", \"ts\"\nFROM \"SmallAgencyOrders_23\"",
+      "fields" : [
+        {
+          "name" : "order_id",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "agency_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "ts",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "SmallAgencyOrders_23"
+      ]
+    },
+    {
       "name" : "OrdersExists_2_hash_c1",
       "type" : "INDEX",
       "sql" : "CREATE INDEX IF NOT EXISTS \"OrdersExists_2_hash_c1\" ON \"OrdersExists_2\" USING hash (\"customer_id\")"
@@ -3221,6 +3363,11 @@ END
       "name" : "SinceOwners_22_btree_c0c1c2",
       "type" : "INDEX",
       "sql" : "CREATE INDEX IF NOT EXISTS \"SinceOwners_22_btree_c0c1c2\" ON \"SinceOwners_22\" USING btree (\"account_id\",\"customer_id\",\"ts\")"
+    },
+    {
+      "name" : "SmallAgencyOrders_23_hash_c1",
+      "type" : "INDEX",
+      "sql" : "CREATE INDEX IF NOT EXISTS \"SmallAgencyOrders_23_hash_c1\" ON \"SmallAgencyOrders_23\" USING hash (\"agency_id\")"
     }
   ],
   "standaloneExtensionStatements" : [ ]
@@ -3783,6 +3930,31 @@ END
         {
           "type" : "args",
           "parentType" : "Query",
+          "fieldName" : "SmallAgencyOrders",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"order_id\", \"agency_id\", \"ts\"\nFROM \"SmallAgencyOrders_23\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
           "fieldName" : "ByAccountExists",
           "exec" : {
             "arguments" : [
@@ -4125,7 +4297,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT *\nFROM (SELECT \"order_id\", \"agency_id\", \"ts\"\n  FROM \"OrdersRewritten_8\") AS \"t\"\nWHERE \"agency_id\" = CAST($1 - 1 AS BIGINT)",
+              "sql" : "SELECT *\nFROM (SELECT \"order_id\", \"agency_id\", \"ts\"\n  FROM \"OrdersRewritten_8\") AS \"t\"\nWHERE \"agency_id\" = CAST($1 AS BIGINT) - 1",
               "parameters" : [
                 {
                   "type" : "arg",
@@ -4209,6 +4381,41 @@ END
                 {
                   "type" : "arg",
                   "path" : "minOwners",
+                  "sqlType" : "BIGINT"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "BySmallAgency",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "agency"
+              },
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM (SELECT \"order_id\", \"agency_id\", \"ts\"\n  FROM \"SmallAgencyOrders_23\") AS \"t\"\nWHERE \"agency_id\" = CAST($1 AS BIGINT) - 1",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "agency",
                   "sqlType" : "BIGINT"
                 }
               ],
@@ -5219,6 +5426,50 @@ END
         },
         {
           "function" : {
+            "name" : "GetSmallAgencyOrders",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query SmallAgencyOrders($limit: Int = 10, $offset: Int = 0) {\nSmallAgencyOrders(limit: $limit, offset: $offset) {\norder_id\nagency_id\nts\n}\n\n}",
+            "queryName" : "SmallAgencyOrders",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/SmallAgencyOrders{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "order_id" : {
+                  "type" : "integer"
+                },
+                "agency_id" : {
+                  "type" : "integer"
+                },
+                "ts" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
             "name" : "GetByAccountExists",
             "parameters" : {
               "type" : "object",
@@ -5839,11 +6090,60 @@ END
               }
             }
           }
+        },
+        {
+          "function" : {
+            "name" : "GetBySmallAgency",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "agency" : {
+                  "type" : "integer"
+                },
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "agency"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query BySmallAgency($agency: Long!, $limit: Int = 10, $offset: Int = 0) {\nBySmallAgency(agency: $agency, limit: $limit, offset: $offset) {\norder_id\nagency_id\nts\n}\n\n}",
+            "queryName" : "BySmallAgency",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/BySmallAgency{?agency,offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "order_id" : {
+                  "type" : "integer"
+                },
+                "agency_id" : {
+                  "type" : "integer"
+                },
+                "ts" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
         }
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype OrdersArith {\n  order_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersExists {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersIn {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersLatest {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersNotExists {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersNotIn {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersOr {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersRewritten {\n  order_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersScalar {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersShifted {\n  order_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersExists {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersIn {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersLatest {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersNotExists {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersNotIn {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersOr {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersScalar {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersShifted {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype Query {\n  OrdersArith(limit: Int = 10, offset: Int = 0): [OrdersArith!]\n  OrdersExists(limit: Int = 10, offset: Int = 0): [OrdersExists!]\n  OrdersIn(limit: Int = 10, offset: Int = 0): [OrdersIn!]\n  OrdersLatest(limit: Int = 10, offset: Int = 0): [OrdersLatest!]\n  OrdersNotExists(limit: Int = 10, offset: Int = 0): [OrdersNotExists!]\n  OrdersNotIn(limit: Int = 10, offset: Int = 0): [OrdersNotIn!]\n  OrdersOr(limit: Int = 10, offset: Int = 0): [OrdersOr!]\n  OrdersRewritten(limit: Int = 10, offset: Int = 0): [OrdersRewritten!]\n  OrdersScalar(limit: Int = 10, offset: Int = 0): [OrdersScalar!]\n  OrdersShifted(limit: Int = 10, offset: Int = 0): [OrdersShifted!]\n  OwnersExists(limit: Int = 10, offset: Int = 0): [OwnersExists!]\n  OwnersIn(limit: Int = 10, offset: Int = 0): [OwnersIn!]\n  OwnersLatest(limit: Int = 10, offset: Int = 0): [OwnersLatest!]\n  OwnersNotExists(limit: Int = 10, offset: Int = 0): [OwnersNotExists!]\n  OwnersNotIn(limit: Int = 10, offset: Int = 0): [OwnersNotIn!]\n  OwnersOr(limit: Int = 10, offset: Int = 0): [OwnersOr!]\n  OwnersScalar(limit: Int = 10, offset: Int = 0): [OwnersScalar!]\n  OwnersShifted(limit: Int = 10, offset: Int = 0): [OwnersShifted!]\n  RangeOrders(limit: Int = 10, offset: Int = 0): [RangeOrders!]\n  RangeOwners(limit: Int = 10, offset: Int = 0): [RangeOwners!]\n  SinceOrders(limit: Int = 10, offset: Int = 0): [SinceOrders!]\n  SinceOwners(limit: Int = 10, offset: Int = 0): [SinceOwners!]\n  ByAccountExists(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersExists!]\n  ByAccountIn(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersIn!]\n  ByAccountNotExists(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersNotExists!]\n  ByAccountNotIn(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersNotIn!]\n  ByAccountOrAgency(accountId: Long!, agencyId: Long!, limit: Int = 10, offset: Int = 0): [OrdersOr!]\n  ByAccountRange(accountId: Long!, limit: Int = 10, offset: Int = 0): [RangeOrders!]\n  ByAccountShifted(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersShifted!]\n  ByAccountSince(accountId: Long!, limit: Int = 10, offset: Int = 0): [SinceOrders!]\n  ByAgencyArith(agency: Long!, limit: Int = 10, offset: Int = 0): [OrdersArith!]\n  ByAgencyRewritten(agency: Long!, limit: Int = 10, offset: Int = 0): [OrdersRewritten!]\n  ByLatestOwner(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersLatest!]\n  ByOwnerCount(accountId: Long!, minOwners: Long!, limit: Int = 10, offset: Int = 0): [OrdersScalar!]\n}\n\ntype RangeOrders {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype RangeOwners {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype SinceOrders {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype SinceOwners {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype OrdersArith {\n  order_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersExists {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersIn {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersLatest {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersNotExists {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersNotIn {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersOr {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersRewritten {\n  order_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersScalar {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype OrdersShifted {\n  order_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersExists {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersIn {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersLatest {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersNotExists {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersNotIn {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersOr {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersScalar {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype OwnersShifted {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype Query {\n  OrdersArith(limit: Int = 10, offset: Int = 0): [OrdersArith!]\n  OrdersExists(limit: Int = 10, offset: Int = 0): [OrdersExists!]\n  OrdersIn(limit: Int = 10, offset: Int = 0): [OrdersIn!]\n  OrdersLatest(limit: Int = 10, offset: Int = 0): [OrdersLatest!]\n  OrdersNotExists(limit: Int = 10, offset: Int = 0): [OrdersNotExists!]\n  OrdersNotIn(limit: Int = 10, offset: Int = 0): [OrdersNotIn!]\n  OrdersOr(limit: Int = 10, offset: Int = 0): [OrdersOr!]\n  OrdersRewritten(limit: Int = 10, offset: Int = 0): [OrdersRewritten!]\n  OrdersScalar(limit: Int = 10, offset: Int = 0): [OrdersScalar!]\n  OrdersShifted(limit: Int = 10, offset: Int = 0): [OrdersShifted!]\n  OwnersExists(limit: Int = 10, offset: Int = 0): [OwnersExists!]\n  OwnersIn(limit: Int = 10, offset: Int = 0): [OwnersIn!]\n  OwnersLatest(limit: Int = 10, offset: Int = 0): [OwnersLatest!]\n  OwnersNotExists(limit: Int = 10, offset: Int = 0): [OwnersNotExists!]\n  OwnersNotIn(limit: Int = 10, offset: Int = 0): [OwnersNotIn!]\n  OwnersOr(limit: Int = 10, offset: Int = 0): [OwnersOr!]\n  OwnersScalar(limit: Int = 10, offset: Int = 0): [OwnersScalar!]\n  OwnersShifted(limit: Int = 10, offset: Int = 0): [OwnersShifted!]\n  RangeOrders(limit: Int = 10, offset: Int = 0): [RangeOrders!]\n  RangeOwners(limit: Int = 10, offset: Int = 0): [RangeOwners!]\n  SinceOrders(limit: Int = 10, offset: Int = 0): [SinceOrders!]\n  SinceOwners(limit: Int = 10, offset: Int = 0): [SinceOwners!]\n  SmallAgencyOrders(limit: Int = 10, offset: Int = 0): [SmallAgencyOrders!]\n  ByAccountExists(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersExists!]\n  ByAccountIn(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersIn!]\n  ByAccountNotExists(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersNotExists!]\n  ByAccountNotIn(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersNotIn!]\n  ByAccountOrAgency(accountId: Long!, agencyId: Long!, limit: Int = 10, offset: Int = 0): [OrdersOr!]\n  ByAccountRange(accountId: Long!, limit: Int = 10, offset: Int = 0): [RangeOrders!]\n  ByAccountShifted(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersShifted!]\n  ByAccountSince(accountId: Long!, limit: Int = 10, offset: Int = 0): [SinceOrders!]\n  ByAgencyArith(agency: Long!, limit: Int = 10, offset: Int = 0): [OrdersArith!]\n  ByAgencyRewritten(agency: Long!, limit: Int = 10, offset: Int = 0): [OrdersRewritten!]\n  ByLatestOwner(accountId: Long!, limit: Int = 10, offset: Int = 0): [OrdersLatest!]\n  ByOwnerCount(accountId: Long!, minOwners: Long!, limit: Int = 10, offset: Int = 0): [OrdersScalar!]\n  BySmallAgency(agency: Long!, limit: Int = 10, offset: Int = 0): [SmallAgencyOrders!]\n}\n\ntype RangeOrders {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype RangeOwners {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype SinceOrders {\n  order_id: Long!\n  customer_id: Long!\n  agency_id: Long!\n  ts: DateTime!\n}\n\ntype SinceOwners {\n  account_id: Long!\n  customer_id: Long!\n  ts: DateTime!\n}\n\ntype SmallAgencyOrders {\n  order_id: Long!\n  agency_id: Int!\n  ts: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

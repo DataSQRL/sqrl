@@ -36,7 +36,9 @@ public class HexSqlTranslation extends PostgresSqlTranslation {
     var hexLit = SqlLiteral.createCharString("hex", SqlParserPos.ZERO);
     var utf8Lit = SqlLiteral.createCharString("UTF8", SqlParserPos.ZERO);
 
-    // encode(convert_to(<value> ::text, 'UTF8'), 'hex')
+    // Flink writes upper-case hex digits. HexIntegerSqlTranslation rewrites a call with an integer.
+    // upper(encode(convert_to(<value> ::text, 'UTF8'), 'hex'))
+    var upper = writer.startFunCall("UPPER");
     var encode = writer.startFunCall("ENCODE");
     var convert = writer.startFunCall("CONVERT_TO");
     call.operand(0).unparse(writer, 0, 0);
@@ -47,5 +49,6 @@ public class HexSqlTranslation extends PostgresSqlTranslation {
     writer.sep(",", true);
     hexLit.unparse(writer, 0, 0);
     writer.endFunCall(encode);
+    writer.endFunCall(upper);
   }
 }

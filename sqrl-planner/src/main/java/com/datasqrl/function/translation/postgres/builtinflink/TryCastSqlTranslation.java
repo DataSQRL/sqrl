@@ -18,11 +18,11 @@ package com.datasqrl.function.translation.postgres.builtinflink;
 import static com.google.common.base.Preconditions.checkArgument;
 
 import com.datasqrl.calcite.Dialect;
+import com.datasqrl.calcite.convert.ExpressionTransform;
 import com.datasqrl.calcite.convert.SimpleCallTransform;
 import com.datasqrl.calcite.function.OperatorRuleTransform;
 import com.google.auto.service.AutoService;
 import java.util.List;
-import org.apache.calcite.plan.RelRule;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexNode;
@@ -41,20 +41,18 @@ import org.apache.calcite.tools.RelBuilder;
 public class TryCastSqlTranslation implements OperatorRuleTransform {
 
   @Override
-  public List<RelRule> transform(SqlOperator operator) {
+  public List<ExpressionTransform> transform(SqlOperator operator) {
     return List.of(
-        (RelRule)
-            SimpleCallTransform.SimpleCallTransformConfig.createConfig(
-                    operator,
-                    (relBuilder, call) -> {
-                      var operands = call.getOperands();
-                      checkArgument(operands.size() == 1);
+        new SimpleCallTransform(
+            operator,
+            (relBuilder, call) -> {
+              var operands = call.getOperands();
+              checkArgument(operands.size() == 1);
 
-                      var value = operands.get(0);
-                      var targetType = call.getType();
-                      return rewriteTryCast(relBuilder, value, targetType);
-                    })
-                .toRule());
+              var value = operands.get(0);
+              var targetType = call.getType();
+              return rewriteTryCast(relBuilder, value, targetType);
+            }));
   }
 
   private static RexNode rewriteTryCast(

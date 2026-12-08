@@ -1,0 +1,33 @@
+IMPORT ecommerceTs.customer;
+
+-- Nothing in the queries gives :x and :label a type, so they take the types the signatures declare
+CustomerRounded(x DOUBLE NOT NULL) := SELECT customerid, ROUND(:x, 2) AS rounded FROM Customer;
+CustomerLabeled(label STRING NOT NULL) := SELECT customerid, :label AS label FROM Customer;
+
+-- The database gets each parameter with its type: Postgres cannot type $1 + $2,
+-- and it would make :factor a BIGINT, so the server's 1.5 would become 1
+CustomerSum(a BIGINT NOT NULL, b BIGINT NOT NULL) := SELECT * FROM Customer WHERE customerid = :a + :b;
+CustomerScaled(factor DOUBLE NOT NULL) := SELECT customerid, customerid * :factor AS scaled FROM Customer;
+CustomerScaledMax(factor DOUBLE NOT NULL) := SELECT customerid FROM Customer WHERE customerid < (SELECT MAX(customerid) * :factor FROM Customer);
+
+-- A function argument stays untyped, so Postgres takes :len as the INTEGER length of SUBSTRING
+CustomerPrefix(len BIGINT NOT NULL) := SELECT customerid, SUBSTRING(name, 1, :len) AS prefix FROM Customer;
+
+-- Postgres gets these function arguments with their types: it cannot take a type from a function
+-- that accepts any type, and the server has no Postgres type for a DECIMAL, TIME or ARRAY value
+CustomerTagCount(tags ARRAY<STRING> NOT NULL) := SELECT customerid, CARDINALITY(CAST(:tags AS ARRAY<STRING>)) AS tag_count FROM Customer;
+CustomerAmounts(amount DECIMAL(10,2) NOT NULL) := SELECT customerid, jsonb_array(:amount) AS amounts FROM Customer;
+CustomerHour(t TIME NOT NULL) := SELECT customerid, EXTRACT(HOUR FROM :t) AS hour_of FROM Customer;
+
+-- The server binds a TIMESTAMP as an instant in UTC, so the database reads it as TIMESTAMP_LTZ directly
+CustomerSince(since TIMESTAMP(3) NOT NULL) := SELECT customerid FROM Customer WHERE `timestamp` > CAST(:since AS TIMESTAMP_LTZ(3));
+
+-- Postgres types a parameter once, from its first occurrence, so an occurrence written with another
+-- type gets its own positional parameter, which the server binds to the same argument
+CustomerPrefixNext(len BIGINT NOT NULL) := SELECT customerid, :len + 1 AS next_len, SUBSTRING(name, 1, :len) AS prefix FROM Customer;
+CustomerScaledPower(factor DOUBLE NOT NULL) := SELECT customerid, customerid * :factor AS scaled, POWER(customerid, :factor) AS powered FROM Customer;
+CustomerSinceOrAll(since TIMESTAMP(3)) := SELECT customerid FROM Customer WHERE :since IS NULL OR `timestamp` > CAST(:since AS TIMESTAMP_LTZ(3));
+CustomerByIdOrName(id BIGINT NOT NULL) := SELECT customerid FROM Customer WHERE customerid = :id OR name = CAST(:id AS STRING);
+
+-- :id IS NULL has nothing to take a type from, so it keeps the parameter of the cast
+CustomerByOptionalIdOrName(id BIGINT) := SELECT customerid FROM Customer WHERE :id IS NULL OR customerid = :id OR name = CAST(:id AS STRING);

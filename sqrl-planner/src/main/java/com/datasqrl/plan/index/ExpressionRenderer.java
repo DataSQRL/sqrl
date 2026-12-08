@@ -39,7 +39,7 @@ import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
  * Renders an expression over the columns of a table as it is written in a SQRL script: with column
  * names, table function parameters as {@code :name}, and Flink type names.
  */
-final class ExpressionRenderer extends SqlImplementor.SimpleContext {
+public final class ExpressionRenderer extends SqlImplementor.SimpleContext {
 
   private final List<String> parameterNames;
 
@@ -47,7 +47,7 @@ final class ExpressionRenderer extends SqlImplementor.SimpleContext {
    * @param columnNames the names of the table columns, by column index
    * @param parameterNames the names of the table function parameters, by parameter index
    */
-  ExpressionRenderer(List<String> columnNames, List<String> parameterNames) {
+  public ExpressionRenderer(List<String> columnNames, List<String> parameterNames) {
     super(
         FlinkDialect.DEFAULT,
         index -> new SqlIdentifier(columnNames.get(index), SqlParserPos.ZERO));
@@ -55,7 +55,7 @@ final class ExpressionRenderer extends SqlImplementor.SimpleContext {
   }
 
   /** The Flink SQL name of a type, like {@code STRING} or {@code TIMESTAMP_LTZ(3)}. */
-  static String typeName(RelDataType type) {
+  public static String typeName(RelDataType type) {
     try {
       return FlinkTypeFactory.toLogicalType(type).copy(true).asSummaryString();
     } catch (RuntimeException e) {
@@ -63,7 +63,7 @@ final class ExpressionRenderer extends SqlImplementor.SimpleContext {
     }
   }
 
-  String render(RexNode expression) {
+  public String render(RexNode expression) {
     try {
       return toSql(null, expression)
           .toSqlString(

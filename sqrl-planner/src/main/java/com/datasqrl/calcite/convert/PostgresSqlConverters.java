@@ -18,11 +18,33 @@ package com.datasqrl.calcite.convert;
 import com.datasqrl.calcite.Dialect;
 import com.datasqrl.calcite.dialect.ExtendedPostgresSqlDialect;
 import com.google.auto.service.AutoService;
+import org.apache.calcite.rel.type.RelDataType;
 
 @AutoService(SqlConverters.class)
 public class PostgresSqlConverters extends AbstractSqlConverters {
 
   public PostgresSqlConverters() {
     super(Dialect.POSTGRES, ExtendedPostgresSqlDialect.DEFAULT, false);
+  }
+
+  /**
+   * Casts DECIMAL, TIME, ARRAY, MAP and ROW arguments. Postgres can't type a parameter in a
+   * function that takes any type, as in {@code jsonb_build_array($1)}, and when the server's Vert.x
+   * client prepares again with the bound values, it has no Postgres type for these. Other types
+   * stay untyped, since some Postgres functions don't take them, e.g. SUBSTRING takes no BIGINT
+   * length.
+   */
+  @Override
+  protected boolean writesArgumentType(RelDataType type) {
+    return switch (type.getSqlTypeName()) {
+      case DECIMAL, TIME, ARRAY, MAP, ROW -> true;
+      default -> false;
+    };
+  }
+
+  /** Postgres types a parameter from its first occurrence in the query. */
+  @Override
+  protected boolean typesParameterOnce() {
+    return true;
   }
 }

@@ -45,6 +45,10 @@ public class DuckDbSqlDialect extends BasePostgresSqlDialect {
       case TIMESTAMP_WITH_LOCAL_TIME_ZONE:
         castSpec = "TIMESTAMP WITH TIME ZONE";
         break;
+      case TIME:
+        // DuckDB's TIME takes no precision
+        castSpec = "TIME";
+        break;
       default:
         return (SqlDataTypeSpec) super.getCastSpec(type);
     }

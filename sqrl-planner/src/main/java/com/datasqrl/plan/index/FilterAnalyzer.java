@@ -20,6 +20,7 @@ import com.datasqrl.function.IndexableFunction;
 import com.datasqrl.plan.index.IndexSelector.NamedTable;
 import com.datasqrl.plan.index.QueryIndexSummary.IndexableFunctionCall;
 import com.datasqrl.plan.index.UnindexableFilter.Reason;
+import com.datasqrl.util.CalciteUtil;
 import com.datasqrl.util.FunctionUtil;
 import com.google.common.collect.ImmutableSet;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.apache.calcite.plan.RelOptUtil;
 import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.rex.RexDynamicParam;
 import org.apache.calcite.rex.RexFieldAccess;
 import org.apache.calcite.rex.RexInputRef;
 import org.apache.calcite.rex.RexNode;
@@ -130,7 +132,7 @@ final class FilterAnalyzer {
     }
 
     for (var comparison : comparisonsWithValue(conjunct)) {
-      if (stripTransparentCasts(comparison.operand()) instanceof RexInputRef column) {
+      if (comparedColumn(comparison) instanceof RexInputRef column) {
         return Optional.of(
             new ColumnConstraint(
                 column.getIndex(),
@@ -307,6 +309,19 @@ final class FilterAnalyzer {
     }
     return (MOVABLE_ARITHMETIC.contains(call.getKind()) || isTransparentCast(call))
         && call.getOperands().stream().allMatch(FilterAnalyzer::isMovableArithmetic);
+  }
+
+  /**
+   * The compared column without the casts that still let the comparison use its index: transparent
+   * casts, and an integer widening, which the database query drops unless the value is an untyped
+   * parameter (see {@code AbstractSqlConverters#compareIntegersDirectly}).
+   */
+  private static RexNode comparedColumn(Comparison comparison) {
+    var operand = stripTransparentCasts(comparison.operand());
+    return CalciteUtil.isIntegerWidening(operand)
+            && !(comparison.value() instanceof RexDynamicParam)
+        ? stripTransparentCasts(((RexCall) operand).getOperands().get(0))
+        : operand;
   }
 
   /**

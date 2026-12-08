@@ -105,6 +105,68 @@ class DatasqrlTestTest {
   }
 
   @Test
+  void givenServerModel_whenReadingPostgresQueries_thenReturnsEachPostgresSqlOnceWithItsField()
+      throws Exception {
+    var ordersQuery =
+        """
+        {
+          "type": "args", "parentType": "Query", "fieldName": "Orders",
+          "exec": {
+            "arguments": [],
+            "query": {
+              "type": "SqlQuery", "sql": "SELECT * FROM \\"Orders\\" WHERE \\"id\\" = $1",
+              "parameters": [
+                {"type": "arg", "path": "id", "sqlType": "BIGINT"},
+                {"type": "source", "key": "time", "sqlType": "TIMESTAMP"},
+                {"type": "arg", "path": "tags", "sqlType": "ARRAY"},
+                {"type": "computed", "functionId": "embed"}
+              ],
+              "pagination": "OFFSET_PAGE_INFO", "cacheDurationMs": 0,
+              "database": "POSTGRES", "countSql": "SELECT COUNT(*) FROM \\"Orders\\""
+            }
+          }
+        }
+        """;
+    var icebergQuery =
+        """
+        {
+          "type": "args", "parentType": "Query", "fieldName": "History",
+          "exec": {
+            "arguments": [],
+            "query": {
+              "type": "SqlQuery", "sql": "SELECT * FROM \\"History\\"",
+              "parameters": [], "pagination": "NONE", "cacheDurationMs": 0, "database": "DUCKDB"
+            }
+          }
+        }
+        """;
+    var model =
+        """
+        {"queries": [%s, %s], "mutations": [], "subscriptions": [], "operations": [],
+         "schema": {"type": "string", "schema": "type Query { a: Int }"}}
+        """
+            .formatted(ordersQuery, icebergQuery);
+    Files.writeString(
+        tempDir.resolve("vertx.json"),
+        """
+        {"models": {"v1": %s, "v2": %s}}
+        """
+            .formatted(model, model));
+
+    var queries = DatasqrlTest.readPostgresQueries(tempDir, Map.of());
+
+    assertThat(queries)
+        .containsExactly(
+            Map.entry("SELECT * FROM \"Orders\" WHERE \"id\" = $1", "Query.Orders"),
+            Map.entry("SELECT COUNT(*) FROM \"Orders\"", "Query.Orders"));
+  }
+
+  @Test
+  void givenNoServerModel_whenReadingPostgresQueries_thenReturnsNone() {
+    assertThat(DatasqrlTest.readPostgresQueries(tempDir, Map.of())).isEmpty();
+  }
+
+  @Test
   void givenTestPlanWithJdbcViews_whenDeserialized_thenUsesGenericJdbcStatements()
       throws Exception {
     var json =

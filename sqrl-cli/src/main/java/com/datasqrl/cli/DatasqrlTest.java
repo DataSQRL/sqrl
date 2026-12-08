@@ -26,6 +26,10 @@ import com.datasqrl.compile.TestPlan;
 import com.datasqrl.config.PackageJson;
 import com.datasqrl.config.ProjectPaths;
 import com.datasqrl.engine.database.relational.JdbcStatement;
+import com.datasqrl.server.graphql.ModelContainer;
+import com.datasqrl.server.graphql.RootGraphQLModel.ArgumentLookupQueryCoords;
+import com.datasqrl.server.graphql.RootGraphQLModel.SqlQuery;
+import com.datasqrl.server.jdbc.DatabaseType;
 import com.datasqrl.util.CmdUtils;
 import com.datasqrl.util.FlinkOperatorStatusChecker;
 import com.datasqrl.util.JsonUtils;
@@ -38,12 +42,16 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -79,6 +87,11 @@ public class DatasqrlTest {
 
   private static final String GRAPHQL_ENDPOINT = "http://localhost:8888/%s/graphql";
   private static final String SNAPSHOT_EXT = ".snapshot";
+  // The error codes on which the Vert.x client prepares a query again with the types of the bound
+  // values (PgSocketConnection.isIndeterminatePreparedStatementError): indeterminate datatype,
+  // datatype mismatch and ambiguous parameter
+  private static final Set<String> PREPARED_AGAIN_WITH_TYPES = Set.of("42P18", "42804", "42P08");
+
   private static final String CHECKPOINT_FAILURE_MANAGER_LOGGER =
       "org.apache.flink.runtime.checkpoint.CheckpointFailureManager";
 
@@ -280,7 +293,7 @@ public class DatasqrlTest {
       return;
     }
 
-    var jdbcResList = validateJdbcViews(testPlan.getJdbcViews());
+    var jdbcResList = validateJdbc(testPlan.getJdbcViews());
     testResults.addAll(jdbcResList);
 
     var gqlResList = executeAndSnapshotGraphqlQueries(testPlan.getQueries(), snapshotDir, 0);
@@ -373,8 +386,13 @@ public class DatasqrlTest {
     }
   }
 
-  private List<TestResult> validateJdbcViews(List<JdbcStatement> jdbcViews) {
-    if (jdbcViews.isEmpty()) {
+  /**
+   * Checks the Postgres views and prepares every Postgres query in vertx.json, so that a query
+   * Postgres can't plan fails the test even if no test calls it.
+   */
+  private List<TestResult> validateJdbc(List<JdbcStatement> jdbcViews) {
+    var queries = readPostgresQueries(planDir, env);
+    if (jdbcViews.isEmpty() && queries.isEmpty()) {
       return List.of();
     }
 
@@ -396,11 +414,73 @@ public class DatasqrlTest {
           results.add(TestResult.Failure.jdbc(e));
         }
       }
+
+      queries.forEach((sql, field) -> prepareQuery(conn, sql, field).ifPresent(results::add));
     } catch (Exception e) {
       results.add(TestResult.Failure.jdbc(e));
     }
 
     return results;
+  }
+
+  /**
+   * @return the SQL of every Postgres query in vertx.json, mapped to the API field that runs it
+   */
+  @SneakyThrows
+  static Map<String, String> readPostgresQueries(Path planDir, Map<String, String> env) {
+    var vertxJson = planDir.resolve("vertx.json");
+    var queries = new LinkedHashMap<String, String>();
+    if (!Files.exists(vertxJson)) {
+      return queries;
+    }
+
+    var models =
+        JsonUtils.getMapperWithEnvVarResolver(env)
+            .readValue(vertxJson.toFile(), ModelContainer.class)
+            .models;
+
+    if (models == null) {
+      return queries;
+    }
+
+    for (var model : models.values()) {
+      for (var coords : model.getQueries()) {
+        if (coords instanceof ArgumentLookupQueryCoords lookup
+            && lookup.getExec().getQuery() instanceof SqlQuery query
+            && query.getDatabase() == DatabaseType.POSTGRES) {
+
+          var field = coords.getParentType() + "." + coords.getFieldName();
+          Stream.of(
+                  query.getSql(),
+                  query.getEventTimesSql(),
+                  query.getCountSql(),
+                  query.getCountWithEventTimesSql())
+              .filter(Objects::nonNull)
+              .forEach(sql -> queries.putIfAbsent(sql, field));
+        }
+      }
+    }
+
+    return queries;
+  }
+
+  /**
+   * Prepares the query without parameter types, like the server's Vert.x client. The errors on
+   * which the client prepares again with the types of the bound values don't fail the test, since
+   * only a call has these values.
+   */
+  private static Optional<TestResult> prepareQuery(Connection conn, String sql, String field) {
+    try (var stmt = conn.createStatement()) {
+      stmt.execute("PREPARE sqrl_test_query AS " + sql);
+      stmt.execute("DEALLOCATE sqrl_test_query");
+
+      return Optional.empty();
+
+    } catch (SQLException e) {
+      return PREPARED_AGAIN_WITH_TYPES.contains(e.getSQLState())
+          ? Optional.empty()
+          : Optional.of(TestResult.Failure.jdbcQuery(field, e));
+    }
   }
 
   private String getRequiredEnv(String envVarName) {

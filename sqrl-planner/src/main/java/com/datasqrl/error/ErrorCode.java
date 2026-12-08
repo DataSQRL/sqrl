@@ -59,7 +59,8 @@ public enum ErrorCode implements ErrorLabel {
   ROWTIME_IS_NULLABLE,
   MULTIPLE_ROWTIME_COLUMNS,
   INVALID_DATA_CONTRACT,
-  INCOMPATIBLE_DATA_CONTRACT;
+  INCOMPATIBLE_DATA_CONTRACT,
+  INCOMPARABLE_TYPES;
 
   @Override
   public String getLabel() {

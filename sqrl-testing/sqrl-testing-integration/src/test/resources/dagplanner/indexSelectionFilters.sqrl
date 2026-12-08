@@ -68,6 +68,12 @@ CREATE TABLE OrdersRewritten (order_id BIGINT NOT NULL, agency_id BIGINT NOT NUL
 ByAgencyArith(agency BIGINT NOT NULL) := SELECT * FROM OrdersArith WHERE agency_id + 1 = :agency;
 ByAgencyRewritten(agency BIGINT NOT NULL) := SELECT * FROM OrdersRewritten WHERE agency_id = :agency - 1;
 
+/* An INT column compared with a BIGINT value keeps its index: the database query compares
+   agency_id without casting it to BIGINT, and SmallAgencyOrders gets an index on agency_id. */
+CREATE TABLE SmallAgencyOrders (order_id BIGINT NOT NULL, agency_id INT NOT NULL, ts TIMESTAMP_LTZ(3) NOT NULL, WATERMARK FOR ts AS ts) WITH ('connector' = 'datagen', 'number-of-rows' = '10');
+
+BySmallAgency(agency BIGINT NOT NULL) := SELECT * FROM SmallAgencyOrders WHERE agency_id = :agency - 1;
+
 /* The expression in the join condition puts a projection between the WHERE filter and the join.
    The filter still reaches OwnersShifted, which gets an index on account_id, and OrdersShifted
    gets one on customer_id. */

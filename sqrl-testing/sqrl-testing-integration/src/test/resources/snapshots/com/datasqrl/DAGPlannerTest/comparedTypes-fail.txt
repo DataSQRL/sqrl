@@ -1,0 +1,69 @@
+[FATAL] Cannot compare BIGINT with CHAR(1) in `customerid = '1'`. Cast one side to the type of the other
+in script:comparedTypes-fail.sqrl [4:1]:
+
+-- Flink cannot compare a number with a character string
+CustomerByText := SELECT * FROM Customer WHERE customerid = '1';
+^
+Flink compares numbers with numbers and character strings with character strings: it does not
+convert one into the other. A comparison of a number with a string fails when Flink runs it, and
+in the database when the server binds a parameter of one type for a column of the other.
+
+Cast one side to the type of the other, for example:
+
+```sql
+Orders := SELECT * FROM RawOrders WHERE CAST(external_id AS BIGINT) = id;
+```
+
+A query function parameter that is compared with a column has the type of the column. Declare the
+parameter with that type:
+
+```sql
+OrdersByCustomer(customerid BIGINT NOT NULL) := SELECT * FROM Orders WHERE customerid = :customerid;
+```
+
+[FATAL] Cannot compare parameter `id` of type STRING with BIGINT in `customerid = :id`. Declare the parameter as BIGINT
+in script:comparedTypes-fail.sqrl [7:1]:
+
+-- The parameter has the type of the column it is compared with, but the server binds a string
+CustomerById(id STRING NOT NULL) := SELECT * FROM Customer WHERE customerid = :id;
+^
+Flink compares numbers with numbers and character strings with character strings: it does not
+convert one into the other. A comparison of a number with a string fails when Flink runs it, and
+in the database when the server binds a parameter of one type for a column of the other.
+
+Cast one side to the type of the other, for example:
+
+```sql
+Orders := SELECT * FROM RawOrders WHERE CAST(external_id AS BIGINT) = id;
+```
+
+A query function parameter that is compared with a column has the type of the column. Declare the
+parameter with that type:
+
+```sql
+OrdersByCustomer(customerid BIGINT NOT NULL) := SELECT * FROM Orders WHERE customerid = :customerid;
+```
+
+[FATAL] Cannot compare BIGINT with STRING in `customerid = CAST(:id AS STRING)`. Cast one side to the type of the other
+in script:comparedTypes-fail.sqrl [10:1]:
+
+-- Casting the parameter to a string does not change the type of the column it is compared with
+CustomerByStringId(id STRING NOT NULL) := SELECT * FROM Customer WHERE customerid = CAST(:id AS STRING);
+^
+Flink compares numbers with numbers and character strings with character strings: it does not
+convert one into the other. A comparison of a number with a string fails when Flink runs it, and
+in the database when the server binds a parameter of one type for a column of the other.
+
+Cast one side to the type of the other, for example:
+
+```sql
+Orders := SELECT * FROM RawOrders WHERE CAST(external_id AS BIGINT) = id;
+```
+
+A query function parameter that is compared with a column has the type of the column. Declare the
+parameter with that type:
+
+```sql
+OrdersByCustomer(customerid BIGINT NOT NULL) := SELECT * FROM Orders WHERE customerid = :customerid;
+```
+

@@ -194,6 +194,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
       RelNode originalRelnode) {}
 
   public ViewAnalysis analyze(HintsAndDoc hintsAndDoc) {
+    ComparedTypesValidator.checkComparisons(originalRelnode, errors);
     originalRelnode.accept(this);
     var analysis = this.intermediateAnalysis;
 
@@ -732,6 +733,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
     var inputType = input.relNode.getRowType();
     var resultType = logicalProject.getRowType();
     logicalProject = (LogicalProject) logicalProject.accept(subQueryRexShuttle);
+    capabilityAnalysis.analyzeFunctionCalls(logicalProject.getProjects());
     // Keep track of mappings
     LinkedHashMultimap<Integer, Integer> mappedProjects = LinkedHashMultimap.create();
 

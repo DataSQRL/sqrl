@@ -188,6 +188,10 @@ public abstract class TestResult {
       return new Failure("JDBC validation failed", cause);
     }
 
+    public static Failure jdbcQuery(String apiField, Throwable cause) {
+      return new Failure("Postgres cannot prepare the query of " + apiField, cause);
+    }
+
     public static Failure pipeline(Throwable cause) {
       return new Failure("Pipeline failed to start", cause);
     }
