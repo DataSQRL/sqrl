@@ -495,7 +495,8 @@ CREATE TABLE IF NOT EXISTS "MyTable" ("val" INTEGER NOT NULL, PRIMARY KEY ("val"
                     "name" : "values",
                     "required" : true
                   },
-                  "sqlType" : "ARRAY"
+                  "sqlType" : "ARRAY",
+                  "elementSqlType" : "BIGINT"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",
@@ -565,7 +566,8 @@ CREATE TABLE IF NOT EXISTS "MyTable" ("val" INTEGER NOT NULL, PRIMARY KEY ("val"
                     "name" : "org.values",
                     "required" : true
                   },
-                  "sqlType" : "ARRAY"
+                  "sqlType" : "ARRAY",
+                  "elementSqlType" : "BIGINT"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",
@@ -670,7 +672,8 @@ CREATE TABLE IF NOT EXISTS "MyTable" ("val" INTEGER NOT NULL, PRIMARY KEY ("val"
                     "name" : "values",
                     "required" : true
                   },
-                  "sqlType" : "ARRAY"
+                  "sqlType" : "ARRAY",
+                  "elementSqlType" : "VARCHAR"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",

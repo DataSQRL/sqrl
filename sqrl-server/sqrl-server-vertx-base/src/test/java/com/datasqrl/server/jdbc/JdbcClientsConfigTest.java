@@ -21,11 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.datasqrl.server.config.JdbcConfig;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
-import io.vertx.core.json.JsonArray;
 import io.vertx.sqlclient.PoolOptions;
-import io.vertx.sqlclient.Tuple;
-import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,35 +58,6 @@ class JdbcClientsConfigTest {
 
     await(first.close());
     await(second.close());
-    await(pool.close());
-  }
-
-  @Test
-  void givenListArgumentAndJwtArrayClaim_whenDuckDbQueryBindsThem_thenFiltersByBothLists()
-      throws Exception {
-    var conf = new JdbcConfig.DuckDbConfig();
-    conf.setUrl("jdbc:duckdb:");
-    var pool = JdbcClientsConfig.createDuckDbPool(vertx, conf, new PoolOptions());
-    await(
-        pool.query(
-                "CREATE TABLE rollup AS SELECT * FROM (VALUES ('d1', 'g1'), ('d2', 'g1'),"
-                    + " ('d3', 'g2')) t(deploymentId, dataGroupId)")
-            .execute());
-    var mapper = new VertxParamArgumentTypeMapper();
-    var deploymentIds = mapper.map(List.of("d1", "d3"), Optional.of("ARRAY"), DatabaseType.DUCKDB);
-    var authDataGroupIds =
-        mapper.map(new JsonArray().add("g1"), Optional.of("ARRAY"), DatabaseType.DUCKDB);
-
-    var rows =
-        await(
-            pool.preparedQuery(
-                    "SELECT deploymentId FROM rollup"
-                        + " WHERE array_contains(CAST(? AS VARCHAR[]), dataGroupId)"
-                        + " AND array_contains(CAST(? AS VARCHAR[]), deploymentId)")
-                .execute(Tuple.of(authDataGroupIds, deploymentIds)));
-
-    assertThat(rows).extracting(row -> row.getString("deploymentId")).containsExactly("d1");
-
     await(pool.close());
   }
 

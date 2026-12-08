@@ -451,6 +451,7 @@ public class RootGraphQLModel {
     static final String type = "source";
     String key;
     String sqlType;
+    @Nullable String elementSqlType;
 
     @Override
     public <R, C> R accept(ParameterHandlerVisitor<R, C> visitor, C context) {
@@ -469,6 +470,7 @@ public class RootGraphQLModel {
     static final String type = "arg";
     String path;
     String sqlType;
+    @Nullable String elementSqlType;
 
     @Override
     public <R, C> R accept(ParameterHandlerVisitor<R, C> visitor, C context) {
@@ -486,6 +488,7 @@ public class RootGraphQLModel {
     static final String type = "metadata";
     ResolvedMetadata metadata;
     @Nullable String sqlType;
+    @Nullable String elementSqlType;
 
     @Override
     public <R, C> R accept(ParameterHandlerVisitor<R, C> visitor, C context) {

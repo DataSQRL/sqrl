@@ -47,21 +47,22 @@ public class VertxParamArgumentTypeMapper implements ParamArgumentTypeMapper {
   }
 
   @Override
-  public Object map(Object param, Optional<String> sqlType, DatabaseType databaseType) {
-    var converter = databaseConverters.getOrDefault(databaseType, defaultConverter);
+  public Object map(
+      Object param,
+      Optional<String> sqlType,
+      Optional<String> elementSqlType,
+      DatabaseType databaseType) {
+    var value = param;
     if (param instanceof List<?> l) {
-      return converter.convertArray(l.toArray());
-    }
-
-    if (param instanceof JsonArray arr) {
+      value = l.toArray();
+    } else if (param instanceof JsonArray arr) {
       // Unwrap JsonArray to plain Java array to avoid pgclient treating it as JSONB
-      return converter.convertArray(arr.getList().toArray());
-    }
-
-    if (param instanceof FlinkVectorType vec) {
+      value = arr.getList().toArray();
+    } else if (param instanceof FlinkVectorType vec) {
       return Arrays.toString(vec.getValue());
     }
 
-    return converter.convert(param, sqlType);
+    var databaseConverter = databaseConverters.getOrDefault(databaseType, defaultConverter);
+    return databaseConverter.convert(value, sqlType, elementSqlType);
   }
 }

@@ -19,5 +19,9 @@ import java.util.Optional;
 
 public interface ParamArgumentTypeMapper {
 
-  Object map(Object param, Optional<String> sqlType, DatabaseType databaseType);
+  Object map(
+      Object param,
+      Optional<String> sqlType,
+      Optional<String> elementSqlType,
+      DatabaseType databaseType);
 }
