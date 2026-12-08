@@ -133,6 +133,11 @@ public final class DuckDbInitializer {
     if (config.isUseCredentialChain()) {
       // The default chain covers environment variables, profiles and the EKS IRSA web-identity
       // token. With REFRESH auto, DuckDB re-runs the chain when S3 rejects expired credentials.
+      // A Glue ATTACH signs its catalog requests with this secret too. There the iceberg extension
+      // re-runs the chain before a request once 300 seconds have passed since its last refresh
+      // (MaybeRefreshSecret in sigv4.cpp), and only for a secret with REFRESH auto. A 403 from
+      // Glue does not trigger a refresh, so a key that expires between two refreshes fails until
+      // the next one.
       joiner.add("LOAD aws");
       joiner.add(
           "CREATE OR REPLACE SECRET "
@@ -145,7 +150,10 @@ public final class DuckDbInitializer {
     }
 
     // Attached on the connection that runs the init SQL; its duplicates see the catalogs
-    config.getIcebergCatalogs().forEach(catalog -> joiner.add(attachStatement(catalog)));
+    for (var catalog : config.getIcebergCatalogs()) {
+      joiner.add(attachStatement(catalog));
+      joiner.add(attachedCheck(catalog.getAlias()));
+    }
 
     if (config.isUseDiskCache()) {
       joiner.add("LOAD cache_httpfs");
@@ -218,6 +226,26 @@ public final class DuckDbInitializer {
         + ", ACCESS_DELEGATION_MODE 'none'"
         + staleness
         + ")";
+  }
+
+  /**
+   * Fails the init SQL when the alias is not an attached Iceberg catalog. {@code ATTACH IF NOT
+   * EXISTS} does nothing, and does not call the catalog, when DuckDB already has a database of that
+   * name: with {@code url: jdbc:duckdb:/data/lake.duckdb} that is {@code lake}. Queries would then
+   * look for the tables in the database file. DuckDB compares database names without case.
+   */
+  static String attachedCheck(String alias) {
+    var message =
+        "Cannot attach the Iceberg catalog as \"%s\": DuckDB already has a database of that name,"
+                .formatted(alias)
+            + " the one its 'url' opens. Set another 'catalog-name' in the iceberg connector.";
+
+    return "SELECT CASE WHEN (SELECT type FROM duckdb_databases()"
+        + " WHERE lower(database_name) = lower("
+        + sqlString(alias)
+        + ")) = 'iceberg' THEN true ELSE error("
+        + sqlString(message)
+        + ") END";
   }
 
   private static String sqlIdentifier(String name) {

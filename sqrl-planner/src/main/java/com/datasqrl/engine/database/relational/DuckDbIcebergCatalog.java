@@ -21,12 +21,14 @@ import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_TYPE_KEY;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_GLUE_CATALOG_IMPL;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_WAREHOUSE_KEY;
 
+import com.datasqrl.server.config.JdbcConfig.IcebergCatalogConfig;
 import jakarta.annotation.Nullable;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * An Iceberg catalog that the server attaches to DuckDB, derived from the options of the Iceberg
@@ -66,20 +68,25 @@ public record DuckDbIcebergCatalog(
   private static final String URI_KEY = "uri";
   private static final String CALLER_ACCOUNT = ":";
 
-  /** Connector options that make a REST catalog check who is calling. */
+  /** Connector options that make a REST catalog check who is calling, whatever their value. */
   private static final List<String> REST_AUTH_KEYS =
-      List.of("credential", "token", "oauth2-server-uri", "rest.sigv4-enabled", "rest.auth.type");
+      List.of("credential", "token", "oauth2-server-uri");
+
+  private static final String REST_SIGV4_ENABLED_KEY = "rest.sigv4-enabled";
+  private static final String REST_AUTH_TYPE_KEY = "rest.auth.type";
+  private static final String REST_AUTH_TYPE_NONE = "none";
 
   /** Names DuckDB keeps for its own catalogs. */
   private static final Set<String> RESERVED_ALIASES = Set.of("memory", "system", "temp", "main");
 
+  @Getter
+  @RequiredArgsConstructor
   public enum Type {
-    GLUE,
-    REST;
+    GLUE(IcebergCatalogConfig.TYPE_GLUE),
+    REST(IcebergCatalogConfig.TYPE_REST);
 
-    String configValue() {
-      return name().toLowerCase();
-    }
+    /** The {@code type} of the catalog in the server config. */
+    private final String configValue;
   }
 
   /**
@@ -147,21 +154,15 @@ public record DuckDbIcebergCatalog(
   }
 
   /** The catalog as an entry of {@link #SERVER_CONFIG_KEY} in the DuckDB config of the server. */
-  public Map<String, String> toServerConfig() {
-    var config = new LinkedHashMap<String, String>();
-    config.put("alias", alias);
-    config.put("type", type.configValue());
-    putIfSet(config, "account", account);
-    putIfSet(config, "region", region);
-    putIfSet(config, "uri", uri);
-    putIfSet(config, "warehouse", warehouse);
+  public IcebergCatalogConfig toServerConfig() {
+    var config = new IcebergCatalogConfig();
+    config.setAlias(alias);
+    config.setType(type.getConfigValue());
+    config.setAccount(account);
+    config.setRegion(region);
+    config.setUri(uri);
+    config.setWarehouse(warehouse);
     return config;
-  }
-
-  private static void putIfSet(Map<String, String> config, String key, @Nullable String value) {
-    if (value != null) {
-      config.put(key, value);
-    }
   }
 
   private static boolean isGlue(Map<String, String> connectorOptions) {
@@ -183,8 +184,21 @@ public record DuckDbIcebergCatalog(
         : ICEBERG_HADOOP_CATALOG_IMPL.equals(catalogImpl);
   }
 
+  /**
+   * Iceberg signs requests only for {@code rest.sigv4-enabled: true} and sends none of its
+   * authentication for {@code rest.auth.type: none}. Any other value counts as authentication,
+   * including a {@code ${VAR}} that the compiler does not resolve.
+   */
   private static boolean hasRestAuthentication(Map<String, String> connectorOptions) {
     return REST_AUTH_KEYS.stream().anyMatch(connectorOptions::containsKey)
-        || connectorOptions.keySet().stream().anyMatch(key -> key.startsWith("header."));
+        || connectorOptions.keySet().stream().anyMatch(key -> key.startsWith("header."))
+        || isSetToOtherThan(connectorOptions, REST_SIGV4_ENABLED_KEY, Boolean.FALSE.toString())
+        || isSetToOtherThan(connectorOptions, REST_AUTH_TYPE_KEY, REST_AUTH_TYPE_NONE);
+  }
+
+  private static boolean isSetToOtherThan(
+      Map<String, String> connectorOptions, String key, String value) {
+    var actual = connectorOptions.get(key);
+    return actual != null && !value.equalsIgnoreCase(actual.trim());
   }
 }

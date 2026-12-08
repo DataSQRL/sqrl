@@ -63,11 +63,12 @@ How DuckDB reads an Iceberg table depends on the catalog of the `iceberg` connec
 
 For a Glue or REST catalog the server runs an `ATTACH` when it starts, under the connector's `catalog-name` (`default_catalog` unless set). DuckDB then asks the catalog for the table's current metadata file on each query, so a commit shows up on the next query and the table can be at any location. These catalogs need no `use-version-guessing`. DuckDB reads the data files with the credentials of the server, not with credentials the catalog hands out.
 
-A REST catalog counts as authenticated when the connector sets `credential`, `token`, `oauth2-server-uri`, `rest.sigv4-enabled`, `rest.auth.type` or a `header.*` option.
+A REST catalog counts as authenticated when the connector sets `credential`, `token`, `oauth2-server-uri` or a `header.*` option, sets `rest.sigv4-enabled` to anything but `false`, or sets `rest.auth.type` to anything but `none`.
 
 Glue:
 
 - The compiler turns on `use-credential-chain`, because the `ATTACH` signs its requests with that secret. The `pool-size` note below applies
+- DuckDB renews the credentials for Glue requests every 300 seconds, not when Glue rejects them. Credentials that expire before the next renewal make queries fail with a 403 until then
 - The catalog is the one of the AWS account in `glue.id`, or of the server's own account when the connector does not set it. The region is `client.region`, or else `AWS_REGION` or `AWS_DEFAULT_REGION` of the server
 - DuckDB calls the Glue Iceberg REST endpoint, `glue.<region>.amazonaws.com/iceberg`. It does not use the connector's `glue.endpoint`
 - The server's role needs `glue:GetCatalog` on the catalog, `glue:GetTable` on the catalog, the database and the tables, and `s3:GetObject` on the table files
@@ -77,7 +78,7 @@ Both:
 
 - The server fails to start when the `ATTACH` fails: the catalog does not answer, the server has no region for Glue, or its role lacks `glue:GetCatalog` (`Forbidden_403` on `/iceberg/v1/config`)
 - When the catalog stops answering later, the server keeps running. In a test with a catalog that answered 503, each query waited about 66 seconds before it failed, and with `pool-size` 1 the other queries waited behind it. Queries worked again once the catalog answered, without a restart
-- `catalog-name` must not be `memory`, `system`, `temp` or `main`, which DuckDB keeps for its own catalogs
+- `catalog-name` must not be `memory`, `system`, `temp` or `main`, which DuckDB keeps for its own catalogs. With a file `url` it must also differ from the file's base name, `lake` for `jdbc:duckdb:/data/lake.duckdb`, or the server fails to start
 - A REST catalog can treat names as case-sensitive. DuckDB sends `catalog-database` and `catalog-table` as the connector has them
 - `max-table-staleness` lets DuckDB reuse what the catalog returned for a table for that long, which saves one catalog request per table and query. A commit then shows up after up to that time
 

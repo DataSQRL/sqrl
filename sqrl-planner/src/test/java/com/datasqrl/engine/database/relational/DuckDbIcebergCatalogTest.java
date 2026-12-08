@@ -18,10 +18,14 @@ package com.datasqrl.engine.database.relational;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.datasqrl.engine.database.relational.DuckDbIcebergCatalog.Type;
+import com.datasqrl.server.config.JdbcConfig.IcebergCatalogConfig;
+import com.datasqrl.util.JsonUtils;
+import com.fasterxml.jackson.core.type.TypeReference;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Which Iceberg catalogs DuckDB attaches, and with which parameters. */
@@ -101,14 +105,40 @@ class DuckDbIcebergCatalogTest {
   }
 
   @ParameterizedTest
-  @ValueSource(
-      strings = {"credential", "token", "oauth2-server-uri", "rest.sigv4-enabled", "header.X-Key"})
-  void givenRestCatalogWithAuthentication_whenOf_thenNotAttached(String authKey) {
-    var connector = Map.of("catalog-type", "rest", "uri", "http://rest:8181", authKey, "value");
+  @CsvSource({
+    "credential, client:secret",
+    "token, abc",
+    "oauth2-server-uri, http://auth:8080/token",
+    "header.X-Key, abc",
+    "rest.sigv4-enabled, true",
+    "rest.sigv4-enabled, ${REST_SIGV4_ENABLED}",
+    "rest.auth.type, sigv4",
+    "rest.auth.type, oauth2",
+    "rest.auth.type, ${REST_AUTH_TYPE}"
+  })
+  void givenRestCatalogWithAuthentication_whenOf_thenNotAttached(String authKey, String value) {
+    var connector = Map.of("catalog-type", "rest", "uri", "http://rest:8181", authKey, value);
 
     assertThat(DuckDbIcebergCatalog.of(connector)).isEmpty();
     assertThat(DuckDbIcebergCatalog.describeIfReadByGuessing(connector))
         .contains("a REST catalog with authentication");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "rest.sigv4-enabled, false",
+    "rest.sigv4-enabled, FALSE",
+    "rest.auth.type, none",
+    "rest.auth.type, NONE"
+  })
+  void givenRestCatalogWithAuthenticationTurnedOff_whenOf_thenAttached(String key, String value) {
+    var connector = Map.of("catalog-type", "rest", "uri", "http://rest:8181", key, value);
+
+    assertThat(DuckDbIcebergCatalog.of(connector))
+        .contains(
+            new DuckDbIcebergCatalog(
+                "default_catalog", Type.REST, null, null, "http://rest:8181", null));
+    assertThat(DuckDbIcebergCatalog.describeIfReadByGuessing(connector)).isEmpty();
   }
 
   @Test
@@ -170,9 +200,23 @@ class DuckDbIcebergCatalogTest {
   void givenGlueCatalog_whenToServerConfig_thenLeavesOutUnsetParameters() {
     var catalog = new DuckDbIcebergCatalog("lake", Type.GLUE, ":", null, null, null);
 
-    assertThat(catalog.toServerConfig())
-        .containsExactly(
+    assertThat(writtenToServerConfig(catalog))
+        .containsOnly(
             Map.entry("alias", "lake"), Map.entry("type", "glue"), Map.entry("account", ":"));
+  }
+
+  @Test
+  void givenGlueCatalogWithAccountAndRegion_whenToServerConfig_thenHasBoth() {
+    var catalog =
+        new DuckDbIcebergCatalog("lake", Type.GLUE, "123456789012", "eu-west-1", null, null);
+
+    assertThat(catalog.toServerConfig())
+        .extracting(
+            IcebergCatalogConfig::getAlias,
+            IcebergCatalogConfig::getType,
+            IcebergCatalogConfig::getAccount,
+            IcebergCatalogConfig::getRegion)
+        .containsExactly("lake", IcebergCatalogConfig.TYPE_GLUE, "123456789012", "eu-west-1");
   }
 
   @Test
@@ -180,11 +224,16 @@ class DuckDbIcebergCatalogTest {
     var catalog =
         new DuckDbIcebergCatalog("lake", Type.REST, null, null, "http://rest:8181", "s3://wh");
 
-    assertThat(catalog.toServerConfig())
-        .containsExactly(
+    assertThat(writtenToServerConfig(catalog))
+        .containsOnly(
             Map.entry("alias", "lake"),
             Map.entry("type", "rest"),
             Map.entry("uri", "http://rest:8181"),
             Map.entry("warehouse", "s3://wh"));
+  }
+
+  /** The catalog as the compiler writes it to the server config file. */
+  private static Map<String, String> writtenToServerConfig(DuckDbIcebergCatalog catalog) {
+    return JsonUtils.MAPPER.convertValue(catalog.toServerConfig(), new TypeReference<>() {});
   }
 }

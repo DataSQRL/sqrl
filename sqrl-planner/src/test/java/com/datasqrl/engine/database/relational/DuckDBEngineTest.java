@@ -23,12 +23,14 @@ import com.datasqrl.config.ConnectorFactoryFactory;
 import com.datasqrl.config.ConnectorFactoryFactoryImpl;
 import com.datasqrl.error.CollectedException;
 import com.datasqrl.error.ErrorCollector;
+import com.datasqrl.server.config.JdbcConfig;
+import com.datasqrl.server.config.JdbcConfig.IcebergCatalogConfig;
 import com.datasqrl.util.ConfigLoaderUtils;
+import com.datasqrl.util.JsonUtils;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -71,23 +73,32 @@ class DuckDBEngineTest {
   }
 
   @Test
-  void givenGlueCatalog_whenDerivedServerConfig_thenAttachesItAndTurnsOnCredentialChain() {
+  void givenGlueCatalog_whenDerivedServerConfig_thenServerAttachesItWithCredentialChain() {
     var engine =
         createEngineWithIcebergConnector(
             "{\"catalog-impl\": \"org.apache.iceberg.aws.glue.GlueCatalog\","
-                + " \"catalog-name\": \"lake\", \"client.region\": \"${AWS_GLUE_REGION}\"}");
+                + " \"catalog-name\": \"lake\", \"glue.id\": \"123456789012\","
+                + " \"client.region\": \"${AWS_GLUE_REGION}\"}");
 
-    assertThat(engine.derivedServerConfig())
-        .containsOnly(
-            Map.entry(
-                "iceberg-catalogs",
-                List.of(
-                    Map.of(
-                        "alias", "lake",
-                        "type", "glue",
-                        "account", ":",
-                        "region", "${AWS_GLUE_REGION}"))),
-            Map.entry("use-credential-chain", true));
+    var serverConfig = readByServer(engine);
+
+    assertThat(serverConfig.isUseCredentialChain()).isTrue();
+    assertThat(serverConfig.getIcebergCatalogs())
+        .singleElement()
+        .extracting(
+            IcebergCatalogConfig::getAlias,
+            IcebergCatalogConfig::getType,
+            IcebergCatalogConfig::getAccount,
+            IcebergCatalogConfig::getRegion,
+            IcebergCatalogConfig::getUri,
+            IcebergCatalogConfig::getWarehouse)
+        .containsExactly(
+            "lake",
+            IcebergCatalogConfig.TYPE_GLUE,
+            "123456789012",
+            "${AWS_GLUE_REGION}",
+            null,
+            null);
     assertThat(errors).isEmpty();
   }
 
@@ -98,16 +109,26 @@ class DuckDBEngineTest {
             "{\"catalog-type\": \"rest\", \"uri\": \"http://rest:8181\","
                 + " \"warehouse\": \"s3://warehouse/wh\"}");
 
-    assertThat(engine.derivedServerConfig())
-        .containsOnly(
-            Map.entry(
-                "iceberg-catalogs",
-                List.of(
-                    Map.of(
-                        "alias", "default_catalog",
-                        "type", "rest",
-                        "uri", "http://rest:8181",
-                        "warehouse", "s3://warehouse/wh"))));
+    var serverConfig = readByServer(engine);
+
+    assertThat(engine.derivedServerConfig()).containsOnlyKeys("iceberg-catalogs");
+    assertThat(serverConfig.isUseCredentialChain()).isFalse();
+    assertThat(serverConfig.getIcebergCatalogs())
+        .singleElement()
+        .extracting(
+            IcebergCatalogConfig::getAlias,
+            IcebergCatalogConfig::getType,
+            IcebergCatalogConfig::getAccount,
+            IcebergCatalogConfig::getRegion,
+            IcebergCatalogConfig::getUri,
+            IcebergCatalogConfig::getWarehouse)
+        .containsExactly(
+            "default_catalog",
+            IcebergCatalogConfig.TYPE_REST,
+            null,
+            null,
+            "http://rest:8181",
+            "s3://warehouse/wh");
     assertThat(errors).isEmpty();
   }
 
@@ -147,6 +168,12 @@ class DuckDBEngineTest {
         .isInstanceOf(CollectedException.class)
         .hasMessageContaining("'memory'")
         .hasMessageContaining("'catalog-name'");
+  }
+
+  /** The derived keys as the server reads them from its DuckDB config. */
+  private static JdbcConfig.DuckDbConfig readByServer(DuckDBEngine engine) {
+    return JsonUtils.MAPPER.convertValue(
+        engine.derivedServerConfig(), JdbcConfig.DuckDbConfig.class);
   }
 
   /** Loads a package with the duckdb engine and the given iceberg connector. */

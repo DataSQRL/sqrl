@@ -18,6 +18,7 @@ package com.datasqrl.server.config;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
@@ -93,11 +94,15 @@ public class JdbcConfig {
     private List<IcebergCatalogConfig> icebergCatalogs = List.of();
   }
 
-  /** An Iceberg catalog that DuckDB reads tables through as {@code <alias>.<database>.<table>}. */
+  /**
+   * An Iceberg catalog that DuckDB reads tables through as {@code <alias>.<database>.<table>}. The
+   * compiler builds it from the Iceberg connector and writes it without its unset fields.
+   */
   @Getter
   @Setter
   @NoArgsConstructor
   @JsonIgnoreProperties(ignoreUnknown = true)
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   public static class IcebergCatalogConfig {
 
     public static final String TYPE_GLUE = "glue";

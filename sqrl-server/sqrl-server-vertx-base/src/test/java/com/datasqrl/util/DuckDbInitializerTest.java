@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.datasqrl.server.config.JdbcConfig;
 import com.datasqrl.server.config.JdbcConfig.IcebergCatalogConfig;
+import com.datasqrl.server.jdbc.DuckDbDataSource;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -149,7 +150,9 @@ class DuckDbInitializerTest {
                 + "(TYPE S3, PROVIDER credential_chain, REFRESH auto);"
                 + "ATTACH IF NOT EXISTS ':' AS \"default_catalog\" "
                 + "(TYPE iceberg, ENDPOINT_TYPE 'glue', "
-                + "SECRET 'sqrl_s3_credential_chain', ACCESS_DELEGATION_MODE 'none');");
+                + "SECRET 'sqrl_s3_credential_chain', ACCESS_DELEGATION_MODE 'none');"
+                + DuckDbInitializer.attachedCheck("default_catalog")
+                + ";");
   }
 
   @Test
@@ -191,7 +194,9 @@ class DuckDbInitializerTest {
             "LOAD iceberg;LOAD httpfs;"
                 + "ATTACH IF NOT EXISTS 's3://wh' AS \"sqrl_rest\" "
                 + "(TYPE iceberg, URI 'http://rest:8181', "
-                + "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');");
+                + "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');"
+                + DuckDbInitializer.attachedCheck("sqrl_rest")
+                + ";");
   }
 
   @Test
@@ -216,7 +221,11 @@ class DuckDbInitializerTest {
     assertThat(sql.indexOf("CREATE OR REPLACE SECRET"))
         .isLessThan(sql.indexOf("ATTACH "))
         .isPositive();
-    assertThat(sql).endsWith("ACCESS_DELEGATION_MODE 'none');LOAD cache_httpfs;");
+    assertThat(sql)
+        .endsWith(
+            "ACCESS_DELEGATION_MODE 'none');"
+                + DuckDbInitializer.attachedCheck("sqrl_rest")
+                + ";LOAD cache_httpfs;");
   }
 
   @Test
@@ -226,7 +235,7 @@ class DuckDbInitializerTest {
     config.setIcebergCatalogs(List.of(restCatalog("sqrl_rest", "http://rest:8181", null)));
 
     assertThat(new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR))
-        .endsWith("ACCESS_DELEGATION_MODE 'none', MAX_TABLE_STALENESS '5 seconds');");
+        .contains("ACCESS_DELEGATION_MODE 'none', MAX_TABLE_STALENESS '5 seconds');");
   }
 
   @Test
@@ -236,11 +245,57 @@ class DuckDbInitializerTest {
     config.setIcebergCatalogs(List.of(restCatalog("my\"cat", "http://rest:8181/'x", "wh'1")));
 
     assertThat(new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR))
-        .endsWith(
+        .contains(
             "ATTACH IF NOT EXISTS 'wh''1' AS \"my\"\"cat\" "
                 + "(TYPE iceberg, URI 'http://rest:8181/''x', "
                 + "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', "
-                + "MAX_TABLE_STALENESS '1'' second');");
+                + "MAX_TABLE_STALENESS '1'' second');")
+        .endsWith(DuckDbInitializer.attachedCheck("my\"cat") + ";");
+  }
+
+  @Test
+  void givenTwoCatalogs_whenBuildInitSql_thenEachAttachIsFollowedByItsCheck() {
+    var config = new JdbcConfig.DuckDbConfig();
+    config.setIcebergCatalogs(
+        List.of(
+            restCatalog("first", "http://rest:8181", null),
+            restCatalog("second", "http://rest:8182", null)));
+
+    var sql = new DuckDbInitializer(config).buildInitSql(EXTENSION_DIR);
+
+    assertThat(sql)
+        .containsSubsequence(
+            "ATTACH IF NOT EXISTS '' AS \"first\"",
+            DuckDbInitializer.attachedCheck("first"),
+            "ATTACH IF NOT EXISTS '' AS \"second\"",
+            DuckDbInitializer.attachedCheck("second"));
+  }
+
+  @Test
+  void givenCatalogNamedLikeTheDatabaseFile_whenInitSqlRuns_thenServerDataSourceFails(
+      @TempDir Path tmp) {
+    // lake.duckdb opens as the database "lake", so DuckDB skips the ATTACH without an error and
+    // only the check that follows it notices
+    var url = "jdbc:duckdb:" + tmp.resolve("lake.duckdb");
+    var initSql =
+        "ATTACH IF NOT EXISTS ':memory:' AS \"LAKE\";"
+            + DuckDbInitializer.attachedCheck("LAKE")
+            + ";SET GLOBAL memory_limit='1GB';";
+
+    assertThatThrownBy(() -> new DuckDbDataSource(url, initSql))
+        .isInstanceOf(SQLException.class)
+        .hasMessageContaining("Cannot attach the Iceberg catalog as \"LAKE\"")
+        .hasMessageContaining("'catalog-name'");
+  }
+
+  @Test
+  void givenAliasWithQuotes_whenAttachedCheckRuns_thenFailsWithoutSyntaxError() throws Exception {
+    try (var conn = DriverManager.getConnection("jdbc:duckdb:");
+        var stmt = conn.createStatement()) {
+      assertThatThrownBy(() -> stmt.execute(DuckDbInitializer.attachedCheck("it's \"mine\"")))
+          .isInstanceOf(SQLException.class)
+          .hasMessageContaining("Cannot attach the Iceberg catalog as \"it's \"mine\"\"");
+    }
   }
 
   @Test
