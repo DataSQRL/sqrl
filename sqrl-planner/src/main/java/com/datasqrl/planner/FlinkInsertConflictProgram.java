@@ -98,11 +98,13 @@ final class FlinkInsertConflictProgram implements FlinkOptimizeProgram<StreamOpt
       validateSourcesHaveWatermarks(sink, strategy);
     }
 
+    // The fork inferred the flag for a sink without a clause, which it plans like DO DEDUPLICATE:
+    // no materializer on an insert-only input. DO NOTHING and DO ERROR need one there as well.
     var upsertMaterialize =
         sink.upsertMaterialize()
-            && !(materializeMode(context) == UpsertMaterialize.AUTO
-                && inferredInputMode(sink).containsOnly(RowKind.INSERT)
-                && strategy.getBehavior() == InsertConflictStrategy.ConflictBehavior.DEDUPLICATE);
+            || (materializeMode(context) == UpsertMaterialize.AUTO
+                && strategy.getBehavior() != InsertConflictStrategy.ConflictBehavior.DEDUPLICATE
+                && !sink.primaryKeysContainsUpsertKey());
 
     return new StreamPhysicalSink(
         sink.getCluster(),
