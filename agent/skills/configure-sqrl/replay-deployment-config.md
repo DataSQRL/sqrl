@@ -106,8 +106,11 @@ Put these values in the base or the production overlay:
 
 The replay reads the old records only when the source starts at the oldest record. Set the start position in the production configuration, not in the replay overlay:
 
-- **An external source** gets its connector options from the `WITH (...)` clause of its table in the production source file, for example `sources-prod.sqrl` (see the `/manage-connector` skill). A package overlay cannot change these options. For Kafka, set `'scan.startup.mode' = 'earliest-offset'`. For Iceberg, set `'starting-strategy' = 'TABLE_SCAN_THEN_INCREMENTAL'`.
-- **A table that DataSQRL creates**, for example a mutation table, gets its options from a connector template in the base or the production overlay (see [connector-templates.md](connector-templates.md)). The default `kafka-mutation` template sets `properties.auto.offset.reset: earliest`.
+- **An external source** gets its connector options from the `WITH (...)` clause of its table in the production source file, for example `sources-prod.sqrl` (see the `/manage-connector` skill). A package overlay cannot change these options. Set the start position for each connector:
+  - **`kafka` and `kafka-safe`**: set `'scan.startup.mode' = 'earliest-offset'`.
+  - **`upsert-kafka` and `upsert-kafka-safe`**: set no start position. These connectors always read a topic from the oldest record, and they reject `scan.startup.mode`.
+  - **Iceberg**: set `'streaming' = 'true'` and `'starting-strategy' = 'TABLE_SCAN_THEN_INCREMENTAL'`. Without `streaming`, the source reads one snapshot and then stops, and it ignores `starting-strategy`.
+- **A table that DataSQRL creates**, for example a mutation table, gets its options from a connector template in the base or the production overlay (see [connector-templates.md](connector-templates.md)). In DataSQRL Cloud, the `kafka` and `kafka-mutation` templates set `scan.startup.mode: earliest-offset`, so each new deployment reads from the oldest record. Outside DataSQRL Cloud, the default `kafka-mutation` template starts from the committed offsets of the consumer group `${KAFKA_GROUP_ID}`. It reads from the oldest record only when that group has no committed offsets. Give each new deployment a new group id, or set `scan.startup.mode: earliest-offset` in the template of the production overlay.
 
 The default Iceberg `starting-strategy` is `INCREMENTAL_FROM_LATEST_SNAPSHOT`, so a new job reads only new snapshots and skips the old records (see [iceberg.md](../manage-connector/connectors/iceberg.md)). An external Kafka source without `scan.startup.mode` uses `group-offsets`, so it starts from the committed offsets of its consumer group (see [kafka.md](../manage-connector/connectors/kafka.md)).
 
