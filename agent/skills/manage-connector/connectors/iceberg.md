@@ -11,8 +11,8 @@ Reads/writes data from Apache Iceberg tables. Supports both batch and streaming 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `type` | - | **Required**: Must be `iceberg` |
-| `catalog-type` | `(none)` | `hive`, `hadoop`, `rest`, `glue`, `jdbc`, or `nessie` |
-| `catalog-impl` | `(none)` | Fully-qualified class for custom catalog |
+| `catalog-type` | `(none)` | `hive`, `hadoop` or `rest`. The Flink connector rejects other values |
+| `catalog-impl` | `(none)` | Fully-qualified class of any other catalog, for example `org.apache.iceberg.aws.glue.GlueCatalog` for AWS Glue. Not together with `catalog-type` |
 | `cache-enabled` | `true` | Enable catalog cache |
 | `cache.expiration-interval-ms` | - | Cache TTL in ms (-1 disables expiration) |
 
