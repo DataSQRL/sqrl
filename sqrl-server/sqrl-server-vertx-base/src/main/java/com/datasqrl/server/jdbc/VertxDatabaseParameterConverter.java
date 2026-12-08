@@ -21,4 +21,8 @@ import java.util.Optional;
 public interface VertxDatabaseParameterConverter {
 
   Object convert(Object param, Optional<String> sqlType);
+
+  default Object convertArray(Object[] elements) {
+    return elements;
+  }
 }

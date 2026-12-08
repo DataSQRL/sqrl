@@ -34,7 +34,8 @@ public class VertxParamArgumentTypeMapper implements ParamArgumentTypeMapper {
   private VertxParamArgumentTypeMapper(VertxDatabaseParameterConverter defaultConverter) {
     this(
         Map.of(
-            DatabaseType.POSTGRES, new PostgresVertxDatabaseParameterConverter(defaultConverter)),
+            DatabaseType.POSTGRES, new PostgresVertxDatabaseParameterConverter(defaultConverter),
+            DatabaseType.DUCKDB, new DuckDbVertxDatabaseParameterConverter(defaultConverter)),
         defaultConverter);
   }
 
@@ -47,19 +48,20 @@ public class VertxParamArgumentTypeMapper implements ParamArgumentTypeMapper {
 
   @Override
   public Object map(Object param, Optional<String> sqlType, DatabaseType databaseType) {
+    var converter = databaseConverters.getOrDefault(databaseType, defaultConverter);
     if (param instanceof List<?> l) {
-      return l.toArray();
+      return converter.convertArray(l.toArray());
     }
 
     if (param instanceof JsonArray arr) {
       // Unwrap JsonArray to plain Java array to avoid pgclient treating it as JSONB
-      return arr.getList().toArray();
+      return converter.convertArray(arr.getList().toArray());
     }
 
     if (param instanceof FlinkVectorType vec) {
       return Arrays.toString(vec.getValue());
     }
 
-    return databaseConverters.getOrDefault(databaseType, defaultConverter).convert(param, sqlType);
+    return converter.convert(param, sqlType);
   }
 }

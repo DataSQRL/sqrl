@@ -17,9 +17,11 @@ package com.datasqrl.server.jdbc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Array;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,29 @@ class VertxParamArgumentTypeMapperTest {
     var result = mapper.map("2025-09-09T10:15:30", Optional.of("TIMESTAMP"), DatabaseType.DUCKDB);
 
     assertThat(result).isEqualTo(LocalDateTime.of(2025, 9, 9, 10, 15, 30));
+  }
+
+  @Test
+  void givenPostgresList_whenMapping_thenReturnsPlainArray() {
+    var result = mapper.map(List.of("a", "b"), Optional.of("ARRAY"), DatabaseType.POSTGRES);
+
+    assertThat(result).isEqualTo(new Object[] {"a", "b"});
+  }
+
+  @Test
+  void givenDuckdbLongList_whenMapping_thenReturnsBigintSqlArray() throws Exception {
+    var result = (Array) mapper.map(List.of(1, 2L), Optional.of("ARRAY"), DatabaseType.DUCKDB);
+
+    assertThat(result.getBaseTypeName()).isEqualTo("BIGINT");
+    assertThat((Object[]) result.getArray()).containsExactly(1, 2L);
+  }
+
+  @Test
+  void givenDuckdbEmptyList_whenMapping_thenReturnsVarcharSqlArray() throws Exception {
+    var result = (Array) mapper.map(List.of(), Optional.of("ARRAY"), DatabaseType.DUCKDB);
+
+    assertThat(result.getBaseTypeName()).isEqualTo("VARCHAR");
+    assertThat((Object[]) result.getArray()).isEmpty();
   }
 
   @Test
