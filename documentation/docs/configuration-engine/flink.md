@@ -16,7 +16,7 @@ Apache Flink is a streaming and batch data processor that serves as the core dat
 Frequently configured options include:
 
 * `execution.runtime-mode`: `BATCH` or `STREAMING`
-* `table.exec.source.idle-timeout`: Timeout for idle sources so watermark can advance.
+* `table.exec.source.idle-timeout`: Timeout for idle sources so a formula watermark can advance. A table that declares `WATERMARK FOR <timestamp-column> AS SOURCE_WATERMARK()` ignores it and uses the table option `scan.watermark.idle-timeout`.
 * `table.exec.mini-batch.*`: For more efficient execution in STREAMING mode by processing in small batches.
 
 Refer to the [Flink Documentation](https://nightlies.apache.org/flink/flink-docs-release-2.3/docs/dev/table/config/) for all Flink configuration options.
