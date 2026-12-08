@@ -98,6 +98,8 @@ Before taking snapshots, the `test` command drains the Flink job, which advances
 
 The `test` command runs in UTC, so snapshots show `TIMESTAMP_LTZ` values and time-zone-dependent results (e.g. casting a `TIMESTAMP_LTZ` to a string) in UTC. Write fixture timestamps with an explicit offset (e.g. `2025-10-13T12:11:26.575Z`) so they are independent of the time zone. When the logic depends on a different session time zone, set `table.local-time-zone` in the Flink configuration of the package (`/configure-sqrl` skill) instead of changing the container's `TZ`.
 
+Before the queries run, the `test` command prepares every PostgreSQL query of the API, including queries that no test calls. A query that PostgreSQL cannot plan, for example because a function does not take the type of an argument, fails the test with `Postgres cannot prepare the query of Query.<field>` and the PostgreSQL error. A new test case does not help: change the query function, for example by casting the argument or by calling the function in a table that Flink computes (see "Where a table runs" in the `/implement-sqrl` skill).
+
 ## Authentication Testing
 
 Configure custom headers per query using `.properties` file (same name as `.graphql` file):
