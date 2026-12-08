@@ -6,6 +6,8 @@ A Flink job reads its sources, for example Kafka topics or Iceberg tables. When 
 
 A replay processes much more data than normal operation. A **replay overlay** is a package file with settings that make the replay faster, for example more task managers and fewer checkpoints.
 
+DataSQRL Cloud and [cloud-deployment.md](cloud-deployment.md) use the name **catch-up** for the same thing: a catch-up deployment is a replay, and a catch-up profile is a replay overlay. Treat a request for a catch-up deployment as a request for a replay overlay.
+
 The team that operates the project deploys it in two phases:
 
 1. The first deployment uses the replay overlay, and the job processes the old records.
@@ -15,11 +17,18 @@ Your tasks are to create the replay overlay, [check it](#check-the-replay-overla
 
 ## When to create a replay overlay
 
-Create `<sub-project>-replay-package.json` for every sub-project that meets all three conditions:
+Create `<sub-project>-replay-package.json` only when a replay deployment is requested:
+
+- The user asks for a replay overlay or a replay deployment, or
+- the requirements (`adr/requirements_<ts>.md`) or the plan (`adr/plan_<ts>.md`) ask for one.
+
+The sub-project must also meet all three conditions:
 
 - It has `flink` in `enabled-engines`.
 - It has a `<sub-project>-prod-package.json`.
 - Its Flink job is a streaming job that runs continuously. The production configuration has no `engines.flink.deployment.schedule`, and it does not set `execution.runtime-mode` to `BATCH`.
+
+When a replay deployment is requested and a condition is not met, create no replay overlay, and tell the user which condition is missing.
 
 The team uses the same file again for each later deployment that starts with empty state.
 
@@ -180,6 +189,6 @@ Fix each break, also a line with the mark `[unclaimed state]`. The steady-state 
 These steps are for the team that operates the project. Write them in the deployment section of the project README:
 
 1. Deploy the sub-project with the production configuration and `<sub-project>-replay-package.json` as an extra package file, for example `--extra-package-json <sub-project>-replay-package.json`.
-2. For a Kafka source, watch the Kafka consumer lag in DataSQRL Cloud. The lag is the number of records that the job did not read yet. Wait until the lag stops going down and stays small. For other sources, wait until the newest source records appear in the results.
+2. For a Kafka source, watch the metric "Kafka Source Lag Max" in DataSQRL Cloud. The lag is the number of records that the job did not read yet. The Kafka consumer reports it from its read position, so it goes down while the job reads, also between checkpoints. Wait until the lag stops going down and stays small. For other sources, wait until the newest source records appear in the results.
 3. Upgrade the same deployment in place with the production configuration only. The job starts from the savepoint, Postgres builds the indexes, and the sizes and parameters go back to their production values.
 4. Send API traffic to the deployment only after the upgrade.
