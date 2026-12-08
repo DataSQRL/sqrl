@@ -16,12 +16,12 @@
 package com.datasqrl.function.translation.postgres.math;
 
 import com.datasqrl.calcite.Dialect;
-import com.datasqrl.calcite.convert.SimpleCallTransform.SimpleCallTransformConfig;
+import com.datasqrl.calcite.convert.ExpressionTransform;
+import com.datasqrl.calcite.convert.SimpleCallTransform;
 import com.datasqrl.calcite.function.OperatorRuleTransform;
 import com.google.auto.service.AutoService;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.calcite.plan.RelRule;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.calcite.sql.type.SqlTypeUtil;
@@ -36,28 +36,25 @@ import org.apache.calcite.sql.type.SqlTypeUtil;
 public class RoundDoubleSqlTranslation implements OperatorRuleTransform {
 
   @Override
-  public List<RelRule> transform(SqlOperator operator) {
+  public List<ExpressionTransform> transform(SqlOperator operator) {
     return List.of(
-        (RelRule)
-            SimpleCallTransformConfig.createConfig(
-                    operator,
-                    (relBuilder, call) -> {
-                      var value = call.getOperands().get(0);
-                      if (!SqlTypeUtil.isApproximateNumeric(value.getType())) {
-                        return call;
-                      }
-                      var rexBuilder = relBuilder.getRexBuilder();
-                      var typeFactory = rexBuilder.getTypeFactory();
-                      var numeric =
-                          typeFactory.createTypeWithNullability(
-                              typeFactory.createSqlType(SqlTypeName.DECIMAL),
-                              value.getType().isNullable());
-                      var operands = new ArrayList<>(call.getOperands());
-                      operands.set(0, rexBuilder.makeAbstractCast(numeric, value, false));
-                      var rounded = rexBuilder.makeCall(numeric, call.getOperator(), operands);
-                      return rexBuilder.makeAbstractCast(call.getType(), rounded, false);
-                    })
-                .toRule());
+        new SimpleCallTransform(
+            operator,
+            (relBuilder, call) -> {
+              var value = call.getOperands().get(0);
+              if (!SqlTypeUtil.isApproximateNumeric(value.getType())) {
+                return call;
+              }
+              var rexBuilder = relBuilder.getRexBuilder();
+              var typeFactory = rexBuilder.getTypeFactory();
+              var numeric =
+                  typeFactory.createTypeWithNullability(
+                      typeFactory.createSqlType(SqlTypeName.DECIMAL), value.getType().isNullable());
+              var operands = new ArrayList<>(call.getOperands());
+              operands.set(0, rexBuilder.makeAbstractCast(numeric, value, false));
+              var rounded = rexBuilder.makeCall(numeric, call.getOperator(), operands);
+              return rexBuilder.makeAbstractCast(call.getType(), rounded, false);
+            }));
   }
 
   @Override

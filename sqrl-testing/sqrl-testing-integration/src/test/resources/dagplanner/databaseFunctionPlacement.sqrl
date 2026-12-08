@@ -11,3 +11,18 @@ CustomerByTranslatedEmail(email STRING NOT NULL) :=
 -- The stdlib function format has a Postgres translation, so the query function can run in the database
 CustomerGreeting(id BIGINT NOT NULL) :=
     SELECT customerid, format('Hello %s', name) AS greeting FROM Customer WHERE customerid = :id;
+
+-- The Postgres rewrites of HEX and ROUND also apply in filters, join conditions and subqueries
+CustomerScore := SELECT customerid, name, CAST(customerid AS DOUBLE) / 3 AS score FROM Customer;
+
+CustomerByHex(hex STRING NOT NULL) := SELECT customerid FROM CustomerScore WHERE HEX(customerid) = :hex;
+
+CustomerByRoundedScore(score DOUBLE NOT NULL) := SELECT customerid FROM CustomerScore WHERE ROUND(score, 2) = :score;
+
+CustomerScoreAbove(id BIGINT NOT NULL) :=
+    SELECT a.customerid, b.customerid AS other FROM CustomerScore a
+    JOIN CustomerScore b ON ROUND(a.score, 1) > b.score WHERE a.customerid = :id;
+
+CustomerWithoutHexName(everyone BOOLEAN NOT NULL) :=
+    SELECT customerid FROM CustomerScore c
+    WHERE :everyone OR NOT EXISTS (SELECT 1 FROM CustomerScore o WHERE HEX(o.customerid) = c.name);

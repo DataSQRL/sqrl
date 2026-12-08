@@ -16,27 +16,27 @@
 package com.datasqrl.calcite.function;
 
 import com.datasqrl.calcite.Dialect;
+import com.datasqrl.calcite.convert.ExpressionTransform;
 import com.datasqrl.function.translation.SqlTranslation;
 import java.util.List;
-import org.apache.calcite.plan.RelRule;
 import org.apache.calcite.sql.SqlOperator;
 
 /**
- * Generates a rule for a given dialect to rewrite a function with structural changes to the logical
- * plan. These are then retrieved and executed by {@link
- * com.datasqrl.calcite.OperatorRuleTransformer}. Make sure you annotate your implementation
- * with @AutoService for it to be discovered.
+ * Rewrites the calls of a function for a database dialect in the expressions of the plan. {@link
+ * com.datasqrl.calcite.OperatorRuleTransformer} applies the transforms to every node of the plan
+ * and of its subqueries. Make sure you annotate your implementation with @AutoService for it to be
+ * discovered.
  *
  * <p>Simpler transformations that only require changing the function name and/or arguments should
  * be implemented via {@link SqlTranslation}.
  */
 public interface OperatorRuleTransform {
   /**
-   * Generates rules for transforming a function into another dialect. Note: the 'operator' may not
-   * be the same operator your 'this' since it may undergo delegation so it is passed as a
-   * parameter.
+   * Returns the transforms that rewrite the function in the dialect, applied in this order. The
+   * operator may differ from the one this transform is registered for, since the function may be
+   * delegated.
    */
-  List<RelRule> transform(SqlOperator operator /* todo engine capabilities*/);
+  List<ExpressionTransform> transform(SqlOperator operator /* todo engine capabilities*/);
 
   Dialect getDialect();
 

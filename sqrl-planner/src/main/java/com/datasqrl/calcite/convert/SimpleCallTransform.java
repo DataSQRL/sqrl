@@ -15,84 +15,50 @@
  */
 package com.datasqrl.calcite.convert;
 
-import java.util.concurrent.atomic.AtomicBoolean;
-import org.apache.calcite.plan.RelOptRuleCall;
-import org.apache.calcite.plan.RelRule;
-import org.apache.calcite.rel.core.RelFactories;
-import org.apache.calcite.rel.logical.LogicalProject;
-import org.apache.calcite.rel.rules.TransformationRule;
+import lombok.RequiredArgsConstructor;
+import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexShuttle;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.tools.RelBuilder;
-import org.immutables.value.Value;
 
-public class SimpleCallTransform extends RelRule<SimpleCallTransform.Config>
-    implements TransformationRule {
+/** Rewrites the calls of an operator in the expressions of any plan node. */
+@RequiredArgsConstructor
+public class SimpleCallTransform implements ExpressionTransform {
 
-  private final Transform transform;
   private final SqlOperator operator;
+  private final Transform transform;
 
-  public SimpleCallTransform(
-      SqlOperator operator, Transform transform, SimpleCallTransform.Config config) {
-    super(config);
-    this.transform = transform;
-    this.operator = operator;
-  }
-
-  public static interface Transform {
+  /** Rewrites a call of the operator, or returns the call to leave it as it is. */
+  public interface Transform {
     RexNode transform(RelBuilder relBuilder, RexCall call);
   }
 
   @Override
-  public void onMatch(RelOptRuleCall relOptRuleCall) {
-    var filter = relOptRuleCall.rel(0);
-
-    var hasTransformed = new AtomicBoolean(false);
-
-    var newCall =
-        filter.accept(
-            new RexShuttle() {
-              @Override
-              public RexNode visitCall(RexCall call) {
-                if (call.getOperator().equals(operator)) {
-                  var transformed = transform.transform(relOptRuleCall.builder(), call);
-                  if (transformed != call) {
-                    hasTransformed.set(true);
-                    return transformed;
-                  }
-                }
-
-                return super.visitCall(call);
-              }
-            });
-
-    if (hasTransformed.get()) {
-      relOptRuleCall.transformTo(newCall);
-    }
+  public RelNode apply(RelNode node, RelBuilder relBuilder) {
+    return node.accept(new CallRewriter(relBuilder));
   }
 
-  @Value.Immutable
-  public interface SimpleCallTransformConfig extends RelRule.Config {
-    public static SimpleCallTransform.Config createConfig(
-        SqlOperator sqlOperator, Transform transform) {
-      return ImmutableSimpleCallTransformConfig.builder()
-          .operator(sqlOperator)
-          .transform(transform)
-          .relBuilderFactory(RelFactories.LOGICAL_BUILDER)
-          .operandSupplier(b0 -> b0.operand(LogicalProject.class).anyInputs())
-          .description("SimpleCallTransform")
-          .build();
-    }
+  /**
+   * Rewrites the outermost calls of the operator. A rewritten call is not visited again, the caller
+   * applies the transform until nothing changes.
+   */
+  @RequiredArgsConstructor
+  private class CallRewriter extends RexShuttle {
 
-    abstract SqlOperator getOperator();
-
-    abstract Transform getTransform();
+    private final RelBuilder relBuilder;
 
     @Override
-    default SimpleCallTransform toRule() {
-      return new SimpleCallTransform(getOperator(), getTransform(), this);
+    public RexNode visitCall(RexCall call) {
+      if (call.getOperator().equals(operator)) {
+        var transformed = transform.transform(relBuilder, call);
+        if (!transformed.equals(call)) {
+          return transformed;
+        }
+      }
+
+      return super.visitCall(call);
     }
   }
 }

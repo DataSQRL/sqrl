@@ -41,6 +41,42 @@ WITH (
 Table Customer_1 (postgres):
  - primary key: customerid, lastUpdated
 
+=== CustomerByHex
+ID:          default_catalog.default_database.CustomerByHex
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.CustomerScore
+Annotations:
+ - stream-root: Customer
+ - parameters: hex
+ - base-table: CustomerByHex
+Plan:
+LogicalProject(customerid=[$0])
+  LogicalFilter(condition=[=(HEX($0), ?0)])
+    LogicalTableScan(table=[[default_catalog, default_database, CustomerScore]])
+SQL:
+CREATE VIEW `CustomerByHex` AS  SELECT customerid FROM CustomerScore WHERE HEX(customerid) = ?   ;
+
+=== CustomerByRoundedScore
+ID:          default_catalog.default_database.CustomerByRoundedScore
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.CustomerScore
+Annotations:
+ - stream-root: Customer
+ - parameters: score
+ - base-table: CustomerByRoundedScore
+Plan:
+LogicalProject(customerid=[$0])
+  LogicalFilter(condition=[=(ROUND($2, 2), ?0)])
+    LogicalTableScan(table=[[default_catalog, default_database, CustomerScore]])
+SQL:
+CREATE VIEW `CustomerByRoundedScore` AS  SELECT customerid FROM CustomerScore WHERE ROUND(score, 2) = ?     ;
+
 === CustomerByTranslatedEmail
 ID:          default_catalog.default_database.CustomerByTranslatedEmail
 Type:        query
@@ -105,6 +141,77 @@ SQL:
 CREATE VIEW `CustomerGreeting` AS 
     SELECT customerid, format('Hello %s', name) AS greeting FROM Customer WHERE customerid = ?  ;
 
+=== CustomerScore
+ID:          default_catalog.default_database.CustomerScore
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - customerid: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - score: DOUBLE NOT NULL
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+Plan:
+LogicalProject(customerid=[$0], name=[$2], score=[/(CAST($0):DOUBLE NOT NULL, 3)])
+  LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `CustomerScore` AS  SELECT customerid, name, CAST(customerid AS DOUBLE) / 3 AS score FROM Customer;
+--- physical ---
+Table CustomerScore_3 (postgres):
+ - primary key: __pk_hash (generated hash key)
+ - index CustomerScore_3_btree_c2 (btree): score
+ - index CustomerScore_3_hash_c0 (hash): customerid
+
+=== CustomerScoreAbove
+ID:          default_catalog.default_database.CustomerScoreAbove
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.CustomerScore
+Annotations:
+ - parameters: id
+ - base-table: CustomerScoreAbove
+Plan:
+LogicalProject(customerid=[$0], other=[$3])
+  LogicalFilter(condition=[=($0, ?0)])
+    LogicalJoin(condition=[>(ROUND($2, 1), $5)], joinType=[inner])
+      LogicalTableScan(table=[[default_catalog, default_database, CustomerScore]])
+      LogicalTableScan(table=[[default_catalog, default_database, CustomerScore]])
+SQL:
+CREATE VIEW `CustomerScoreAbove` AS 
+    SELECT a.customerid, b.customerid AS other FROM CustomerScore a
+    JOIN CustomerScore b ON ROUND(a.score, 1) > b.score WHERE a.customerid = ?  ;
+
+=== CustomerWithoutHexName
+ID:          default_catalog.default_database.CustomerWithoutHexName
+Type:        query
+Stage:       postgres
+--- definition ---
+Inputs:
+ - default_catalog.default_database.CustomerScore
+Annotations:
+ - stream-root: Customer
+ - parameters: everyone
+ - base-table: CustomerWithoutHexName
+Plan:
+LogicalProject(customerid=[$0])
+  LogicalFilter(condition=[OR(?0, NOT(EXISTS({
+LogicalFilter(condition=[=(HEX($0), $cor0.name)])
+  LogicalTableScan(table=[[default_catalog, default_database, CustomerScore]])
+})))], variablesSet=[[$cor0]])
+    LogicalTableScan(table=[[default_catalog, default_database, CustomerScore]])
+SQL:
+CREATE VIEW `CustomerWithoutHexName` AS 
+    SELECT customerid FROM CustomerScore c
+    WHERE ?         OR NOT EXISTS (SELECT 1 FROM CustomerScore o WHERE HEX(o.customerid) = c.name);
+
 >>>flink-sql-no-functions.sql
 CREATE TABLE `Customer` (
   `customerid` BIGINT NOT NULL,
@@ -124,6 +231,10 @@ WITH (
 CREATE VIEW `CustomerEmail`
 AS
 SELECT `customerid`, `email`, `REGEXP_COUNT`(`email`, '\.') AS `dots`
+FROM `Customer`;
+CREATE VIEW `CustomerScore`
+AS
+SELECT `customerid`, `name`, CAST(`customerid` AS DOUBLE) / 3 AS `score`
 FROM `Customer`;
 CREATE TABLE `Customer_1` (
   `customerid` BIGINT NOT NULL,
@@ -158,6 +269,22 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
+CREATE TABLE `CustomerScore_3` (
+  `customerid` BIGINT NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `score` DOUBLE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'IGNORE',
+  'table-name' = 'CustomerScore_3',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
 EXECUTE STATEMENT SET BEGIN
 INSERT INTO `default_catalog`.`default_database`.`Customer_1`
 SELECT *
@@ -166,6 +293,11 @@ FROM `default_catalog`.`default_database`.`Customer`
 INSERT INTO `default_catalog`.`default_database`.`CustomerEmail_2`
 SELECT `customerid`, `email`, `dots`, `hash_key`(`customerid`, `email`, `dots`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`CustomerEmail`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`CustomerScore_3`
+SELECT `customerid`, `name`, `score`, `hash_key`(`customerid`, `name`, `score`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`CustomerScore`
 ON CONFLICT DO DEDUPLICATE
 ;
 END
@@ -256,6 +388,42 @@ END
       "role" : "MATERIALIZATION"
     },
     {
+      "name" : "CustomerScore_3",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"CustomerScore_3\" (\"customerid\" BIGINT NOT NULL, \"name\" TEXT NOT NULL, \"score\" DOUBLE PRECISION NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "customerid",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "score",
+          "type" : "DOUBLE PRECISION",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "CustomerScore",
+      "role" : "MATERIALIZATION"
+    },
+    {
       "name" : "Customer",
       "type" : "VIEW",
       "sql" : "CREATE OR REPLACE VIEW \"Customer\"(\"customerid\", \"email\", \"name\", \"lastUpdated\", \"timestamp\") AS SELECT *\nFROM \"Customer_1\"",
@@ -314,6 +482,41 @@ END
       "referencedTables" : [
         "CustomerEmail_2"
       ]
+    },
+    {
+      "name" : "CustomerScore",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"CustomerScore\"(\"customerid\", \"name\", \"score\") AS SELECT \"customerid\", \"name\", \"score\"\nFROM \"CustomerScore_3\"",
+      "fields" : [
+        {
+          "name" : "customerid",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "score",
+          "type" : "DOUBLE PRECISION",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "CustomerScore_3"
+      ]
+    },
+    {
+      "name" : "CustomerScore_3_btree_c2",
+      "type" : "INDEX",
+      "sql" : "CREATE INDEX IF NOT EXISTS \"CustomerScore_3_btree_c2\" ON \"CustomerScore_3\" USING btree (\"score\")"
+    },
+    {
+      "name" : "CustomerScore_3_hash_c0",
+      "type" : "INDEX",
+      "sql" : "CREATE INDEX IF NOT EXISTS \"CustomerScore_3_hash_c0\" ON \"CustomerScore_3\" USING hash (\"customerid\")"
     }
   ],
   "standaloneExtensionStatements" : [ ]
@@ -367,6 +570,101 @@ END
               "type" : "SqlQuery",
               "sql" : "SELECT \"customerid\", \"email\", \"dots\"\nFROM \"CustomerEmail_2\"",
               "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerScore",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\", \"name\", \"score\"\nFROM \"CustomerScore_3\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerByHex",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "hex"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\"\nFROM (SELECT \"customerid\", \"name\", \"score\"\n  FROM \"CustomerScore_3\") AS \"t\"\nWHERE UPPER(\"to_hex\"(\"customerid\")) = $1",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "hex",
+                  "sqlType" : "VARCHAR"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerByRoundedScore",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              },
+              {
+                "type" : "variable",
+                "path" : "score"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\"\nFROM (SELECT \"customerid\", \"name\", \"score\"\n  FROM \"CustomerScore_3\") AS \"t\"\nWHERE CAST(ROUND(CAST(\"score\" AS NUMERIC), 2) AS DOUBLE PRECISION) = $1",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "score",
+                  "sqlType" : "DOUBLE"
+                }
+              ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
               "database" : "POSTGRES"
@@ -435,6 +733,76 @@ END
                   "type" : "arg",
                   "path" : "id",
                   "sqlType" : "BIGINT"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerScoreAbove",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "id"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"t\".\"customerid\", \"t0\".\"customerid\" AS \"other\"\nFROM (SELECT \"customerid\", \"name\", \"score\"\n  FROM \"CustomerScore_3\") AS \"t\"\n INNER JOIN (SELECT \"customerid\", \"name\", \"score\"\n  FROM \"CustomerScore_3\") AS \"t0\" ON CAST(ROUND(CAST(\"t\".\"score\" AS NUMERIC), 1) AS DOUBLE PRECISION) > \"t0\".\"score\"\nWHERE \"t\".\"customerid\" = $1",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "id",
+                  "sqlType" : "BIGINT"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerWithoutHexName",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "everyone"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"customerid\"\nFROM (SELECT \"customerid\", \"name\", \"score\"\n  FROM \"CustomerScore_3\") AS \"t\"\nWHERE CAST($1 AS BOOLEAN) OR NOT EXISTS (SELECT *\n  FROM (SELECT \"customerid\", \"name\", \"score\"\n    FROM \"CustomerScore_3\") AS \"t0\"\n  WHERE UPPER(\"to_hex\"(\"customerid\")) = \"t\".\"name\")",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "everyone",
+                  "sqlType" : "BOOLEAN"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",
@@ -542,6 +910,133 @@ END
         },
         {
           "function" : {
+            "name" : "GetCustomerScore",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerScore($limit: Int = 10, $offset: Int = 0) {\nCustomerScore(limit: $limit, offset: $offset) {\ncustomerid\nname\nscore\n}\n\n}",
+            "queryName" : "CustomerScore",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerScore{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "score" : {
+                  "type" : "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerByHex",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "hex" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "hex"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerByHex($hex: String!, $limit: Int = 10, $offset: Int = 0) {\nCustomerByHex(hex: $hex, limit: $limit, offset: $offset) {\ncustomerid\n}\n\n}",
+            "queryName" : "CustomerByHex",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerByHex{?offset,limit,hex}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerByRoundedScore",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "score" : {
+                  "type" : "number"
+                },
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "score"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerByRoundedScore($score: Float!, $limit: Int = 10, $offset: Int = 0) {\nCustomerByRoundedScore(score: $score, limit: $limit, offset: $offset) {\ncustomerid\n}\n\n}",
+            "queryName" : "CustomerByRoundedScore",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerByRoundedScore{?score,offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
             "name" : "GetCustomerByTranslatedEmail",
             "parameters" : {
               "type" : "object",
@@ -629,11 +1124,98 @@ END
               }
             }
           }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerScoreAbove",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "id" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "id"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerScoreAbove($id: Long!, $limit: Int = 10, $offset: Int = 0) {\nCustomerScoreAbove(id: $id, limit: $limit, offset: $offset) {\ncustomerid\nother\n}\n\n}",
+            "queryName" : "CustomerScoreAbove",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerScoreAbove{?offset,limit,id}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "other" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCustomerWithoutHexName",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "everyone" : {
+                  "type" : "boolean"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "everyone"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerWithoutHexName($everyone: Boolean!, $limit: Int = 10, $offset: Int = 0) {\nCustomerWithoutHexName(everyone: $everyone, limit: $limit, offset: $offset) {\ncustomerid\n}\n\n}",
+            "queryName" : "CustomerWithoutHexName",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerWithoutHexName{?offset,everyone,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
         }
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerByTranslatedEmail {\n  customerid: Long!\n  email: String!\n}\n\ntype CustomerEmail {\n  customerid: Long!\n  email: String!\n  dots: Int\n}\n\ntype CustomerGreeting {\n  customerid: Long!\n  greeting: String!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerEmail(limit: Int = 10, offset: Int = 0): [CustomerEmail!]\n  CustomerByTranslatedEmail(email: String!, limit: Int = 10, offset: Int = 0): [CustomerByTranslatedEmail!]\n  CustomerGreeting(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerGreeting!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerByHex {\n  customerid: Long!\n}\n\ntype CustomerByRoundedScore {\n  customerid: Long!\n}\n\ntype CustomerByTranslatedEmail {\n  customerid: Long!\n  email: String!\n}\n\ntype CustomerEmail {\n  customerid: Long!\n  email: String!\n  dots: Int\n}\n\ntype CustomerGreeting {\n  customerid: Long!\n  greeting: String!\n}\n\ntype CustomerScore {\n  customerid: Long!\n  name: String!\n  score: Float!\n}\n\ntype CustomerScoreAbove {\n  customerid: Long!\n  other: Long!\n}\n\ntype CustomerWithoutHexName {\n  customerid: Long!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerEmail(limit: Int = 10, offset: Int = 0): [CustomerEmail!]\n  CustomerScore(limit: Int = 10, offset: Int = 0): [CustomerScore!]\n  CustomerByHex(hex: String!, limit: Int = 10, offset: Int = 0): [CustomerByHex!]\n  CustomerByRoundedScore(score: Float!, limit: Int = 10, offset: Int = 0): [CustomerByRoundedScore!]\n  CustomerByTranslatedEmail(email: String!, limit: Int = 10, offset: Int = 0): [CustomerByTranslatedEmail!]\n  CustomerGreeting(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerGreeting!]\n  CustomerScoreAbove(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerScoreAbove!]\n  CustomerWithoutHexName(everyone: Boolean!, limit: Int = 10, offset: Int = 0): [CustomerWithoutHexName!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

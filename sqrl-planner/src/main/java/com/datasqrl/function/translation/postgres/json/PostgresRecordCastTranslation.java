@@ -18,13 +18,13 @@ package com.datasqrl.function.translation.postgres.json;
 import static com.datasqrl.function.CalciteFunctionUtil.lightweightOp;
 
 import com.datasqrl.calcite.Dialect;
-import com.datasqrl.calcite.convert.SimpleCallTransform.SimpleCallTransformConfig;
+import com.datasqrl.calcite.convert.ExpressionTransform;
+import com.datasqrl.calcite.convert.SimpleCallTransform;
 import com.datasqrl.calcite.function.OperatorRuleTransform;
 import com.datasqrl.flinkrunner.stdlib.json.JsonFunctions;
 import com.google.auto.service.AutoService;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.calcite.plan.RelRule;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.SqlKind;
@@ -43,35 +43,33 @@ public class PostgresRecordCastTranslation implements OperatorRuleTransform {
   private static final SqlOperator JSON_OBJECT = lightweightOp(JsonFunctions.JSON_OBJECT);
 
   @Override
-  public List<RelRule> transform(SqlOperator operator) {
+  public List<ExpressionTransform> transform(SqlOperator operator) {
     return List.of(
-        (RelRule)
-            SimpleCallTransformConfig.createConfig(
-                    operator,
-                    (relBuilder, call) -> {
-                      var callOps = call.getOperands();
-                      if (call.getKind() != SqlKind.CAST || callOps.size() != 1) {
-                        return call;
-                      }
+        new SimpleCallTransform(
+            operator,
+            (relBuilder, call) -> {
+              var callOps = call.getOperands();
+              if (call.getKind() != SqlKind.CAST || callOps.size() != 1) {
+                return call;
+              }
 
-                      if (!(callOps.get(0) instanceof RexCall row)
-                          || row.getKind() != SqlKind.ROW
-                          || !call.getType().isStruct()
-                          || row.getOperands().size() != call.getType().getFieldCount()) {
-                        return call;
-                      }
+              if (!(callOps.get(0) instanceof RexCall row)
+                  || row.getKind() != SqlKind.ROW
+                  || !call.getType().isStruct()
+                  || row.getOperands().size() != call.getType().getFieldCount()) {
+                return call;
+              }
 
-                      var arguments = new ArrayList<RexNode>();
-                      var rexBuilder = relBuilder.getRexBuilder();
-                      var fieldNames = call.getType().getFieldNames();
-                      for (var i = 0; i < fieldNames.size(); i++) {
-                        arguments.add(rexBuilder.makeLiteral(fieldNames.get(i)));
-                        arguments.add(row.getOperands().get(i));
-                      }
+              var arguments = new ArrayList<RexNode>();
+              var rexBuilder = relBuilder.getRexBuilder();
+              var fieldNames = call.getType().getFieldNames();
+              for (var i = 0; i < fieldNames.size(); i++) {
+                arguments.add(rexBuilder.makeLiteral(fieldNames.get(i)));
+                arguments.add(row.getOperands().get(i));
+              }
 
-                      return rexBuilder.makeCall(call.getType(), JSON_OBJECT, arguments);
-                    })
-                .toRule());
+              return rexBuilder.makeCall(call.getType(), JSON_OBJECT, arguments);
+            }));
   }
 
   @Override
