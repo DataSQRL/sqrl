@@ -239,6 +239,11 @@
       <artifactId>mockito-junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
 
     <!-- The 'flink-s3-fs-hadoop' is kept down here for a reason!
          It shades wrong versions of Jackson and Guava, and messes up the IntelliJ classpath otherwise.

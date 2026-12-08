@@ -45,11 +45,12 @@ final class JBangDependencies {
    * shaded Flink artifacts are not listed, as their packages contain the version of the shaded
    * library, so a dependency can need another version of them than the runtime ships.
    */
-  private static final Set<String> PROVIDED_ARTIFACTS =
+  static final Set<String> PROVIDED_ARTIFACTS =
       Set.of(
           "org.apache.flink:flink-annotations",
           "org.apache.flink:flink-cep",
           "org.apache.flink:flink-clients",
+          "org.apache.flink:flink-connector-base",
           "org.apache.flink:flink-connector-datagen",
           "org.apache.flink:flink-connector-files",
           "org.apache.flink:flink-core",
