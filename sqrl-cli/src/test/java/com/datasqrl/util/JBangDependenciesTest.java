@@ -54,6 +54,8 @@ class JBangDependenciesTest {
             //DEPS org.apache.flink:flink-table-api-java:${flink.version}
             //DEPS org.apache.flink:flink-shaded-guava:33.4.0-jre-20.0
             //DEPS org.apache.flink:flink-connector-kafka:5.1.0-2.3
+            //DEPS org.apache.iceberg:iceberg-flink-runtime-2.3:1.12.0
+            //DEPS org.apache.iceberg:iceberg-aws-bundle:1.12.0
             public class Second extends ScalarFunction {}
             """);
 
@@ -94,7 +96,7 @@ class JBangDependenciesTest {
   }
 
   @Test
-  void givenJarsInLocalMavenRepository_whenIsProvided_thenOnlyListedFlinkArtifactsAre() {
+  void givenJarsInLocalMavenRepository_whenIsProvided_thenOnlyListedArtifactsAre() {
     var repository = tempDir.resolve("repository");
 
     assertThat(
@@ -102,6 +104,22 @@ class JBangDependenciesTest {
                 repository.resolve(
                     "org/apache/flink/flink-table-common/2.3.0/flink-table-common-2.3.0.jar")))
         .isTrue();
+    assertThat(
+            JBangDependencies.isProvided(
+                repository.resolve(
+                    "org/apache/iceberg/iceberg-flink-runtime-2.3/1.12.0/"
+                        + "iceberg-flink-runtime-2.3-1.12.0.jar")))
+        .isTrue();
+    assertThat(
+            JBangDependencies.isProvided(
+                repository.resolve(
+                    "org/apache/iceberg/iceberg-aws-bundle/1.12.0/iceberg-aws-bundle-1.12.0.jar")))
+        .isTrue();
+    assertThat(
+            JBangDependencies.isProvided(
+                repository.resolve(
+                    "org/apache/iceberg/iceberg-core/1.12.0/iceberg-core-1.12.0.jar")))
+        .isFalse();
     assertThat(
             JBangDependencies.isProvided(
                 repository.resolve(
