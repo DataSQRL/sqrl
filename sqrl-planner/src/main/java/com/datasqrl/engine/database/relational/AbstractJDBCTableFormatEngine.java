@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.NonNull;
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.sql.SqlOperator;
 
 /**
  * Abstract implementation of a relational table format database engine. A table format database
@@ -88,6 +89,13 @@ public abstract class AbstractJDBCTableFormatEngine extends AbstractJDBCEngine
   public boolean supports(EngineFeature capability) {
     return super.supports(capability)
         || queryEngines.values().stream().allMatch(queryEngine -> queryEngine.supports(capability));
+  }
+
+  /** Whether every query engine of the table format supports the function. */
+  @Override
+  public boolean supportsFunction(SqlOperator operator) {
+    return queryEngines.values().stream()
+        .allMatch(queryEngine -> queryEngine.supportsFunction(operator));
   }
 
   @Override

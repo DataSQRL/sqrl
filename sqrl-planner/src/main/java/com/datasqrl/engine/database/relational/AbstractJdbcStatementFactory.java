@@ -22,6 +22,7 @@ import com.datasqrl.calcite.Dialect;
 import com.datasqrl.calcite.OperatorRuleTransformer;
 import com.datasqrl.calcite.convert.SqlConverters;
 import com.datasqrl.calcite.convert.SqlConvertersFactory;
+import com.datasqrl.calcite.dialect.SqlTranslationDispatcher;
 import com.datasqrl.canonicalizer.Name;
 import com.datasqrl.deployment.model.JdbcStatementModel.Field;
 import com.datasqrl.deployment.model.JdbcStatementModel.PartitionType;
@@ -39,6 +40,7 @@ import com.datasqrl.planner.tables.SqrlTableFunction;
 import com.datasqrl.planner.util.Documented.Documentation;
 import com.datasqrl.sql.DatabaseTypeExtension;
 import com.datasqrl.util.CalciteUtil;
+import com.datasqrl.util.FunctionUtil;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
@@ -65,9 +67,11 @@ import org.apache.calcite.rex.RexShuttle;
 import org.apache.calcite.rex.RexSubQuery;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.parser.SqlParserPos;
 import org.apache.calcite.sql.pretty.SqlPrettyWriter;
 import org.apache.calcite.util.Util;
+import org.apache.flink.table.functions.BuiltInFunctionDefinition;
 import org.apache.flink.table.planner.plan.schema.RawRelDataType;
 
 @RequiredArgsConstructor(access = AccessLevel.PROTECTED)
@@ -86,6 +90,30 @@ public abstract class AbstractJdbcStatementFactory implements JdbcStatementFacto
         new OperatorRuleTransformer(dialect),
         SqlConvertersFactory.get(dialect),
         createTableDdlFactory);
+  }
+
+  /**
+   * A function that Flink runs as Java code, a UDF or a built-in with a runtime class, is supported
+   * only if the dialect rewrites or translates it, or for a built-in, if {@link
+   * #supportsUntranslatedBuiltInFunction}.
+   */
+  @Override
+  public boolean supportsFunction(SqlOperator operator) {
+    var bridgedFunction = FunctionUtil.getBridgedFunction(operator);
+
+    if (bridgedFunction.isEmpty()
+        || dialectCallConverter.transforms(operator)
+        || SqlTranslationDispatcher.hasTranslation(dialectCallConverter.getDialect(), operator)) {
+      return true;
+    }
+
+    return bridgedFunction.get() instanceof BuiltInFunctionDefinition
+        && supportsUntranslatedBuiltInFunction(operator);
+  }
+
+  /** Whether the database runs an untranslated Flink built-in function as Calcite writes it. */
+  protected boolean supportsUntranslatedBuiltInFunction(SqlOperator operator) {
+    return true;
   }
 
   protected abstract SqlNode getSqlType(RelDataType type, Optional<DataTypeHint> hint);
@@ -164,10 +192,14 @@ public abstract class AbstractJdbcStatementFactory implements JdbcStatementFacto
       List<String> referencedTables,
       SqrlTableFunction function) {
     var rewrittenRelNode = dialectCallConverter.convert(relNode);
-    var sqlNode = sqlConverters.convert(rewrittenRelNode, tableNameMapping);
+    var query =
+        sqlConverters.convertQuery(
+            rewrittenRelNode, tableNameMapping, function.getParameters().size());
+    var sqlNode = query.sqlNode();
     var sql = sqlConverters.convert(sqlNode);
     var qBuilder = ExecutableJdbcReadQuery.builder();
     qBuilder.sql(sql);
+    qBuilder.parameterMap(query.parameterMap());
 
     JdbcStatement view = null;
     if (withView) {

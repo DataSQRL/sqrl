@@ -16,6 +16,7 @@
 package com.datasqrl.server.util;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -23,8 +24,12 @@ import java.time.OffsetDateTime;
 import java.time.OffsetTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.data.binary.BinaryStringData;
+import org.apache.flink.table.data.binary.BinaryStringDataUtil;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SqlTypeConverter {
@@ -60,21 +65,38 @@ public final class SqlTypeConverter {
     };
   }
 
-  /** Converts a JSON-compatible parameter value to the Java type expected for the SQL type. */
+  /**
+   * Converts a JSON-compatible parameter value to the Java type expected for the SQL type.
+   *
+   * @throws IllegalArgumentException when the value can't be read as the SQL type, like the claim
+   *     "text" for a BIGINT parameter
+   */
   public static Object convert(Object value, String sqlTypeName) {
     if (value == null || sqlTypeName == null) {
       return value;
     }
 
+    try {
+      return convertValue(value, sqlTypeName);
+    } catch (NumberFormatException
+        | ArithmeticException
+        | DateTimeParseException
+        | TableException e) {
+      throw new IllegalArgumentException(
+          "Value [%s] can not be converted to %s".formatted(value, sqlTypeName), e);
+    }
+  }
+
+  private static Object convertValue(Object value, String sqlTypeName) {
     return switch (sqlTypeName) {
-      case "INTEGER" -> number(value).intValue();
-      case "BIGINT" -> number(value).longValue();
-      case "SMALLINT" -> number(value).shortValue();
-      case "TINYINT" -> number(value).byteValue();
+      case "INTEGER" -> integer(value, BigDecimal::intValueExact, BinaryStringDataUtil::toInt);
+      case "BIGINT" -> integer(value, BigDecimal::longValueExact, BinaryStringDataUtil::toLong);
+      case "SMALLINT" -> integer(value, BigDecimal::shortValueExact, BinaryStringDataUtil::toShort);
+      case "TINYINT" -> integer(value, BigDecimal::byteValueExact, BinaryStringDataUtil::toByte);
       case "FLOAT", "REAL" -> number(value).floatValue();
       case "DOUBLE" -> number(value).doubleValue();
       case "DECIMAL" -> value instanceof BigDecimal ? value : new BigDecimal(value.toString());
-      case "BOOLEAN" -> value instanceof Boolean ? value : Boolean.valueOf(value.toString());
+      case "BOOLEAN" -> toBoolean(value);
       case "DATE" -> value instanceof LocalDate ? value : LocalDate.parse(value.toString());
       case "TIME" -> value instanceof LocalTime ? value : LocalTime.parse(value.toString());
       case "TIME_WITH_LOCAL_TIME_ZONE" -> toOffsetTime(value);
@@ -87,6 +109,28 @@ public final class SqlTypeConverter {
 
   private static Number number(Object value) {
     return value instanceof Number number ? number : new BigDecimal(value.toString());
+  }
+
+  /**
+   * Reads a string like Flink's CAST to an integer type, which trims it and drops a fraction. A
+   * number loses its fraction too, and fails when it is out of the range of the type.
+   */
+  private static <T> T integer(
+      Object value, Function<BigDecimal, T> fromNumber, Function<BinaryStringData, T> fromString) {
+    if (value instanceof Number number) {
+      return fromNumber.apply(new BigDecimal(number.toString()).setScale(0, RoundingMode.DOWN));
+    }
+
+    return fromString.apply(BinaryStringData.fromString(value.toString()).trim());
+  }
+
+  /** Reads a string like Flink's CAST to BOOLEAN: true, t, yes, y or 1, false, f, no, n or 0. */
+  private static Boolean toBoolean(Object value) {
+    if (value instanceof Boolean bool) {
+      return bool;
+    }
+
+    return BinaryStringDataUtil.toBoolean(BinaryStringData.fromString(value.toString()));
   }
 
   private static LocalDateTime toLocalDateTime(Object value) {

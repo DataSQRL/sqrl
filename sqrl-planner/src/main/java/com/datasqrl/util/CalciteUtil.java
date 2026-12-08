@@ -64,6 +64,7 @@ import org.apache.calcite.sql.parser.SqlParserPos;
 import org.apache.calcite.sql.type.ArraySqlType;
 import org.apache.calcite.sql.type.BasicSqlType;
 import org.apache.calcite.sql.type.SqlTypeName;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.flink.calcite.shaded.com.google.common.collect.ImmutableList;
 import org.apache.flink.table.functions.FunctionDefinition;
@@ -171,6 +172,18 @@ public class CalciteUtil {
     return !datatype.isStruct()
         && datatype.getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE
         && !datatype.isNullable();
+  }
+
+  /** Whether the expression casts an integer to an integer type of the same or a larger size. */
+  public static boolean isIntegerWidening(RexNode rexNode) {
+    if (!rexNode.isA(SqlKind.CAST)) {
+      return false;
+    }
+    var from = ((RexCall) rexNode).getOperands().get(0).getType();
+    var to = rexNode.getType();
+    return SqlTypeUtil.isIntType(from)
+        && SqlTypeUtil.isIntType(to)
+        && to.getPrecision() >= from.getPrecision();
   }
 
   public static RelDataTypeBuilder getRelTypeBuilder(@NonNull RelDataTypeFactory factory) {

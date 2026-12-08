@@ -1,0 +1,5 @@
+IMPORT ecommerceTs.customer;
+
+-- The server binds the parent's string field for the BIGINT column. The field isn't a declared
+-- parameter, so the error says to cast it
+Customer.sameId := SELECT * FROM Customer other WHERE this.name = other.customerid;

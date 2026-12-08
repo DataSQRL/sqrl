@@ -40,7 +40,7 @@ ByAgencyCast(agency STRING NOT NULL) := SELECT * FROM OrdersCast WHERE CAST(agen
 ByEmail(email STRING NOT NULL) := SELECT * FROM Customers WHERE LOWER(email) = :email;
 ^
 
-[WARN] The filter `text_search(CAST(:query AS STRING), CONCAT(title, ' ', body)) > 0` in `SearchArticles` cannot use an index on table `Articles_1` because columns `title`, `body` are wrapped in the expression `CONCAT(title, ' ', body)`. Compute the expression in a table that Flink computes (`/*+engine(flink) */`) and filter on that column.
+[WARN] The filter `text_search(:query, CONCAT(title, ' ', body)) > 0` in `SearchArticles` cannot use an index on table `Articles_1` because columns `title`, `body` are wrapped in the expression `CONCAT(title, ' ', body)`. Compute the expression in a table that Flink computes (`/*+engine(flink) */`) and filter on that column.
 in script:indexSelectionFilterExpressions-warn.sqrl [35:1]:
 ByAgencyText(agency STRING NOT NULL) := SELECT * FROM OrdersAgencyText WHERE agency_text = :agency;
 

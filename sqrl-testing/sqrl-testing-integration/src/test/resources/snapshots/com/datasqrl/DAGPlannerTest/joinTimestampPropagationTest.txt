@@ -64,7 +64,7 @@ CREATE VIEW `OrderCustomer1` AS  SELECT o.id, c.name FROM Orders o JOIN Customer
 === OrderCustomer2
 ID:          default_catalog.default_database.OrderCustomer2
 Type:        stream
-Stage:       postgres
+Stage:       flink
 Primary key: -
 Timestamp:   timestamp
 Row count:   ~1e8
@@ -83,6 +83,9 @@ LogicalProject(id=[$0], name=[$7], timestamp=[GREATEST($4, $9)])
     LogicalTableScan(table=[[default_catalog, default_database, Customer]])
 SQL:
 CREATE VIEW `OrderCustomer2` AS  SELECT o.id, c.name, GREATEST(o._ingest_time, c._ingest_time) AS `timestamp` FROM Orders o JOIN Customer c on o.customerid = c.customerid;
+--- physical ---
+Table OrderCustomer2_2 (postgres):
+ - primary key: __pk_hash (generated hash key)
 
 === Orders
 ID:          default_catalog.default_database.Orders
@@ -122,7 +125,7 @@ WITH (
   'source.monitor-interval' = '10 sec'
 )
 --- physical ---
-Table Orders_2 (postgres):
+Table Orders_3 (postgres):
  - primary key: id, time
 
 >>>flink-sql-no-functions.sql
@@ -181,7 +184,23 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `Orders_2` (
+CREATE TABLE `OrderCustomer2_2` (
+  `id` BIGINT NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `timestamp` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'IGNORE',
+  'table-name' = 'OrderCustomer2_2',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `Orders_3` (
   `id` BIGINT NOT NULL,
   `customerid` BIGINT NOT NULL,
   `time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
@@ -194,7 +213,7 @@ WITH (
   'driver' = 'org.postgresql.Driver',
   'password' = '${POSTGRES_PASSWORD}',
   'sink.on-conflict.action' = 'IGNORE',
-  'table-name' = 'Orders_2',
+  'table-name' = 'Orders_3',
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
@@ -203,7 +222,12 @@ INSERT INTO `default_catalog`.`default_database`.`Customer_1`
 SELECT *
 FROM `default_catalog`.`default_database`.`Customer`
 ;
-INSERT INTO `default_catalog`.`default_database`.`Orders_2`
+INSERT INTO `default_catalog`.`default_database`.`OrderCustomer2_2`
+SELECT `id`, `name`, `timestamp`, `hash_key`(`id`, `name`, `timestamp`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`OrderCustomer2`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`Orders_3`
 SELECT `id`, `customerid`, `time`, `to_jsonb`(`entries`) AS `entries`, `_ingest_time`
 FROM `default_catalog`.`default_database`.`Orders`
 ;
@@ -259,9 +283,45 @@ END
       "role" : "MATERIALIZATION"
     },
     {
-      "name" : "Orders_2",
+      "name" : "OrderCustomer2_2",
       "type" : "TABLE",
-      "sql" : "CREATE TABLE IF NOT EXISTS \"Orders_2\" (\"id\" BIGINT NOT NULL, \"customerid\" BIGINT NOT NULL, \"time\" TIMESTAMP WITH TIME ZONE NOT NULL, \"entries\" JSONB, \"_ingest_time\" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY (\"id\",\"time\"))",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"OrderCustomer2_2\" (\"id\" BIGINT NOT NULL, \"name\" TEXT NOT NULL, \"timestamp\" TIMESTAMP WITH TIME ZONE NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "id",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "timestamp",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "OrderCustomer2",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "Orders_3",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"Orders_3\" (\"id\" BIGINT NOT NULL, \"customerid\" BIGINT NOT NULL, \"time\" TIMESTAMP WITH TIME ZONE NOT NULL, \"entries\" JSONB, \"_ingest_time\" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY (\"id\",\"time\"))",
       "fields" : [
         {
           "name" : "id",
@@ -338,7 +398,7 @@ END
     {
       "name" : "OrderCustomer1",
       "type" : "VIEW",
-      "sql" : "CREATE OR REPLACE VIEW \"OrderCustomer1\"(\"id\", \"name\") AS SELECT \"Orders_20\".\"id\", \"Customer_10\".\"name\"\nFROM \"Orders_2\" AS \"Orders_20\"\n INNER JOIN \"Customer_1\" AS \"Customer_10\" ON \"Orders_20\".\"customerid\" = \"Customer_10\".\"customerid\"",
+      "sql" : "CREATE OR REPLACE VIEW \"OrderCustomer1\"(\"id\", \"name\") AS SELECT \"Orders_30\".\"id\", \"Customer_10\".\"name\"\nFROM \"Orders_3\" AS \"Orders_30\"\n INNER JOIN \"Customer_1\" AS \"Customer_10\" ON \"Orders_30\".\"customerid\" = \"Customer_10\".\"customerid\"",
       "fields" : [
         {
           "name" : "id",
@@ -353,13 +413,13 @@ END
       ],
       "referencedTables" : [
         "Customer_1",
-        "Orders_2"
+        "Orders_3"
       ]
     },
     {
       "name" : "OrderCustomer2",
       "type" : "VIEW",
-      "sql" : "CREATE OR REPLACE VIEW \"OrderCustomer2\"(\"id\", \"name\", \"timestamp\") AS SELECT \"Orders_20\".\"id\", \"Customer_10\".\"name\", \"GREATEST\"(\"Orders_20\".\"_ingest_time\", \"Customer_10\".\"_ingest_time\") AS \"timestamp\"\nFROM \"Orders_2\" AS \"Orders_20\"\n INNER JOIN \"Customer_1\" AS \"Customer_10\" ON \"Orders_20\".\"customerid\" = \"Customer_10\".\"customerid\"",
+      "sql" : "CREATE OR REPLACE VIEW \"OrderCustomer2\"(\"id\", \"name\", \"timestamp\") AS SELECT \"id\", \"name\", \"timestamp\"\nFROM \"OrderCustomer2_2\"",
       "fields" : [
         {
           "name" : "id",
@@ -378,14 +438,13 @@ END
         }
       ],
       "referencedTables" : [
-        "Customer_1",
-        "Orders_2"
+        "OrderCustomer2_2"
       ]
     },
     {
       "name" : "Orders",
       "type" : "VIEW",
-      "sql" : "CREATE OR REPLACE VIEW \"Orders\"(\"id\", \"customerid\", \"time\", \"entries\", \"_ingest_time\") AS SELECT *\nFROM \"Orders_2\"",
+      "sql" : "CREATE OR REPLACE VIEW \"Orders\"(\"id\", \"customerid\", \"time\", \"entries\", \"_ingest_time\") AS SELECT *\nFROM \"Orders_3\"",
       "fields" : [
         {
           "name" : "id",
@@ -414,7 +473,7 @@ END
         }
       ],
       "referencedTables" : [
-        "Orders_2"
+        "Orders_3"
       ]
     }
   ],
@@ -467,7 +526,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"Orders_20\".\"id\", \"Customer_10\".\"name\"\nFROM \"Orders_2\" AS \"Orders_20\"\n INNER JOIN \"Customer_1\" AS \"Customer_10\" ON \"Orders_20\".\"customerid\" = \"Customer_10\".\"customerid\"",
+              "sql" : "SELECT \"Orders_30\".\"id\", \"Customer_10\".\"name\"\nFROM \"Orders_3\" AS \"Orders_30\"\n INNER JOIN \"Customer_1\" AS \"Customer_10\" ON \"Orders_30\".\"customerid\" = \"Customer_10\".\"customerid\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -492,7 +551,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"Orders_20\".\"id\", \"Customer_10\".\"name\", \"GREATEST\"(\"Orders_20\".\"_ingest_time\", \"Customer_10\".\"_ingest_time\") AS \"timestamp\"\nFROM \"Orders_2\" AS \"Orders_20\"\n INNER JOIN \"Customer_1\" AS \"Customer_10\" ON \"Orders_20\".\"customerid\" = \"Customer_10\".\"customerid\"",
+              "sql" : "SELECT \"id\", \"name\", \"timestamp\"\nFROM \"OrderCustomer2_2\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -517,7 +576,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT *\nFROM \"Orders_2\"",
+              "sql" : "SELECT *\nFROM \"Orders_3\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,

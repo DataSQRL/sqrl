@@ -29,6 +29,8 @@ SQRL FUNCTIONS:
       with integer field "val"
     - AuthNestedArrayClaimMyTable(vals ARRAY<BIGINT>): Expects JWT claim "org" with array field
       "values"
+    - AuthNotBlockedMyTable(blocked BOOLEAN): Expects JWT claim "blocked" with a string that Flink
+      casts to BOOLEAN, such as "no"
 
 EXAMPLES:
     # For AuthMyTable with val=73, edit PAYLOAD to:

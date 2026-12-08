@@ -1,0 +1,4 @@
+IMPORT ecommerceTs.customer;
+
+-- Postgres has no PRINTF, and its translation can only convert a literal format
+CustomerFormatted(fmt STRING NOT NULL) := SELECT customerid, PRINTF(:fmt, name) AS formatted FROM Customer;

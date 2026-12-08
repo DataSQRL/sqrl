@@ -551,7 +551,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT *\nFROM \"Customer_1\"\nWHERE \"name\" LIKE $2",
+              "sql" : "SELECT *\nFROM \"Customer_1\"\nWHERE \"name\" LIKE CAST($2 AS TEXT)",
               "parameters" : [
                 {
                   "type" : "arg",

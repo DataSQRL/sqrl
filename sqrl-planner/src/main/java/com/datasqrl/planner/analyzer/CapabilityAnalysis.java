@@ -64,7 +64,27 @@ public class CapabilityAnalysis extends RexVisitorImpl<Void> {
     rexNode.accept(this);
   }
 
+  /**
+   * Records the functions that the expressions call, but no features. {@code NOW()} is skipped: in
+   * a projection, unlike a filter or join condition, it doesn't make the query depend on query
+   * time.
+   */
+  public void analyzeFunctionCalls(Iterable<RexNode> rexNodes) {
+    var functionCalls =
+        new RexVisitorImpl<Void>(true) {
+          @Override
+          public Void visitCall(RexCall call) {
+            if (!SqrlRexUtil.isNOW(call.getOperator())) {
+              add(call.getOperator());
+            }
+            return super.visitCall(call);
+          }
+        };
+
+    rexNodes.forEach(rexNode -> rexNode.accept(functionCalls));
+  }
+
   public void analyzeAggregates(Iterable<AggregateCall> aggregates) {
-    // TODO: implement once we have non-SQL aggregate functions
+    aggregates.forEach(aggregate -> add(aggregate.getAggregation()));
   }
 }

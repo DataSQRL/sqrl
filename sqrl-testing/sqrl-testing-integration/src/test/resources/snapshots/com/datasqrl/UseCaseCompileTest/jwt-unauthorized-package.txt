@@ -164,7 +164,8 @@ CREATE TABLE IF NOT EXISTS "MyTable" ("val" INTEGER NOT NULL, PRIMARY KEY ("val"
                     "metadataType" : "AUTH",
                     "name" : "val",
                     "required" : true
-                  }
+                  },
+                  "sqlType" : "BIGINT"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",

@@ -16,13 +16,13 @@
 package com.datasqrl.function.translation.duckdb.builtin;
 
 import com.datasqrl.calcite.Dialect;
+import com.datasqrl.calcite.convert.ExpressionTransform;
 import com.datasqrl.calcite.convert.SimpleCallTransform;
 import com.datasqrl.calcite.function.OperatorRuleTransform;
 import com.google.auto.service.AutoService;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.calcite.plan.RelRule;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
@@ -74,20 +74,15 @@ public class TimestampDiffSqlTranslation implements OperatorRuleTransform {
       };
 
   @Override
-  public List<RelRule> transform(SqlOperator operator) {
+  public List<ExpressionTransform> transform(SqlOperator operator) {
     return List.of(
         // The outermost node is always CAST — Calcite produces either:
         //   CAST(DIVIDE_INTEGER(Reinterpret(MINUS_DATE(ts2, ts1)), divisor)) for most units
         //   CAST(Reinterpret(MINUS_DATE(ts2, ts1))) when multiplier == divisor (SECOND, MONTH)
-        (RelRule)
-            SimpleCallTransform.SimpleCallTransformConfig.createConfig(
-                    SqlStdOperatorTable.CAST, TimestampDiffSqlTranslation::rewriteCast)
-                .toRule(),
+        new SimpleCallTransform(SqlStdOperatorTable.CAST, TimestampDiffSqlTranslation::rewriteCast),
         // Collapses /INT(date_diff(unit, a, b), N) → date_diff(largerUnit, a, b) for WEEK/QUARTER.
-        (RelRule)
-            SimpleCallTransform.SimpleCallTransformConfig.createConfig(
-                    SqlStdOperatorTable.DIVIDE_INTEGER, TimestampDiffSqlTranslation::rewriteDivide)
-                .toRule());
+        new SimpleCallTransform(
+            SqlStdOperatorTable.DIVIDE_INTEGER, TimestampDiffSqlTranslation::rewriteDivide));
   }
 
   @Override

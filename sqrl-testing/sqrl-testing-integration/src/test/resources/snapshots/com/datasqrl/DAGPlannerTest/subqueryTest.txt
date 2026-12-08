@@ -767,7 +767,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT *\nFROM \"Customer_1\" AS \"Customer_10\"\nWHERE ($1 IS NULL OR $1 = 0 OR \"customerid\" = $1) AND ($2 IS FALSE OR NOT EXISTS (SELECT *\n    FROM \"_SpecialOrders_4\"\n    WHERE \"customerid\" = \"Customer_10\".\"customerid\" AND \"isSpecialorder\")) AND $3",
+              "sql" : "SELECT *\nFROM \"Customer_1\" AS \"Customer_10\"\nWHERE ($1 IS NULL OR $1 = 0 OR \"customerid\" = $1) AND (CAST($2 AS BOOLEAN) IS FALSE OR NOT EXISTS (SELECT *\n    FROM \"_SpecialOrders_4\"\n    WHERE \"customerid\" = \"Customer_10\".\"customerid\" AND \"isSpecialorder\")) AND CAST($3 AS BOOLEAN)",
               "parameters" : [
                 {
                   "type" : "arg",
@@ -785,7 +785,8 @@ END
                     "metadataType" : "AUTH",
                     "name" : "is_admin",
                     "required" : true
-                  }
+                  },
+                  "sqlType" : "BOOLEAN"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",

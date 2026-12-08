@@ -43,17 +43,17 @@ EventLikeCount := SELECT eventid, count(*) as num, avg(eventid) as test
 Events.likeCount := SELECT * FROM EventLikeCount l WHERE this.id = l.eventid;
 
 
-EventsLiked(userid String NOT NULL) := SELECT e.* FROM _UserLikes l JOIN Events e ON l.eventid = e.id
+EventsLiked(userid BIGINT NOT NULL) := SELECT e.* FROM _UserLikes l JOIN Events e ON l.eventid = e.id
                                 WHERE l.userid = :userid
                                 ORDER BY e.startTimestamp ASC;
 
 
-RecommendedEvents(userid String NOT NULL) :=
+RecommendedEvents(userid BIGINT NOT NULL) :=
 SELECT e.*, cosine_similarity(i.interestVector, e.embedding) as score
 FROM Events e JOIN _UserInterests i ON i.userid = :userid
 ORDER BY score DESC;
 
-PersonalizedEventSearch(query String NOT NULL, userid String NOT NULL) :=
+PersonalizedEventSearch(query String NOT NULL, userid BIGINT NOT NULL) :=
     SELECT e.*, coalesce(cosine_similarity(i.interestVector, e.embedding),0.0) as score
         FROM Events e
         LEFT JOIN _UserInterests i ON i.userid = :userid
@@ -61,7 +61,7 @@ PersonalizedEventSearch(query String NOT NULL, userid String NOT NULL) :=
     ORDER BY score DESC;
 
 /*+test */
-RecommendedEventsTest := SELECT id, title FROM Table(RecommendedEvents('1'));
+RecommendedEventsTest := SELECT id, title FROM Table(RecommendedEvents(1));
 
 /*+test */
-PersonalizedSearchTest := SELECT id, title FROM Table(PersonalizedEventSearch('flink', '1'));
+PersonalizedSearchTest := SELECT id, title FROM Table(PersonalizedEventSearch('flink', 1));

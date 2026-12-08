@@ -1,0 +1,10 @@
+IMPORT ecommerceTs.customer;
+
+-- Flink cannot compare a number with a character string
+CustomerByText := SELECT * FROM Customer WHERE customerid = '1';
+
+-- The parameter has the type of the column it is compared with, but the server binds a string
+CustomerById(id STRING NOT NULL) := SELECT * FROM Customer WHERE customerid = :id;
+
+-- Casting the parameter to a string does not change the type of the column it is compared with
+CustomerByStringId(id STRING NOT NULL) := SELECT * FROM Customer WHERE customerid = CAST(:id AS STRING);

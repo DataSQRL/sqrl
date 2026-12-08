@@ -15,37 +15,42 @@
  */
 package com.datasqrl.calcite;
 
+import com.datasqrl.calcite.convert.ExpressionTransform;
 import com.datasqrl.calcite.function.OperatorRuleTransform;
 import com.datasqrl.canonicalizer.Name;
 import com.datasqrl.function.translation.SqlTranslation;
-import com.datasqrl.plan.rules.SqrlRelMetadataProvider;
 import com.datasqrl.util.ServiceLoaderDiscovery;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.apache.calcite.rel.RelHomogeneousShuttle;
 import org.apache.calcite.rel.RelNode;
-import org.apache.calcite.rel.RelShuttleImpl;
-import org.apache.calcite.rel.logical.LogicalAggregate;
+import org.apache.calcite.rel.core.RelFactories;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexShuttle;
+import org.apache.calcite.rex.RexSubQuery;
 import org.apache.calcite.sql.SqlOperator;
-import org.apache.calcite.tools.Programs;
+import org.apache.calcite.tools.RelBuilder;
 
 /**
- * Converts functions to the given dialect via rule transformations. Rule transformations are
- * implemented as {@link OperatorRuleTransform} for "structural" transformations that have to happen
- * at the {@link RelNode} level.
+ * Rewrites the functions of a plan for a database dialect with the {@link OperatorRuleTransform}s
+ * of the dialect, in every node of the plan and of its subqueries.
  *
  * <p>Simpler transformations that only require switching out the function name or parameter order
  * should be implemented via {@link SqlTranslation} which happen during unparsing.
  */
 public class OperatorRuleTransformer {
 
+  @Getter private final Dialect dialect;
   private final Map<Name, OperatorRuleTransform> transformMap;
 
   public OperatorRuleTransformer(Dialect dialect) {
+    this.dialect = dialect;
     // Lookup all transformations for this dialect by service discovery
     this.transformMap =
         ServiceLoaderDiscovery.getAll(OperatorRuleTransform.class).stream()
@@ -53,55 +58,100 @@ public class OperatorRuleTransformer {
             .collect(Collectors.toMap(t -> Name.lower(t.getRuleOperatorName()), t -> t));
   }
 
-  public RelNode convert(RelNode relNode) {
-    // Identify all functions that require transformations and add them to the rule set
-    var transforms = extractFunctionTransforms(relNode);
-    var rules =
-        transforms.entrySet().stream()
-            .flatMap(transform -> transform.getValue().transform(transform.getKey()).stream())
-            .collect(Collectors.toList());
-    // Apply the rules to relnode
-    relNode =
-        Programs.hep(rules, false, SqrlRelMetadataProvider.INSTANCE)
-            .run(null, relNode, relNode.getTraitSet(), List.of(), List.of());
-
-    return relNode;
+  /** Whether this transformer rewrites calls of the operator for its dialect. */
+  public boolean transforms(SqlOperator operator) {
+    return transformMap.containsKey(Name.lower(operator.getName()));
   }
 
-  private Map<SqlOperator, OperatorRuleTransform> extractFunctionTransforms(RelNode relNode) {
-    var transforms = new HashMap<SqlOperator, OperatorRuleTransform>();
-    relNode.accept(
-        new RelShuttleImpl() {
+  /**
+   * Applies the transforms of the functions that the plan calls to each node, in order, until none
+   * changes the node.
+   */
+  public RelNode convert(RelNode relNode) {
+    var transforms =
+        findTransforms(relNode).entrySet().stream()
+            .flatMap(entry -> entry.getValue().transform(entry.getKey()).stream())
+            .toList();
+    if (transforms.isEmpty()) {
+      return relNode;
+    }
 
-          @Override
-          public RelNode visit(LogicalAggregate aggregate) {
-            for (var call : aggregate.getAggCallList()) {
-              var transform = transformMap.get(Name.lower(call.getAggregation().getName()));
-              if (transform != null) {
-                transforms.put(call.getAggregation(), transform);
-              }
-            }
-            return super.visit(aggregate);
-          }
+    var relBuilder = RelFactories.LOGICAL_BUILDER.create(relNode.getCluster(), null);
 
-          @Override
-          protected RelNode visitChild(RelNode parent, int i, RelNode child) {
-            parent.accept(
-                new RexShuttle() {
-                  @Override
-                  public RexNode visitCall(RexCall call) {
-                    var transform = transformMap.get(Name.lower(call.getOperator().getName()));
-                    if (transform != null) {
-                      transforms.put(call.getOperator(), transform);
-                    }
-                    return super.visitCall(call);
-                  }
-                });
+    return forEachNode(relNode, node -> applyUntilUnchanged(node, transforms, relBuilder));
+  }
 
-            return super.visitChild(parent, i, child);
-          }
-        });
+  private Map<SqlOperator, OperatorRuleTransform> findTransforms(RelNode relNode) {
+    var finder = new TransformFinder();
+    forEachNode(relNode, node -> node.accept(finder));
 
-    return Map.copyOf(transforms);
+    return finder.transforms;
+  }
+
+  private static RelNode applyUntilUnchanged(
+      RelNode node, List<ExpressionTransform> transforms, RelBuilder relBuilder) {
+    var transformed = node;
+    RelNode previous;
+    do {
+      previous = transformed;
+      for (var transform : transforms) {
+        transformed = transform.apply(transformed, relBuilder);
+      }
+    } while (transformed != previous);
+
+    return transformed;
+  }
+
+  /** Applies the action to each node of the plan and of its subqueries, inputs first. */
+  private static RelNode forEachNode(RelNode relNode, UnaryOperator<RelNode> action) {
+    return relNode.accept(new NodeVisitor(action));
+  }
+
+  /** Finds the operators of the plan's calls that the dialect has a transform for. */
+  private class TransformFinder extends RexShuttle {
+
+    private final Map<SqlOperator, OperatorRuleTransform> transforms = new LinkedHashMap<>();
+
+    @Override
+    public RexNode visitCall(RexCall call) {
+      var transform = transformMap.get(Name.lower(call.getOperator().getName()));
+      if (transform != null) {
+        transforms.put(call.getOperator(), transform);
+      }
+
+      return super.visitCall(call);
+    }
+  }
+
+  /** Applies the action to a node after its inputs and the plans of its subqueries. */
+  @RequiredArgsConstructor
+  private static class NodeVisitor extends RelHomogeneousShuttle {
+
+    private final UnaryOperator<RelNode> action;
+
+    @Override
+    public RelNode visit(RelNode other) {
+      var visited = super.visit(other);
+
+      return action.apply(visited.accept(new SubQueryVisitor(this)));
+    }
+  }
+
+  /** Visits the plan of each subquery with the node visitor. */
+  @RequiredArgsConstructor
+  private static class SubQueryVisitor extends RexShuttle {
+
+    private final NodeVisitor nodeVisitor;
+
+    @Override
+    public RexNode visitSubQuery(RexSubQuery subQuery) {
+      var visited = (RexSubQuery) super.visitSubQuery(subQuery);
+      var rel = visited.rel.accept(nodeVisitor);
+      if (rel == visited.rel) {
+        return visited;
+      }
+
+      return visited.clone(rel);
+    }
   }
 }

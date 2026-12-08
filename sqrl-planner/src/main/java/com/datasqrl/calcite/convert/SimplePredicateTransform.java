@@ -15,102 +15,69 @@
  */
 package com.datasqrl.calcite.convert;
 
-import java.util.concurrent.atomic.AtomicBoolean;
-import org.apache.calcite.plan.RelOptRuleCall;
-import org.apache.calcite.plan.RelRule;
-import org.apache.calcite.rel.core.RelFactories;
+import lombok.RequiredArgsConstructor;
+import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.logical.LogicalFilter;
-import org.apache.calcite.rel.rules.TransformationRule;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexShuttle;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.type.SqlTypeName;
-import org.immutables.value.Value;
+import org.apache.calcite.tools.RelBuilder;
 
-public class SimplePredicateTransform extends RelRule<SimplePredicateTransform.Config>
-    implements TransformationRule {
+/**
+ * Rewrites the predicates of a filter condition that have a call of an operator as an operand, as
+ * in {@code text_search(...) > 0}.
+ */
+@RequiredArgsConstructor
+public class SimplePredicateTransform implements ExpressionTransform {
 
-  private final Transform transform;
   private final SqlOperator operator;
+  private final Transform transform;
 
-  public SimplePredicateTransform(
-      SqlOperator operator, Transform transform, RelRule.Config config) {
-    super(config);
-    this.transform = transform;
-    this.operator = operator;
-  }
-
-  public static interface Transform {
+  /** Rewrites a predicate that has a call of the operator as an operand. */
+  public interface Transform {
     RexNode transform(RexBuilder rexBuilder, RexCall predicate);
   }
 
   @Override
-  public void onMatch(RelOptRuleCall relOptRuleCall) {
-    var filter = relOptRuleCall.rel(0);
-
-    var rexBuilder = relOptRuleCall.builder().getRexBuilder();
-    var hasTransformed = new AtomicBoolean(false);
-
-    var newFilter =
-        filter.accept(
-            new RexShuttle() {
-              @Override
-              public RexNode visitCall(RexCall call) {
-                /**
-                 * Predicate transforms checks if current operator is a boolean and one of the
-                 * operands is said function
-                 */
-                if (isPredicateContainingOp(call)) {
-                  hasTransformed.set(true);
-                  return transform.transform(rexBuilder, call);
-                }
-
-                return super.visitCall(call);
-              }
-
-              private boolean isPredicateContainingOp(RexCall call) {
-                if (call.getType().getSqlTypeName() == SqlTypeName.BOOLEAN) {
-                  for (RexNode op : call.getOperands()) {
-                    if (op instanceof RexCall call1) {
-                      if (call1.getOperator().equals(operator)) {
-                        return true;
-                      }
-                    }
-                  }
-                }
-                return false;
-              }
-            });
-
-    if (hasTransformed.get()) {
-      relOptRuleCall.transformTo(newFilter);
+  public RelNode apply(RelNode node, RelBuilder relBuilder) {
+    if (!(node instanceof LogicalFilter)) {
+      return node;
     }
+
+    return node.accept(new PredicateRewriter(relBuilder.getRexBuilder()));
   }
 
-  /** Rule configuration. */
-  @Value.Immutable
-  public interface SimplePredicateTransformConfig extends RelRule.Config {
+  /** Rewrites the outermost predicates that have a call of the operator as an operand. */
+  @RequiredArgsConstructor
+  private class PredicateRewriter extends RexShuttle {
 
-    public static SimplePredicateTransform.Config createConfig(
-        SqlOperator sqlOperator, Transform transform) {
-      return ImmutableSimplePredicateTransformConfig.builder()
-          .operator(sqlOperator)
-          .transform(transform)
-          .relBuilderFactory(RelFactories.LOGICAL_BUILDER)
-          .description("SimplePredicateTransform")
-          .operandSupplier(b0 -> b0.operand(LogicalFilter.class).anyInputs())
-          .build();
-    }
-
-    abstract SqlOperator getOperator();
-
-    abstract Transform getTransform();
+    private final RexBuilder rexBuilder;
 
     @Override
-    default SimplePredicateTransform toRule() {
-      return new SimplePredicateTransform(getOperator(), getTransform(), this);
+    public RexNode visitCall(RexCall call) {
+      if (isPredicateOfOperator(call)) {
+        var transformed = transform.transform(rexBuilder, call);
+        if (!transformed.equals(call)) {
+          return transformed;
+        }
+      }
+
+      return super.visitCall(call);
+    }
+
+    private boolean isPredicateOfOperator(RexCall call) {
+      if (call.getType().getSqlTypeName() != SqlTypeName.BOOLEAN) {
+        return false;
+      }
+
+      return call.getOperands().stream()
+          .anyMatch(
+              operand ->
+                  operand instanceof RexCall operandCall
+                      && operandCall.getOperator().equals(operator));
     }
   }
 }

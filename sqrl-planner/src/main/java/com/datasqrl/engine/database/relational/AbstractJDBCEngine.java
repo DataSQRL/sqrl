@@ -32,6 +32,8 @@ import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.dag.plan.MaterializationStagePlan;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
 import com.datasqrl.server.jdbc.DatabaseType;
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -46,6 +48,7 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.sql.SqlOperator;
 
 /**
  * This is an abstract engine implementation that provides shared functionalities for
@@ -60,6 +63,11 @@ public abstract class AbstractJDBCEngine extends ExecutionEngine.Base implements
   @Getter protected final EngineConfig engineConfig;
   protected final Optional<ConnectorConf> connector;
 
+  // A statement factory loads the dialect's rewrites when it is created, so the function checks of
+  // the DAG planning share one
+  private final Supplier<JdbcStatementFactory> functionCheckFactory =
+      Suppliers.memoize(this::getStatementFactory);
+
   public AbstractJDBCEngine(
       @NonNull String name,
       @NonNull EngineType type,
@@ -72,6 +80,11 @@ public abstract class AbstractJDBCEngine extends ExecutionEngine.Base implements
   }
 
   public abstract JdbcStatementFactory getStatementFactory();
+
+  @Override
+  public boolean supportsFunction(SqlOperator operator) {
+    return functionCheckFactory.get().supportsFunction(operator);
+  }
 
   protected abstract JdbcDialect getDialect();
 

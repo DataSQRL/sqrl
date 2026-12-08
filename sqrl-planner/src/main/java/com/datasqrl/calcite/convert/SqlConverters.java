@@ -16,7 +16,9 @@
 package com.datasqrl.calcite.convert;
 
 import com.datasqrl.calcite.Dialect;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.sql.SqlDialect;
 import org.apache.calcite.sql.SqlIdentifier;
@@ -50,4 +52,20 @@ public interface SqlConverters {
   SqlDialect getCalciteSqlDialect();
 
   Dialect getDialect();
+
+  /**
+   * Converts the query of a table function whose parameters are the first {@code parameterCount}
+   * positional parameters. The converter may bind a function parameter to more positional
+   * parameters after these, which {@link ConvertedQuery#parameterMap} then lists.
+   */
+  default ConvertedQuery convertQuery(
+      RelNode relNode, Map<String, SqlIdentifier> tableNameMapping, int parameterCount) {
+    return new ConvertedQuery(convert(relNode, tableNameMapping), Optional.empty());
+  }
+
+  /**
+   * A query's SQL node and, if the SQL has more positional parameters than the function, the index
+   * of the function parameter that each positional parameter binds.
+   */
+  record ConvertedQuery(SqlNode sqlNode, Optional<List<Integer>> parameterMap) {}
 }
