@@ -3089,10 +3089,11 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 | `memory-limit`                 | **string**  | -                | Sets DuckDB's `memory_limit`, for example `"8GB"`                                                                                                                                                                                                                                                                                                      |
 | `temp-directory`               | **string**  | `sqrl-duckdb` in the JVM temp directory | Directory DuckDB writes spill files to when a query needs more than `memory-limit`. Must be writable. The server image default is `/tmp/sqrl-duckdb`                                                                                                                                                                                                   |
 | `max-temp-directory-size`      | **string**  | `"4GB"`          | Disk space DuckDB may use for spill files. A query that needs more fails with an Out of Memory error                                                                                                                                                                                                                                                   |
-| `use-disk-cache`               | **boolean** | `false`          | Loads the `cache_httpfs` extension (requires `DUCKDB_EXTENSIONS_DIR`, see below). New Iceberg commits then reach the server late, see the usage notes                                                                                                                                                                                                  |
-| `use-version-guessing`         | **boolean** | `false`          | Sets `unsafe_enable_version_guessing` flag to be able to read uncommitted data (requires `DUCKDB_EXTENSIONS_DIR`, see below)                                                                                                                                                                                                                           |
-| `use-credential-chain`         | **boolean** | `false`          | Loads the `aws` extension and creates an S3 secret from the AWS credential provider chain: environment variables, profiles, or the EKS IRSA web-identity token. DuckDB refreshes the credentials when S3 rejects them as expired and retries the request (with `pool-size` above 1, see the usage notes). Requires `DUCKDB_EXTENSIONS_DIR`             |
+| `use-disk-cache`               | **boolean** | `false`          | Loads the `cache_httpfs` extension (requires `DUCKDB_EXTENSIONS_DIR`, see below). New Iceberg commits to tables that are read with `iceberg_scan` then reach the server late, see the usage notes                                                                                                                                                                                                  |
+| `use-version-guessing`         | **boolean** | `false`          | Sets `unsafe_enable_version_guessing`, so `iceberg_scan` picks the metadata file with the highest version in a table directory without a `version-hint.text`. That file can be one the catalog did not commit. Only for catalogs DuckDB cannot attach, see Catalogs below (requires `DUCKDB_EXTENSIONS_DIR`, see below)   |
+| `use-credential-chain`         | **boolean** | `false`          | Loads the `aws` extension and creates an S3 secret from the AWS credential provider chain: environment variables, profiles, or the EKS IRSA web-identity token. DuckDB refreshes the credentials when S3 rejects them as expired and retries the request (with `pool-size` above 1, see the usage notes). The compiler turns it on for an AWS Glue catalog. Requires `DUCKDB_EXTENSIONS_DIR`             |
 | `s3-endpoint`                  | **string**  | -                | URL of an S3-compatible store such as S3Mock, for example `"http://localhost:9090"`. The `use-credential-chain` secret then uses this endpoint with path-style URLs, and with SSL for `https` URLs. Requires `use-credential-chain`                                                                                                                    |
+| `max-table-staleness`          | **string**  | -                | How long DuckDB reuses the table metadata it got from an attached Iceberg catalog, as a DuckDB interval such as `"5 seconds"`. Unset, DuckDB asks the catalog on every query. See Catalogs below   |
 | `scan-cte-cardinality-divisor` | **integer** | `1`              | Controls when a query that scans the same Iceberg table multiple times reads it once into a shared CTE. The scan is shared when the number of scans exceeds `max((log2(row count) - 20) / divisor, 1)`; a larger divisor shares scans more eagerly. Requires a known row count (estimated or set via the `row_count` hint). Must be a positive integer |
 
 #### Example Configuration
@@ -3112,7 +3113,39 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 
 > **Note**
 >
-> The DataSQRL server only loads DuckDB extensions (`iceberg`, `httpfs`, `aws`, and `cache_httpfs`) and applies `use-version-guessing` and `use-credential-chain` when the `DUCKDB_EXTENSIONS_DIR` environment variable points to a directory with the preinstalled extensions. The official `datasqrl/cmd` and `datasqrl/sqrl-server` Docker images set it. When running the server elsewhere without it, the server logs a warning and silently skips these settings.
+> The DataSQRL server only loads DuckDB extensions (`iceberg`, `httpfs`, `aws`, and `cache_httpfs`) and applies `use-version-guessing` and `use-credential-chain` when the `DUCKDB_EXTENSIONS_DIR` environment variable points to a directory with the preinstalled extensions. The official `datasqrl/cmd` and `datasqrl/sqrl-server` Docker images set it. When running the server elsewhere without it, the server logs a warning and silently skips these settings. A server that has to attach an Iceberg catalog fails to start instead.
+
+#### Catalogs
+
+How DuckDB reads an Iceberg table depends on the catalog of the `iceberg` connector:
+
+| Catalog                     | Connector options                                                                                                                                       | Read                                                                                              |
+|-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| AWS Glue                    | `catalog-impl` is `org.apache.iceberg.aws.glue.GlueCatalog`                                                                                             | Through the attached catalog, as `<catalog-name>.<catalog-database>.<catalog-table>`              |
+| REST without authentication | `catalog-type` is `rest` or `catalog-impl` is `org.apache.iceberg.rest.RESTCatalog`, with a `uri` and none of the authentication options listed below   | Through the attached catalog, as `<catalog-name>.<catalog-database>.<catalog-table>`              |
+| Hadoop                      | `catalog-type` is `hadoop`, `catalog-impl` is `org.apache.iceberg.hadoop.HadoopCatalog`, or neither `catalog-type` nor `catalog-impl` is set            | `iceberg_scan('<warehouse>/<catalog-database>/<catalog-table>')`, the catalog's `version-hint.text` names the metadata file |
+| Any other                   | For example `catalog-type: hive`, a JDBC or Nessie `catalog-impl`, or a REST catalog with authentication                                               | `iceberg_scan('<warehouse>/<catalog-database>/<catalog-table>')` with `use-version-guessing`. The compiler prints a warning |
+
+For a Glue or REST catalog the server runs an `ATTACH` when it starts, under the connector's `catalog-name` (`default_catalog` unless set). DuckDB then asks the catalog for the table's current metadata file on each query, so a commit shows up on the next query and the table can be at any location. These catalogs need no `use-version-guessing`. DuckDB reads the data files with the credentials of the server, not with credentials the catalog hands out.
+
+A REST catalog counts as authenticated when the connector sets `credential`, `token`, `oauth2-server-uri` or a `header.*` option, sets `rest.sigv4-enabled` to anything but `false`, or sets `rest.auth.type` to anything but `none`.
+
+Glue:
+
+- The compiler turns on `use-credential-chain`, because the `ATTACH` signs its requests with that secret. The `pool-size` note below applies
+- DuckDB renews the credentials for Glue requests every 300 seconds, not when Glue rejects them. Credentials that expire before the next renewal make queries fail with a 403 until then
+- The catalog is the one of the AWS account in `glue.id`, or of the server's own account when the connector does not set it. The region is `client.region`, or else `AWS_REGION` or `AWS_DEFAULT_REGION` of the server
+- DuckDB calls the Glue Iceberg REST endpoint, `glue.<region>.amazonaws.com/iceberg`. It does not use the connector's `glue.endpoint`
+- The server's role needs `glue:GetCatalog` on the catalog, `glue:GetTable` on the catalog, the database and the tables, and `s3:GetObject` on the table files
+- A database that Lake Formation governs also needs `lakeformation:GetDataAccess` for the server's role, Lake Formation grants on the tables, the account setting `AllowFullTableExternalDataAccess`, and the table location registered with an IAM role instead of the service-linked role
+
+Both:
+
+- The server fails to start when the `ATTACH` fails: the catalog does not answer, the server has no region for Glue, or its role lacks `glue:GetCatalog` (`Forbidden_403` on `/iceberg/v1/config`)
+- When the catalog stops answering later, the server keeps running. In a test with a catalog that answered 503, each query waited about 66 seconds before it failed, and with `pool-size` 1 the other queries waited behind it. Queries worked again once the catalog answered, without a restart
+- `catalog-name` must not be `memory`, `system`, `temp` or `main`, which DuckDB keeps for its own catalogs. With a file `url` it must also differ from the file's base name, `lake` for `jdbc:duckdb:/data/lake.duckdb`, or the server fails to start
+- A REST catalog can treat names as case-sensitive. DuckDB sends `catalog-database` and `catalog-table` as the connector has them
+- `max-table-staleness` lets DuckDB reuse what the catalog returned for a table for that long, which saves one catalog request per table and query. A commit then shows up after up to that time
 
 #### Usage Notes
 
@@ -3122,7 +3155,7 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 - Supports both in-memory and persistent database modes
 - Perfect for prototyping before deploying to cloud query engines like Snowflake
 - Lightweight alternative to larger analytical databases
-- With `use-disk-cache`, the server does not see new Iceberg commits right away. With `use-version-guessing`, a commit shows up when the cached folder listing expires, after up to 30 minutes. A table with a `version-hint.text` on S3 stays on the snapshot the server read first for as long as the hint file is in the extension's cache directory, `/tmp/duckdb_cache_httpfs_cache`
+- With `use-disk-cache`, the server does not see new Iceberg commits to tables that it reads with `iceberg_scan` right away. Tables of an attached catalog are not affected: a commit shows up on the next query. With `use-version-guessing`, a commit shows up when the cached folder listing expires, after up to 30 minutes. A table with a `version-hint.text` on S3 stays on the snapshot the server read first for as long as the hint file is in the extension's cache directory, `/tmp/duckdb_cache_httpfs_cache`
 - With `use-credential-chain`, the server fails to start if the chain finds no credentials
 - `pool-size` is 1 by default because of a DuckDB bug, [duckdb-httpfs#462](https://github.com/duckdb/duckdb-httpfs/issues/462): with `use-credential-chain` and a `pool-size` above 1, queries can fail when the AWS credentials expire, which happens once per credential lifetime (an hour by default with EKS IRSA). Every query that gets the expiry error from S3 refreshes the secret, but only one refresh can win: the others fail with `Exception thrown while trying to refresh secret "sqrl_s3_credential_chain"` and `Catalog write-write conflict on alter with "sqrl_s3_credential_chain"`. In a test with four simultaneous queries, three failed at each expiry. The winning query stores the new credentials when it finishes, so requests that start after that work, and a request retried before then fails again. If you raise `pool-size` with `use-credential-chain`, retry failed requests after a delay. Without `use-credential-chain`, DuckDB does not refresh credentials and a higher `pool-size` does not hit this bug. [duckdb#24804](https://github.com/duckdb/duckdb/pull/24804) proposes a fix
 - Without `use-credential-chain`, DuckDB 2.0 still signs S3 requests with AWS credentials it finds in the environment, but never refreshes them
@@ -5352,6 +5385,19 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 | 0.13.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 18+ <br /> 18 tested | 0.8.0    | 1.12+ <br /> 1.12.0 tested | 4+ <br /> 4.2.0 tested |
 
 ## Upgrade Notes
+
+### Upgrading from 0.12
+
+DataSQRL 0.13 reads the Iceberg tables of an AWS Glue catalog, and of a REST catalog without authentication, through the catalog: the DuckDB engine attaches it when the server starts. 0.12 read each table with `iceberg_scan` from its directory under `warehouse`. See [Catalogs](https://docs.datasqrl.com/docs/main/configuration-engine/iceberg-query.md#catalogs) for which catalogs DuckDB attaches.
+
+After the upgrade, a server that reads one of these catalogs with DuckDB needs:
+
+- `DUCKDB_EXTENSIONS_DIR` pointing to the DuckDB extensions, as in the official images. Without it, 0.12 logged a warning and started.
+- A connection to the catalog: the connector's `uri` for REST, `glue.<region>.amazonaws.com/iceberg` for Glue.
+- For Glue, a region: the connector's `client.region`, or `AWS_REGION` or `AWS_DEFAULT_REGION` of the server.
+- For Glue, `glue:GetCatalog` on the catalog and `glue:GetTable` on the catalog, the database and the tables for the server's role. A database that Lake Formation governs needs more, see [Catalogs](https://docs.datasqrl.com/docs/main/configuration-engine/iceberg-query.md#catalogs).
+
+Without the extensions, the catalog, the Glue region or `glue:GetCatalog`, the server fails to start. For a Glue catalog the compiler now turns on `use-credential-chain`, and neither catalog needs `use-version-guessing` any more.
 
 ### Upgrading from 0.11
 
