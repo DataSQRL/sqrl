@@ -46,9 +46,9 @@ public final class JBangJars {
   /**
    * The format of the JBang JARs that this version builds. Increase it when a change to how the
    * JARs are built must replace the cached ones, which their script digests alone would not. Format
-   * 2 leaves out the provided dependencies, see {@link com.datasqrl.util.JBangRunner#buildJar}.
+   * 3 also leaves out Iceberg, see {@link com.datasqrl.util.JBangRunner#buildJar}.
    */
-  public static final String JBANG_JAR_FORMAT_VERSION = "2";
+  public static final String JBANG_JAR_FORMAT_VERSION = "3";
 
   /** The name of a cached JBang JAR, and of the JBang JAR of the project in the lib directory. */
   static final String JBANG_JAR_NAME = "jbang-udfs.jar";

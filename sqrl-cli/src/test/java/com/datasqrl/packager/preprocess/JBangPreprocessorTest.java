@@ -51,6 +51,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -150,13 +153,15 @@ class JBangPreprocessorTest {
     verifyExportedFiles(javaFile);
   }
 
-  @Test
-  void givenJbangJarWithMatchingFileHashInOlderFormat_whenProcess_thenExportsJar()
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "2")
+  void givenJbangJarWithMatchingFileHashInOlderFormat_whenProcess_thenExportsJar(String format)
       throws IOException {
     var content = validScalarFunctionContent();
     var javaFile = createJavaFile("TestClass.java", content);
-    // JARs built before the format was introduced bundle the provided dependencies
-    createJbangJar("SimpleUDF", sha256Hash(content), null);
+    // JARs in older formats bundle what is provided now, e.g. format 2 bundles Iceberg
+    createJbangJar("SimpleUDF", sha256Hash(content), format);
 
     underTest.process(javaFile, context);
     underTest.complete();

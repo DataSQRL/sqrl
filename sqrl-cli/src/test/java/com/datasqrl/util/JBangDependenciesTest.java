@@ -24,6 +24,8 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class JBangDependenciesTest {
 
@@ -95,44 +97,21 @@ class JBangDependenciesTest {
     assertThat(tempDir.resolve(BUNDLED_DEPENDENCIES_SCRIPT)).doesNotExist();
   }
 
-  @Test
-  void givenJarsInLocalMavenRepository_whenIsProvided_thenOnlyListedArtifactsAre() {
-    var repository = tempDir.resolve("repository");
-
-    assertThat(
-            JBangDependencies.isProvided(
-                repository.resolve(
-                    "org/apache/flink/flink-table-common/2.3.0/flink-table-common-2.3.0.jar")))
-        .isTrue();
-    assertThat(
-            JBangDependencies.isProvided(
-                repository.resolve(
-                    "org/apache/iceberg/iceberg-flink-runtime-2.3/1.12.0/"
-                        + "iceberg-flink-runtime-2.3-1.12.0.jar")))
-        .isTrue();
-    assertThat(
-            JBangDependencies.isProvided(
-                repository.resolve(
-                    "org/apache/iceberg/iceberg-aws-bundle/1.12.0/iceberg-aws-bundle-1.12.0.jar")))
-        .isTrue();
-    assertThat(
-            JBangDependencies.isProvided(
-                repository.resolve(
-                    "org/apache/iceberg/iceberg-core/1.12.0/iceberg-core-1.12.0.jar")))
-        .isFalse();
-    assertThat(
-            JBangDependencies.isProvided(
-                repository.resolve(
-                    "org/apache/flink/flink-shaded-guava/33.4.0-jre-20.0/"
-                        + "flink-shaded-guava-33.4.0-jre-20.0.jar")))
-        .isFalse();
-    assertThat(
-            JBangDependencies.isProvided(
-                repository.resolve(
-                    "org/apache/commons/commons-lang3/3.18.0/commons-lang3-3.18.0.jar")))
-        .isFalse();
-    assertThat(JBangDependencies.isProvided(tempDir.resolve("flink-table-common-2.3.0.jar")))
-        .isFalse();
+  @ParameterizedTest
+  @CsvSource(
+      textBlock =
+          """
+          repository/org/apache/flink/flink-table-common/2.3.0/flink-table-common-2.3.0.jar, true
+          repository/org/apache/iceberg/iceberg-flink-runtime-2.3/1.12.0/iceberg-flink-runtime-2.3-1.12.0.jar, true
+          repository/org/apache/iceberg/iceberg-aws-bundle/1.12.0/iceberg-aws-bundle-1.12.0.jar, true
+          repository/org/apache/iceberg/iceberg-core/1.12.0/iceberg-core-1.12.0.jar, false
+          repository/org/apache/flink/flink-shaded-guava/33.4.0-jre-20.0/flink-shaded-guava-33.4.0-jre-20.0.jar, false
+          repository/org/apache/commons/commons-lang3/3.18.0/commons-lang3-3.18.0.jar, false
+          flink-table-common-2.3.0.jar, false
+          """)
+  void givenJarsInLocalMavenRepository_whenIsProvided_thenTrueOnlyForProvidedArtifacts(
+      String jar, boolean provided) {
+    assertThat(JBangDependencies.isProvided(tempDir.resolve(jar))).isEqualTo(provided);
   }
 
   private Path script(String fileName, String content) throws IOException {

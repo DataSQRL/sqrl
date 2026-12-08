@@ -29,13 +29,13 @@ import lombok.NoArgsConstructor;
 
 /**
  * Splits the dependencies that JBang UDF scripts declare with {@code //DEPS} into the provided
- * ones, which the Flink runtime ships, and the ones that the JBang JAR bundles.
+ * ones, the Flink and Iceberg artifacts that the runtime ships, and the ones the JBang JAR bundles.
  *
  * <p>JBang has no provided scope (<a
  * href="https://github.com/jbangdev/jbang/issues/1749">jbangdev/jbang#1749</a>), so a script
- * declares Flink like any other dependency to compile against it. The JBang JAR only bundles what
- * the other dependencies resolve to, which leaves out the provided ones and everything that only
- * they pull in.
+ * declares Flink and Iceberg like any other dependency to compile against them. The JBang JAR only
+ * bundles what the other dependencies resolve to, which leaves out the provided ones and everything
+ * that only they pull in.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class JBangDependencies {
