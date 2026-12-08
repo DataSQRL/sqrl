@@ -59,6 +59,8 @@ public abstract class AbstractQueryExecutionContext<C extends ServerContext>
         paramSqlType = Optional.of(argParam.getSqlType());
       } else if (param instanceof RootGraphQLModel.ParentParameter parentParam) {
         paramSqlType = Optional.ofNullable(parentParam.getSqlType());
+      } else if (param instanceof RootGraphQLModel.MetadataParameter metadataParam) {
+        paramSqlType = Optional.ofNullable(metadataParam.getSqlType());
       } else {
         paramSqlType = Optional.empty();
       }

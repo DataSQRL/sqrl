@@ -785,7 +785,8 @@ END
                     "metadataType" : "AUTH",
                     "name" : "is_admin",
                     "required" : true
-                  }
+                  },
+                  "sqlType" : "BOOLEAN"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",

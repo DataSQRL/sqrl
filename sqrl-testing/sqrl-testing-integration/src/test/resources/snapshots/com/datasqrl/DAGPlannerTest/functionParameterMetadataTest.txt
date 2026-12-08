@@ -395,7 +395,8 @@ END
                     "metadataType" : "AUTH",
                     "name" : "userid",
                     "required" : true
-                  }
+                  },
+                  "sqlType" : "BIGINT"
                 },
                 {
                   "type" : "arg",
@@ -451,7 +452,8 @@ END
                 "metadataType" : "AUTH",
                 "name" : "userid",
                 "required" : true
-              }
+              },
+              "sqlType" : "BIGINT"
             }
           }
         }

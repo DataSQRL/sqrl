@@ -60,12 +60,26 @@ public final class SqlTypeConverter {
     };
   }
 
-  /** Converts a JSON-compatible parameter value to the Java type expected for the SQL type. */
+  /**
+   * Converts a JSON-compatible parameter value to the Java type expected for the SQL type.
+   *
+   * @throws IllegalArgumentException when the value can't be read as the SQL type, like the claim
+   *     "text" for a BIGINT parameter
+   */
   public static Object convert(Object value, String sqlTypeName) {
     if (value == null || sqlTypeName == null) {
       return value;
     }
 
+    try {
+      return convertValue(value, sqlTypeName);
+    } catch (NumberFormatException | DateTimeParseException e) {
+      throw new IllegalArgumentException(
+          "Value [%s] can not be converted to %s".formatted(value, sqlTypeName), e);
+    }
+  }
+
+  private static Object convertValue(Object value, String sqlTypeName) {
     return switch (sqlTypeName) {
       case "INTEGER" -> number(value).intValue();
       case "BIGINT" -> number(value).longValue();

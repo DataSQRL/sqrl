@@ -48,3 +48,10 @@ AuthNestedArrayClaimMyTable(vals ARRAY<BIGINT> NOT NULL METADATA FROM 'auth.org.
       FROM MyTable t
      WHERE array_contains(cast(:vals as ARRAY<BIGINT>), t.val)
      ORDER BY t.val ASC;
+
+/* Reads the numeric claim "val" as a string, which the server converts to the declared type. */
+AuthStringValMyTable(val STRING NOT NULL METADATA FROM 'auth.val') :=
+    SELECT t.*
+      FROM MyTable t
+     WHERE t.val = CAST(:val AS BIGINT)
+     ORDER BY t.val ASC;

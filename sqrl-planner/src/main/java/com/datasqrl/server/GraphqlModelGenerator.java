@@ -259,7 +259,8 @@ public class GraphqlModelGenerator extends GraphqlSchemaWalker {
     }
 
     if (sqrlParam.isMetadata()) {
-      return new MetadataParameter(sqrlParam.getMetadata().get());
+      return new MetadataParameter(
+          sqrlParam.getMetadata().get(), sqrlParam.getRelDataType().getSqlTypeName().getName());
     }
 
     if (sqrlParam.isFunction()) {

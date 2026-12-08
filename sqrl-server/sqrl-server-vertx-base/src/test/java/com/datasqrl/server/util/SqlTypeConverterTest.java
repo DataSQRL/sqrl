@@ -16,6 +16,7 @@
 package com.datasqrl.server.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -35,6 +36,26 @@ class SqlTypeConverterTest {
   void givenRegisteredSqlType_whenConverting_thenReturnsExpectedJavaValue(
       String sqlType, Object value, Object expected) {
     assertThat(SqlTypeConverter.convert(value, sqlType)).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @MethodSource("unreadableValues")
+  void givenUnreadableValue_whenConverting_thenNamesValueAndSqlType(
+      String sqlType, Object value, String expectedMessage) {
+    assertThatThrownBy(() -> SqlTypeConverter.convert(value, sqlType))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(expectedMessage);
+  }
+
+  private static Stream<Arguments> unreadableValues() {
+    return Stream.of(
+        Arguments.of("BIGINT", "text", "Value [text] can not be converted to BIGINT"),
+        Arguments.of("DECIMAL", "1,5", "Value [1,5] can not be converted to DECIMAL"),
+        Arguments.of("DATE", "2025-13-01", "Value [2025-13-01] can not be converted to DATE"),
+        Arguments.of(
+            "TIMESTAMP_WITH_LOCAL_TIME_ZONE",
+            "yesterday",
+            "Value [yesterday] can not be converted to TIMESTAMP_WITH_LOCAL_TIME_ZONE"));
   }
 
   private static Stream<Arguments> scalarValues() {

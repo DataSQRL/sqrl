@@ -333,7 +333,8 @@ CREATE TABLE IF NOT EXISTS "RequestCount" ("n" BIGINT NOT NULL, "__pk_hash" INTE
                     "metadataType" : "AUTH",
                     "name" : "sub",
                     "required" : true
-                  }
+                  },
+                  "sqlType" : "VARCHAR"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",
