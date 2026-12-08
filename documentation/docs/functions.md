@@ -89,7 +89,7 @@ For example, create `usrlib/MyScalarFunction.java`:
 
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//DEPS org.apache.flink:flink-table-common:2.3.0
+//DEPS org.apache.flink:flink-table-common:2.3.1
 
 import org.apache.flink.table.functions.ScalarFunction;
 
@@ -116,7 +116,7 @@ Use the Flink version supported by the DataSQRL release:
 
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//DEPS org.apache.flink:flink-table-common:2.3.0
+//DEPS org.apache.flink:flink-table-common:2.3.1
 //DEPS org.apache.commons:commons-text:1.12.0
 
 import org.apache.commons.text.WordUtils;
