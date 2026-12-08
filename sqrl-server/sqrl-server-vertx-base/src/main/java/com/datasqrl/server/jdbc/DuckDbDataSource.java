@@ -35,17 +35,26 @@ import org.duckdb.DuckDBConnection;
  */
 public final class DuckDbDataSource implements DataSource, AutoCloseable {
 
+  /**
+   * Data sources with the same file url open one database, and the server creates them at the same
+   * time. Their init SQL must not overlap: of two {@code ATTACH IF NOT EXISTS} or two {@code CREATE
+   * OR REPLACE SECRET} of one name that run at once, one fails.
+   */
+  private static final Object INIT_LOCK = new Object();
+
   private final DuckDBConnection root;
   private final ReentrantLock lock = new ReentrantLock();
   private boolean closed;
 
   public DuckDbDataSource(String jdbcUrl, String initSql) throws SQLException {
-    root = DriverManager.getConnection(jdbcUrl).unwrap(DuckDBConnection.class);
-    try (var stmt = root.createStatement()) {
-      stmt.execute(initSql);
-    } catch (SQLException e) {
-      root.close();
-      throw e;
+    synchronized (INIT_LOCK) {
+      root = DriverManager.getConnection(jdbcUrl).unwrap(DuckDBConnection.class);
+      try (var stmt = root.createStatement()) {
+        stmt.execute(initSql);
+      } catch (SQLException e) {
+        root.close();
+        throw e;
+      }
     }
   }
 

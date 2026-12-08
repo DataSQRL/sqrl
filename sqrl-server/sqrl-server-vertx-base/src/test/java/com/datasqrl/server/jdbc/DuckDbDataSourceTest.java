@@ -21,6 +21,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -30,6 +32,12 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 class DuckDbDataSourceTest {
+
+  private static final String ATTACH_CATALOG =
+      "ATTACH IF NOT EXISTS ':memory:' AS \"default_catalog\"";
+
+  private static final String COUNT_CATALOGS =
+      "SELECT count(*) FROM duckdb_databases() WHERE database_name = 'default_catalog'";
 
   @Test
   @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -88,14 +96,49 @@ class DuckDbDataSourceTest {
     // The server opens a data source per API version. With a file url they open one database, so
     // the init SQL runs on it again and its ATTACH must not fail on the alias the first run added
     var url = "jdbc:duckdb:" + tmp.resolve("sqrl.duckdb");
-    var initSql = "ATTACH IF NOT EXISTS ':memory:' AS \"default_catalog\"";
-    var countCatalogs =
-        "SELECT count(*) FROM duckdb_databases() WHERE database_name = 'default_catalog'";
 
-    try (var first = new DuckDbDataSource(url, initSql);
-        var second = new DuckDbDataSource(url, initSql)) {
-      assertThat(queryString(first, countCatalogs)).isEqualTo("1");
-      assertThat(queryString(second, countCatalogs)).isEqualTo("1");
+    try (var first = new DuckDbDataSource(url, ATTACH_CATALOG);
+        var second = new DuckDbDataSource(url, ATTACH_CATALOG)) {
+      assertThat(queryString(first, COUNT_CATALOGS)).isEqualTo("1");
+      assertThat(queryString(second, COUNT_CATALOGS)).isEqualTo("1");
+    }
+  }
+
+  @Test
+  @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void givenFileUrl_whenEightDataSourcesRunTheSameAttachAtOnce_thenAllSeeTheCatalog(
+      @TempDir Path tmp) throws Exception {
+    // The server opens the data sources of its API versions at the same time, each on its own
+    // thread. Two ATTACH IF NOT EXISTS that overlap on one database both find the alias missing,
+    // and the second one fails. Eight unguarded threads overlap in about one round of three, hence
+    // the rounds, each on a new database file
+    var executor = Executors.newFixedThreadPool(8);
+    try {
+      for (var round = 0; round < 25; round++) {
+        var url = "jdbc:duckdb:" + tmp.resolve("sqrl-" + round + ".duckdb");
+        var allReady = new CyclicBarrier(8);
+        var opened = Collections.synchronizedList(new ArrayList<DuckDbDataSource>());
+        Callable<Void> open =
+            () -> {
+              allReady.await();
+              opened.add(new DuckDbDataSource(url, ATTACH_CATALOG));
+              return null;
+            };
+        try {
+          for (var result : executor.invokeAll(Collections.nCopies(8, open))) {
+            result.get();
+          }
+          for (var ds : opened) {
+            assertThat(queryString(ds, COUNT_CATALOGS)).isEqualTo("1");
+          }
+        } finally {
+          for (var ds : opened) {
+            ds.close();
+          }
+        }
+      }
+    } finally {
+      executor.shutdownNow();
     }
   }
 
