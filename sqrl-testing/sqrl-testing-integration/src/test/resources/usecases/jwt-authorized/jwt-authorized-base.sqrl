@@ -55,3 +55,10 @@ AuthStringValMyTable(val STRING NOT NULL METADATA FROM 'auth.val') :=
       FROM MyTable t
      WHERE t.val = CAST(:val AS BIGINT)
      ORDER BY t.val ASC;
+
+/* Reads the claim "blocked" as a BOOLEAN, which takes the strings that Flink casts to BOOLEAN. */
+AuthNotBlockedMyTable(blocked BOOLEAN NOT NULL METADATA FROM 'auth.blocked') :=
+    SELECT t.*
+      FROM MyTable t
+     WHERE NOT :blocked
+     ORDER BY t.val ASC;
