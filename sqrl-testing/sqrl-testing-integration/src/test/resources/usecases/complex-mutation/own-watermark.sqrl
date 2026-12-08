@@ -1,0 +1,15 @@
+/*+engine(kafka), no_query */
+CREATE TABLE InputTable (
+    userid INT NOT NULL,
+    tokens BIGINT NOT NULL,
+    event_time TIMESTAMP_LTZ(3) METADATA FROM 'timestamp',
+    WATERMARK FOR event_time AS SOURCE_WATERMARK()
+);
+
+UserTokens :=
+  SELECT userid,
+         SUM(tokens) AS total_tokens,
+         window_end,
+         window_time
+  FROM TABLE(TUMBLE(TABLE InputTable, DESCRIPTOR(event_time), INTERVAL '1' SECOND))
+  GROUP BY userid, window_start, window_end, window_time;

@@ -1,0 +1,859 @@
+>>>pipeline_explain.txt
+=== Clicks
+ID:          default_catalog.default_database.Clicks
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   click_time
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - url: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - click_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Clicks__base
+Plan:
+LogicalWatermarkAssigner(rowtime=[click_time], watermark=[SOURCE_WATERMARK()])
+  LogicalProject(url=[$0], click_time=[CAST($1):TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL])
+    LogicalTableScan(table=[[default_catalog, default_database, Clicks, metadata=[timestamp]]])
+SQL:
+CREATE TABLE `Clicks` (
+  `url` STRING NOT NULL,
+  `click_time` TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+  WATERMARK FOR `click_time` AS `SOURCE_WATERMARK`()
+)
+WITH (
+  'connector' = 'kafka-safe',
+  'format' = 'flexible-json',
+  'properties.bootstrap.servers' = 'localhost:9092',
+  'properties.group.id' = 'clicks-group',
+  'scan.startup.mode' = 'earliest-offset',
+  'topic' = 'clicks'
+)
+--- physical ---
+Table Clicks_1 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== ClicksPerMinute
+ID:          default_catalog.default_database.ClicksPerMinute
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   window_time
+Row count:   ~7e7
+--- definition ---
+Schema:
+ - url: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - window_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+ - clicks: BIGINT NOT NULL
+Inputs:
+ - default_catalog.default_database.Clicks
+Annotations:
+ - features: STREAM_WINDOW_AGGREGATION (feature)
+Plan:
+LogicalProject(url=[$0], window_time=[$3], clicks=[$4])
+  LogicalAggregate(group=[{0, 1, 2, 3}], clicks=[COUNT()])
+    LogicalProject(url=[$0], window_start=[$2], window_end=[$3], window_time=[$4])
+      LogicalTableFunctionScan(invocation=[TUMBLE(TABLE(#0), DESCRIPTOR('click_time'), 60000:INTERVAL MINUTE)], rowType=[RecordType(VARCHAR(2147483647) url, TIMESTAMP_LTZ(3) *ROWTIME* click_time, TIMESTAMP(3) window_start, TIMESTAMP(3) window_end, TIMESTAMP_LTZ(3) *ROWTIME* window_time)])
+        LogicalProject(url=[$0], click_time=[$1])
+          LogicalTableScan(table=[[default_catalog, default_database, Clicks]])
+SQL:
+CREATE VIEW `ClicksPerMinute` AS  SELECT url, window_time, COUNT(*) AS clicks
+                   FROM TABLE(TUMBLE(TABLE Clicks, DESCRIPTOR(click_time), INTERVAL '1' MINUTE))
+                   GROUP BY url, window_start, window_end, window_time;
+--- physical ---
+Table ClicksPerMinute_2 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== Events
+ID:          default_catalog.default_database.Events
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   event_time
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - payload: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Events__base
+Plan:
+LogicalWatermarkAssigner(rowtime=[event_time], watermark=[SOURCE_WATERMARK()])
+  LogicalProject(payload=[$0], event_time=[CAST($1):TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL])
+    LogicalTableScan(table=[[default_catalog, default_database, Events, metadata=[timestamp]]])
+SQL:
+CREATE TABLE `Events` (
+  `payload` STRING NOT NULL,
+  `event_time` TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+  WATERMARK FOR `event_time` AS `SOURCE_WATERMARK`()
+)
+WITH (
+  'connector' = 'kafka-safe',
+  'flexible-json.timestamp-format.standard' = 'ISO-8601',
+  'format' = 'flexible-json',
+  'properties.auto.offset.reset' = 'earliest',
+  'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_SERVERS}',
+  'properties.compression.type' = 'zstd',
+  'properties.group.id' = '${KAFKA_GROUP_ID}',
+  'topic' = 'kafka-mutation-Events'
+)
+--- physical ---
+Table Events_3 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== Users
+ID:          default_catalog.default_database.Users
+Type:        state
+Stage:       flink
+Primary key: user_id
+Timestamp:   updated_at
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - user_id: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Users__base
+Plan:
+LogicalWatermarkAssigner(rowtime=[updated_at], watermark=[SOURCE_WATERMARK()])
+  LogicalProject(user_id=[$0], name=[$1], updated_at=[CAST($2):TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL])
+    LogicalTableScan(table=[[default_catalog, default_database, Users, metadata=[timestamp]]])
+SQL:
+CREATE TABLE `Users` (
+  `user_id` BIGINT NOT NULL,
+  `name` STRING,
+  `updated_at` TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+  PRIMARY KEY (`user_id`) NOT ENFORCED,
+  WATERMARK FOR `updated_at` AS `SOURCE_WATERMARK`()
+)
+WITH (
+  'connector' = 'upsert-kafka-safe',
+  'key.format' = 'flexible-json',
+  'properties.bootstrap.servers' = 'localhost:9092',
+  'properties.group.id' = 'users-group',
+  'topic' = 'users',
+  'value.format' = 'flexible-json'
+)
+--- physical ---
+Table Users_4 (postgres):
+ - primary key: user_id
+
+>>>flink-sql-no-functions.sql
+CREATE TABLE `Clicks` (
+  `url` STRING NOT NULL,
+  `click_time` TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+  WATERMARK FOR `click_time` AS `SOURCE_WATERMARK`()
+)
+WITH (
+  'connector' = 'kafka-safe',
+  'format' = 'flexible-json',
+  'properties.bootstrap.servers' = 'localhost:9092',
+  'properties.group.id' = 'clicks-group',
+  'scan.startup.mode' = 'earliest-offset',
+  'topic' = 'clicks'
+);
+CREATE TABLE `Users` (
+  `user_id` BIGINT NOT NULL,
+  `name` STRING,
+  `updated_at` TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+  PRIMARY KEY (`user_id`) NOT ENFORCED,
+  WATERMARK FOR `updated_at` AS `SOURCE_WATERMARK`()
+)
+WITH (
+  'connector' = 'upsert-kafka-safe',
+  'key.format' = 'flexible-json',
+  'properties.bootstrap.servers' = 'localhost:9092',
+  'properties.group.id' = 'users-group',
+  'topic' = 'users',
+  'value.format' = 'flexible-json'
+);
+CREATE TABLE `Events` (
+  `payload` STRING NOT NULL,
+  `event_time` TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+  WATERMARK FOR `event_time` AS `SOURCE_WATERMARK`()
+)
+WITH (
+  'connector' = 'kafka-safe',
+  'flexible-json.timestamp-format.standard' = 'ISO-8601',
+  'format' = 'flexible-json',
+  'properties.auto.offset.reset' = 'earliest',
+  'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_SERVERS}',
+  'properties.compression.type' = 'zstd',
+  'properties.group.id' = '${KAFKA_GROUP_ID}',
+  'topic' = 'kafka-mutation-Events'
+);
+CREATE VIEW `ClicksPerMinute`
+AS
+SELECT `url`, `window_time`, COUNT(*) AS `clicks`
+FROM TABLE(TUMBLE(TABLE `Clicks`, DESCRIPTOR(`click_time`), INTERVAL '1' MINUTE))
+GROUP BY `url`, `window_start`, `window_end`, `window_time`;
+CREATE TABLE `Clicks_1` (
+  `url` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `click_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'IGNORE',
+  'table-name' = 'Clicks_1',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `ClicksPerMinute_2` (
+  `url` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `window_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `clicks` BIGINT NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'IGNORE',
+  'table-name' = 'ClicksPerMinute_2',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `Events_3` (
+  `payload` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'IGNORE',
+  'table-name' = 'Events_3',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `Users_4` (
+  `user_id` BIGINT NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `updated_at` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  PRIMARY KEY (`user_id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'TIMESTAMP',
+  'sink.on-conflict.timestamp-column' = 'updated_at',
+  'table-name' = 'Users_4',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`Clicks_1`
+SELECT `url`, `click_time`, `hash_key`(`url`, `click_time`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`Clicks`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`ClicksPerMinute_2`
+SELECT `url`, `window_time`, `clicks`, `hash_key`(`url`, `window_time`, `clicks`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`ClicksPerMinute`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`Events_3`
+SELECT `payload`, `event_time`, `hash_key`(`payload`, `event_time`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`Events`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`Users_4`
+SELECT *
+FROM `default_catalog`.`default_database`.`Users`
+ON CONFLICT DO DEDUPLICATE
+;
+END
+>>>kafka.json
+{
+  "topics" : [
+    {
+      "topicName" : "kafka-mutation-Events",
+      "tableName" : "Events",
+      "logicalName" : "Events",
+      "format" : "flexible-json",
+      "numPartitions" : 1,
+      "replicationFactor" : 3,
+      "type" : "MUTATION",
+      "messageKeys" : [ ],
+      "messageSchema" : "",
+      "config" : { }
+    }
+  ],
+  "testRunnerTopics" : [ ]
+}
+>>>postgres.json
+{
+  "statements" : [
+    {
+      "name" : "Clicks_1",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"Clicks_1\" (\"url\" TEXT NOT NULL, \"click_time\" TIMESTAMP WITH TIME ZONE NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "url",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "click_time",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "Clicks",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "ClicksPerMinute_2",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"ClicksPerMinute_2\" (\"url\" TEXT NOT NULL, \"window_time\" TIMESTAMP WITH TIME ZONE NOT NULL, \"clicks\" BIGINT NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "url",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "window_time",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        },
+        {
+          "name" : "clicks",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "ClicksPerMinute",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "Events_3",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"Events_3\" (\"payload\" TEXT NOT NULL, \"event_time\" TIMESTAMP WITH TIME ZONE NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "payload",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "event_time",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "Events",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "Users_4",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"Users_4\" (\"user_id\" BIGINT NOT NULL, \"name\" TEXT, \"updated_at\" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY (\"user_id\"))",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        },
+        {
+          "name" : "updated_at",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        }
+      ],
+      "primaryKey" : [
+        "user_id"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "Users",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "Clicks",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"Clicks\"(\"url\", \"click_time\") AS SELECT \"url\", \"click_time\"\nFROM \"Clicks_1\"",
+      "fields" : [
+        {
+          "name" : "url",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "click_time",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "Clicks_1"
+      ]
+    },
+    {
+      "name" : "ClicksPerMinute",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"ClicksPerMinute\"(\"url\", \"window_time\", \"clicks\") AS SELECT \"url\", \"window_time\", \"clicks\"\nFROM \"ClicksPerMinute_2\"",
+      "fields" : [
+        {
+          "name" : "url",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "window_time",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        },
+        {
+          "name" : "clicks",
+          "type" : "BIGINT",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "ClicksPerMinute_2"
+      ]
+    },
+    {
+      "name" : "Events",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"Events\"(\"payload\", \"event_time\") AS SELECT \"payload\", \"event_time\"\nFROM \"Events_3\"",
+      "fields" : [
+        {
+          "name" : "payload",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "event_time",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "Events_3"
+      ]
+    },
+    {
+      "name" : "Users",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"Users\"(\"user_id\", \"name\", \"updated_at\") AS SELECT *\nFROM \"Users_4\"",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        },
+        {
+          "name" : "updated_at",
+          "type" : "TIMESTAMP WITH TIME ZONE",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "Users_4"
+      ]
+    }
+  ],
+  "standaloneExtensionStatements" : [ ]
+}
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Clicks",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"url\", \"click_time\"\nFROM \"Clicks_1\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "ClicksPerMinute",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"url\", \"window_time\", \"clicks\"\nFROM \"ClicksPerMinute_2\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Events",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"payload\", \"event_time\"\nFROM \"Events_3\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Users",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"Users_4\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        }
+      ],
+      "mutations" : [
+        {
+          "type" : "kafka",
+          "fieldName" : "Events",
+          "returnList" : false,
+          "topic" : "kafka-mutation-Events",
+          "keyColumns" : [ ],
+          "computedColumns" : {
+            "event_time" : {
+              "metadataType" : "TIMESTAMP",
+              "name" : "",
+              "required" : true
+            }
+          },
+          "transactional" : false,
+          "sinkConfig" : { }
+        }
+      ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetClicks",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Clicks($limit: Int = 10, $offset: Int = 0) {\nClicks(limit: $limit, offset: $offset) {\nurl\nclick_time\n}\n\n}",
+            "queryName" : "Clicks",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Clicks{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "url" : {
+                  "type" : "string"
+                },
+                "click_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetClicksPerMinute",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query ClicksPerMinute($limit: Int = 10, $offset: Int = 0) {\nClicksPerMinute(limit: $limit, offset: $offset) {\nurl\nwindow_time\nclicks\n}\n\n}",
+            "queryName" : "ClicksPerMinute",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/ClicksPerMinute{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "url" : {
+                  "type" : "string"
+                },
+                "window_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                },
+                "clicks" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetEvents",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Events($limit: Int = 10, $offset: Int = 0) {\nEvents(limit: $limit, offset: $offset) {\npayload\nevent_time\n}\n\n}",
+            "queryName" : "Events",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Events{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "payload" : {
+                  "type" : "string"
+                },
+                "event_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetUsers",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Users($limit: Int = 10, $offset: Int = 0) {\nUsers(limit: $limit, offset: $offset) {\nuser_id\nname\nupdated_at\n}\n\n}",
+            "queryName" : "Users",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Users{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "user_id" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "updated_at" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "AddEvents",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "payload" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "payload"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "mutation Events($payload: String!) {\nEvents(event: { payload: $payload }) {\npayload\nevent_time\n}\n\n}",
+            "queryName" : "Events",
+            "operationType" : "MUTATION"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "POST",
+          "uriTemplate" : "mutations/Events",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "object",
+            "properties" : {
+              "payload" : {
+                "type" : "string"
+              },
+              "event_time" : {
+                "type" : "string",
+                "format" : "date-time"
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "type Clicks {\n  url: String!\n  click_time: DateTime!\n}\n\ntype ClicksPerMinute {\n  url: String!\n  window_time: DateTime!\n  clicks: Long!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\ntype Events {\n  payload: String!\n  event_time: DateTime!\n}\n\ninput EventsInput {\n  payload: String!\n}\n\ntype EventsResultOutput {\n  payload: String!\n  event_time: DateTime!\n}\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Mutation {\n  Events(event: EventsInput!): EventsResultOutput!\n}\n\ntype Query {\n  Clicks(limit: Int = 10, offset: Int = 0): [Clicks!]\n  ClicksPerMinute(limit: Int = 10, offset: Int = 0): [ClicksPerMinute!]\n  Events(limit: Int = 10, offset: Int = 0): [Events!]\n  Users(limit: Int = 10, offset: Int = 0): [Users!]\n}\n\ntype Users {\n  user_id: Long!\n  name: String\n  updated_at: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}

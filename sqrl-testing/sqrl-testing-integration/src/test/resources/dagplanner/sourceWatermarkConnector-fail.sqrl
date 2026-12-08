@@ -1,0 +1,32 @@
+-- The 'kafka' connector does not generate source watermarks
+CREATE TABLE Clicks (
+    url STRING NOT NULL,
+    click_time TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+    WATERMARK FOR click_time AS SOURCE_WATERMARK()
+) WITH (
+    'connector' = 'kafka',
+    'topic' = 'clicks',
+    'properties.bootstrap.servers' = 'localhost:9092',
+    'properties.group.id' = 'clicks-group',
+    'scan.startup.mode' = 'earliest-offset',
+    'format' = 'flexible-json'
+);
+
+-- 'kafka-safe' does, but only if the function is the whole watermark expression
+CREATE TABLE PageViews (
+    url STRING NOT NULL,
+    view_time TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+    WATERMARK FOR view_time AS SOURCE_WATERMARK() - INTERVAL '1' SECOND
+) WITH (
+    'connector' = 'kafka-safe',
+    'topic' = 'views',
+    'properties.bootstrap.servers' = 'localhost:9092',
+    'properties.group.id' = 'views-group',
+    'scan.startup.mode' = 'earliest-offset',
+    'format' = 'flexible-json'
+);
+
+-- The tables are still planned, so the queries that read them report no knock-on errors
+ClicksPerMinute := SELECT url, window_time, COUNT(*) AS clicks
+                   FROM TABLE(TUMBLE(TABLE Clicks, DESCRIPTOR(click_time), INTERVAL '1' MINUTE))
+                   GROUP BY url, window_start, window_end, window_time;
