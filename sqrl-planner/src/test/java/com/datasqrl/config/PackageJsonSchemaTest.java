@@ -50,7 +50,8 @@ class PackageJsonSchemaTest {
         "validVertxDeployment.json",
         "validFullDeployment.json",
         "validDuckDbS3EndpointPlaceholder.json",
-        "validDuckDbS3EndpointBlank.json"
+        "validDuckDbS3EndpointBlank.json",
+        "validDuckDbMaxTableStaleness.json"
       })
   void validConfigFile(String configFileName) {
     var errors = ErrorCollector.root();
@@ -76,6 +77,8 @@ class PackageJsonSchemaTest {
         "invalidScriptApiFields.json",
         "invalidCompilerTags.json",
         "invalidDuckDbS3EndpointWithoutScheme.json",
+        // The compiler derives the catalog list from the iceberg connector
+        "invalidDuckDbIcebergCatalogs.json",
       })
   void invalidConfigFile(String configFileName) {
     testForErrors(

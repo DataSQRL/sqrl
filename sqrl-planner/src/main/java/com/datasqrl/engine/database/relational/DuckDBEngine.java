@@ -15,12 +15,15 @@
  */
 package com.datasqrl.engine.database.relational;
 
+import com.datasqrl.config.ConnectorConf;
 import com.datasqrl.config.ConnectorFactoryFactory;
 import com.datasqrl.config.JdbcDialect;
 import com.datasqrl.config.PackageJson;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.server.jdbc.DatabaseType;
 import jakarta.inject.Inject;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.NonNull;
 
@@ -28,6 +31,9 @@ public class DuckDBEngine extends AbstractJDBCQueryEngine {
 
   static final String S3_ENDPOINT_KEY = "s3-endpoint";
   static final String USE_CREDENTIAL_CHAIN_KEY = "use-credential-chain";
+
+  /** The Iceberg catalog the server attaches, when the Iceberg connector names one DuckDB can. */
+  private final Optional<DuckDbIcebergCatalog> icebergCatalog;
 
   @Inject
   public DuckDBEngine(
@@ -50,6 +56,54 @@ public class DuckDBEngine extends AbstractJDBCQueryEngine {
         S3_ENDPOINT_KEY,
         USE_CREDENTIAL_CHAIN_KEY,
         USE_CREDENTIAL_CHAIN_KEY);
+
+    var icebergConnector =
+        connectorFactory
+            .getOptionalConfig(IcebergEngineFactory.ENGINE_NAME)
+            .map(ConnectorConf::toMap)
+            .orElse(Map.of());
+    icebergCatalog = DuckDbIcebergCatalog.of(icebergConnector);
+    icebergCatalog.ifPresent(
+        catalog ->
+            errors.checkFatal(
+                !catalog.hasReservedAlias(),
+                "The DuckDB engine cannot attach the Iceberg catalog as '%s': DuckDB keeps that"
+                    + " name for one of its own catalogs. Set another '%s' in the '%s' connector.",
+                catalog.alias(),
+                DuckDbIcebergCatalog.ICEBERG_CATALOG_NAME_KEY,
+                IcebergEngineFactory.ENGINE_NAME));
+    DuckDbIcebergCatalog.describeIfReadByGuessing(icebergConnector)
+        .ifPresent(
+            catalog ->
+                errors.warn(
+                    "The DuckDB engine cannot attach the Iceberg catalog of the '%s' connector"
+                        + " (%s). It reads each table from"
+                        + " '<warehouse>/<catalog-database>/<catalog-table>', which needs"
+                        + " 'use-version-guessing' and can read a metadata file that the catalog"
+                        + " did not commit. DuckDB attaches Glue catalogs and REST catalogs without"
+                        + " authentication.",
+                    IcebergEngineFactory.ENGINE_NAME, catalog));
+  }
+
+  /**
+   * For an attached catalog, the list the server attaches at startup. A Glue catalog also turns on
+   * {@code use-credential-chain}: the ATTACH signs its requests with the secret that key creates.
+   */
+  @Override
+  public Map<String, Object> derivedServerConfig() {
+    return icebergCatalog
+        .<Map<String, Object>>map(
+            catalog -> {
+              var catalogs = List.of(catalog.toServerConfig());
+              return catalog.type() == DuckDbIcebergCatalog.Type.GLUE
+                  ? Map.of(
+                      DuckDbIcebergCatalog.SERVER_CONFIG_KEY,
+                      catalogs,
+                      USE_CREDENTIAL_CHAIN_KEY,
+                      true)
+                  : Map.of(DuckDbIcebergCatalog.SERVER_CONFIG_KEY, catalogs);
+            })
+        .orElse(Map.of());
   }
 
   @Override
@@ -69,6 +123,6 @@ public class DuckDBEngine extends AbstractJDBCQueryEngine {
 
   @Override
   public JdbcStatementFactory getStatementFactory() {
-    return new DuckDbStatementFactory(engineConfig);
+    return new DuckDbStatementFactory(engineConfig, icebergCatalog);
   }
 }

@@ -42,6 +42,9 @@ public class S3MockContainerExtension implements BeforeEachCallback, AfterEachCa
   private static final String NETWORK_ALIAS = "s3mock";
   private static final int PORT = 9090;
 
+  /** URL of S3Mock for containers on the network. */
+  public static final String ENDPOINT = "http://" + NETWORK_ALIAS + ":" + PORT;
+
   /** Access key id and secret access key for clients. S3Mock does not check them. */
   public static final String CREDENTIAL = "s3mock";
 
