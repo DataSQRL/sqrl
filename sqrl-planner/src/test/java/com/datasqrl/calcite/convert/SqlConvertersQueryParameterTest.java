@@ -149,6 +149,33 @@ class SqlConvertersQueryParameterTest {
     assertThat(query.parameterMap()).isEmpty();
   }
 
+  @Test
+  void givenTimeParameter_whenConvertQueryForDuckDb_thenCastsWithoutPrecision() {
+    var query =
+        convertQuery(
+            Dialect.DUCKDB,
+            (rexBuilder, scan) ->
+                List.of(
+                    rexBuilder.makeCall(
+                        SqlStdOperatorTable.IS_NULL, parameter(rexBuilder, SqlTypeName.TIME, 0))));
+
+    assertThat(query.sql()).contains("CAST($1 AS TIME) IS NULL").doesNotContain("TIME(");
+  }
+
+  @Test
+  void givenTimestampLtzParameter_whenConvertQueryForSnowflake_thenCastsToTimestampLtz() {
+    var query =
+        convertQuery(
+            Dialect.SNOWFLAKE,
+            (rexBuilder, scan) ->
+                List.of(
+                    rexBuilder.makeCall(
+                        SqlStdOperatorTable.IS_NULL,
+                        parameter(rexBuilder, SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE, 3))));
+
+    assertThat(query.sql()).contains("AS TIMESTAMP_LTZ(3)) IS NULL");
+  }
+
   /** Builds {@code :len + 1} and {@code SUBSTRING(name, 1, :len)} for a BIGINT {@code :len}. */
   private static List<RexNode> plusOneAndSubstring(RexBuilder rexBuilder, RelNode scan) {
     var len = parameter(rexBuilder, SqlTypeName.BIGINT, 0);
