@@ -21,6 +21,7 @@ import com.datasqrl.calcite.type.TypeCompatibility;
 import com.datasqrl.error.ErrorCode;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.plan.index.ExpressionRenderer;
+import com.datasqrl.planner.parser.SqrlTableFunctionStatement.ParsedArgument;
 import java.util.List;
 import java.util.function.BiConsumer;
 import javax.annotation.Nullable;
@@ -67,14 +68,13 @@ public final class ComparedTypesValidator {
    * type, but the server binds the declared type.
    *
    * @param plan the table function's plan, with the parameters indexed by argument
-   * @param names the argument names, by index
-   * @param declaredTypes the declared argument types, by index
+   * @param arguments the table function's arguments, by index
    */
   public static void checkParameters(
-      RelNode plan, List<String> names, List<RelDataType> declaredTypes, ErrorCollector errors) {
+      RelNode plan, List<ParsedArgument> arguments, ErrorCollector errors) {
     forEachComparison(
         plan,
-        names,
+        arguments.stream().map(argument -> argument.getName().get()).toList(),
         (comparison, renderer) -> {
           if (!hasParameter(comparison)) {
             return;
@@ -82,23 +82,39 @@ public final class ComparedTypesValidator {
           var operands = comparison.getOperands();
           for (var i = 0; i < 2; i++) {
             if (operands.get(i) instanceof RexDynamicParam parameter) {
-              var declaredType = declaredTypes.get(parameter.getIndex());
+              var argument = arguments.get(parameter.getIndex());
+              var declaredType = argument.getResolvedRelDataType();
               var valueType = operands.get(1 - i).getType();
               errors.checkFatal(
                   TypeCompatibility.isComparable(declaredType, valueType),
                   ErrorCode.INCOMPARABLE_TYPES,
-                  "Cannot compare parameter `%s` of type %s with %s in `%s`. Declare the parameter"
-                      + " as %s",
-                  names.get(parameter.getIndex()),
+                  "Cannot compare %s of type %s with %s in `%s`. %s",
+                  describe(argument),
                   typeName(declaredType),
                   typeName(valueType),
                   renderer.render(comparison),
-                  typeName(valueType));
+                  remedy(argument, valueType));
               return;
             }
           }
           checkOperands(comparison, renderer, errors);
         });
+  }
+
+  /** Like {@code parameter `id`}, or {@code parent field `id`} for a {@code this.id} field. */
+  private static String describe(ParsedArgument argument) {
+    if (argument.isParentField()) {
+      return "parent field `%s`".formatted(argument.getName().get());
+    }
+    return "parameter `%s`".formatted(argument.getName().get());
+  }
+
+  /** Declare the parameter with the value's type, or cast a parent field, which isn't declared. */
+  private static String remedy(ParsedArgument argument, RelDataType valueType) {
+    if (argument.isParentField()) {
+      return "Cast `this.%s` to %s".formatted(argument.getName().get(), typeName(valueType));
+    }
+    return "Declare the parameter as %s".formatted(typeName(valueType));
   }
 
   private static void checkOperands(

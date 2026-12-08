@@ -1,0 +1,23 @@
+[FATAL] Cannot compare parent field `name` of type STRING with BIGINT in `:name = customerid`. Cast `this.name` to BIGINT
+in script:comparedParentField-fail.sqrl [5:1]:
+-- The server binds the parent's string field for the BIGINT column. The field isn't a declared
+-- parameter, so the error says to cast it
+Customer.sameId := SELECT * FROM Customer other WHERE this.name = other.customerid;
+^
+Flink compares numbers with numbers and character strings with character strings: it does not
+convert one into the other. A comparison of a number with a string fails when Flink runs it, and
+in the database when the server binds a parameter of one type for a column of the other.
+
+Cast one side to the type of the other, for example:
+
+```sql
+Orders := SELECT * FROM RawOrders WHERE CAST(external_id AS BIGINT) = id;
+```
+
+A query function parameter that is compared with a column has the type of the column. Declare the
+parameter with that type:
+
+```sql
+OrdersByCustomer(customerid BIGINT NOT NULL) := SELECT * FROM Orders WHERE customerid = :customerid;
+```
+
