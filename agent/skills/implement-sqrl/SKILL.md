@@ -349,6 +349,8 @@ Arguments are referenced with `:name` in the `SELECT` query. Argument definition
 CustomerByEmail(email STRING) := SELECT * FROM Customer WHERE email = :email;
 ```
 
+Declare each argument with the type of the column that it is compared with. This includes an argument that reads a JWT claim. Flink does not convert between numbers and strings, so comparing a number with a string fails the compile with `INCOMPARABLE_TYPES`. For a `BIGINT` column `customerId`, `CustomerById(id STRING NOT NULL) := SELECT * FROM Customer WHERE customerId = :id;` fails with ``Cannot compare parameter `id` of type STRING with BIGINT in `customerId = :id`. Declare the parameter as BIGINT``. Declare `id BIGINT NOT NULL` instead.
+
 #### Accessing JWT payload
 
 To access the JWT payload included in the Authorization HTTP header, you can use the `METADATA` expression within the function definition. The text after `auth.` is the name of a claim in the JWT payload:
@@ -623,6 +625,10 @@ The compiler runs each table in Flink or in the database, and picks the cheaper 
 - `/*+engine(flink) */`: Flink engine computes the rows when the data arrives. When the API reads the table, Flink writes the rows to a Postgres table, and the compiler can index its columns.
 - `/*+engine(postgres) */`: Postgres engine stores no rows for the table. When the API reads the table directly, the compiler creates a view with the query of the table. Otherwise, it copies the query into each served query that reads the table. Postgres computes the rows on every request.
 
+The database computes a table only if it can run every function that the table calls. Postgres runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for Postgres, such as `TRANSLATE`. It cannot run any other function, such as a UDF or `REGEXP_COUNT`, so the compiler computes a table that calls one in Flink, even if the database would be cheaper. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
+
+A query function or a relationship always runs in the database, and so does a table with `/*+engine(postgres) */`. If one of them calls a function that the database cannot run, the compile fails with `Could not find execution stage for [...]`, and the stage analysis below the error names the function: `Stage [postgres] does not support capabilities: [REGEXP_COUNT (function)]`. Call the function in a table that Flink computes, and read its result column in the query function (see [Filters in API queries](#filters-in-api-queries)).
+
 A table definition accepts only an enabled engine that can compute a table:
 
 | Engine     | Engine type |
@@ -761,6 +767,7 @@ The following produce compile time errors:
 * Duplicate identifiers (tables, functions, relationships).
 * Overloaded functions (same name, different arg list) are **not** allowed.
 * Argument list problems (missing type, unused arg, unknown type).
+* A comparison of a number with a string, such as `customerid = '1'` (`INCOMPARABLE_TYPES`: `Cannot compare BIGINT with CHAR(1) in ...`). Flink does not convert one into the other. Write `customerid = 1`, or cast one side to the type of the other, such as `CAST(external_id AS BIGINT) = id`. For a function argument, declare it with the type of the column (see Function definition).
 * `DISTINCT` must reference existing columns; `ORDER BY` column(s) must be monotonically increasing.
 * An `ORDER BY` column that does not also appear in the `SELECT` list — in any table definition, including `/*+test*/` tables (`All sort columns must be part of the SELECT clause`. The `/test-sqrl` skill shows how to sort by a column you do not want in the result).
 * Basetable inference failure for relationships.
