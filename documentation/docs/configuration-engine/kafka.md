@@ -47,7 +47,7 @@ Apache Kafka is a streaming data platform that serves as the log engine in DataS
 - Retention settings control how long data is stored in Kafka topics
 - Ensure `replication-factor` does not exceed the number of brokers in the target Kafka cluster
 - Watermarks are used for handling late-arriving events in stream processing
-- A source watermark lets the Kafka connector generate the watermark from the Kafka record timestamps. A table declares it with `WATERMARK FOR <timestamp-column> AS SOURCE_WATERMARK()`. Only our `kafka-safe` and `upsert-kafka-safe` connectors support it. An external table writes this `WATERMARK` line itself. For a mutation table with a `timestamp` metadata column, set `use-source-watermark` (or `use-transaction-source-watermark` for transactional tables), and DataSQRL generates this line in place of the `watermark` delay.
+- A source watermark lets the Kafka connector generate the watermark from the Kafka record timestamps. A table declares it with `WATERMARK FOR <timestamp-column> AS SOURCE_WATERMARK()`. Only our `kafka-safe` and `upsert-kafka-safe` connectors support it: on the plain `kafka` or `upsert-kafka` connector the compile fails. An external table writes this `WATERMARK` line itself. For a mutation table with a `timestamp` metadata column, set `use-source-watermark` (or `use-transaction-source-watermark` for transactional tables), and DataSQRL generates this line in place of the `watermark` delay.
 - Kafka serves as the messaging backbone between different engines in the pipeline
 
 ## Key and Value Formats

@@ -1109,6 +1109,8 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     var view =
         createScanView(addResult.tableName + TEMP_VIEW_SUFFIX, addResult.baseTableIdentifier);
     var viewAnalysis = analyzeView(view, false, addResult.hintsAndDoc, ErrorCollector.root());
+    SourceWatermarkValidator.validate(
+        viewAnalysis.originalRelnode(), addResult.statementName, connectorName(addResult), errors);
     var tableBuilder = viewAnalysis.tableAnalysis();
     tableBuilder
         .objectIdentifier(addResult.baseTableIdentifier)
@@ -1129,6 +1131,14 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     tableLookup.registerTable(tableAnalysis);
 
     return tableAnalysis;
+  }
+
+  private static String connectorName(AddTableResult addResult) {
+    return addResult
+        .tableAnalysis
+        .getSourceSinkTable()
+        .flatMap(table -> table.connectorConfig().getConnectorName())
+        .orElse("unknown");
   }
 
   /**

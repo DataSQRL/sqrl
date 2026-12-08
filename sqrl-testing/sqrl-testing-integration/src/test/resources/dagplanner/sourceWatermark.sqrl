@@ -1,0 +1,41 @@
+-- The connectors of these tables generate source watermarks, so SOURCE_WATERMARK() compiles
+
+CREATE TABLE Clicks (
+    url STRING NOT NULL,
+    click_time TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+    WATERMARK FOR click_time AS SOURCE_WATERMARK()
+) WITH (
+    'connector' = 'kafka-safe',
+    'topic' = 'clicks',
+    'properties.bootstrap.servers' = 'localhost:9092',
+    'properties.group.id' = 'clicks-group',
+    'scan.startup.mode' = 'earliest-offset',
+    'format' = 'flexible-json'
+);
+
+CREATE TABLE Users (
+    user_id BIGINT NOT NULL,
+    name STRING,
+    updated_at TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+    PRIMARY KEY (user_id) NOT ENFORCED,
+    WATERMARK FOR updated_at AS SOURCE_WATERMARK()
+) WITH (
+    'connector' = 'upsert-kafka-safe',
+    'topic' = 'users',
+    'properties.bootstrap.servers' = 'localhost:9092',
+    'properties.group.id' = 'users-group',
+    'key.format' = 'flexible-json',
+    'value.format' = 'flexible-json'
+);
+
+-- A mutation table that declares the watermark itself, on the default 'kafka-safe' connector
+/*+engine(kafka) */
+CREATE TABLE Events (
+    payload STRING NOT NULL,
+    event_time TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+    WATERMARK FOR event_time AS SOURCE_WATERMARK()
+);
+
+ClicksPerMinute := SELECT url, window_time, COUNT(*) AS clicks
+                   FROM TABLE(TUMBLE(TABLE Clicks, DESCRIPTOR(click_time), INTERVAL '1' MINUTE))
+                   GROUP BY url, window_start, window_end, window_time;
