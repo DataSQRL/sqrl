@@ -53,8 +53,8 @@ Use this table to find out if a value can go in the replay overlay:
 |---|---|---|
 | `engines.<engine>.deployment.*` | `build/<sub-project>/package.json` | yes |
 | `engines.flink.config` keys that start with `execution.`, `state.`, `pipeline.auto-watermark-interval`, `taskmanager.` | `deploy/plan/flink-config.yaml` | yes |
-| `engines.flink.config` keys that start with `table.` | `deploy/plan/flink-config.yaml`, and also `deploy/plan/flink-compiled-plan.json` when an operator uses the key | only when the [check](#check-the-replay-overlay) passes |
-| every `connectors.*` option | `deploy/plan/flink-compiled-plan.json` | only when the [check](#check-the-replay-overlay) passes |
+| `engines.flink.config` keys that start with `table.` | `deploy/plan/flink-config.yaml`, and also `deploy/plan/flink-compiled-plan.json` when an operator uses the key | no |
+| every `connectors.*` option | `deploy/plan/flink-compiled-plan.json` | no |
 
 When the replay and the steady state both need a value, put it in the base or the production overlay. Then the replay job and the steady-state job both use it.
 
@@ -84,7 +84,8 @@ Start from these values, and size them for the number of old records. At the upg
 Put these values in the base or the production overlay:
 
 - **`pipeline.max-parallelism`**: set it in the base. The savepoint stores this value, and Flink refuses to restore the savepoint with a parallelism that does not divide it. Use a value that both the replay parallelism and the steady-state parallelism divide, for example `128` with task manager counts that are powers of two.
-- **`table.*` keys that add, remove or change operators**, for example `table.exec.mini-batch.*`, `table.optimizer.*` and `table.exec.sink.upsert-materialize`.
+- **All `table.*` keys.** Some keys add, remove or change operators, for example `table.exec.mini-batch.*`, `table.optimizer.*` and `table.exec.sink.upsert-materialize`. The check finds these changes. Other keys change only the results, for example `table.local-time-zone`. The check does not find these changes, because it ignores the `configuration` of an operator.
+- **All `connectors.*` options.** A changed `topic`, `table-name` or `format` makes the replay write other data, or write it to another place. The check does not find these changes, because it ignores the connector `options`.
 - **`engines.postgres.deployment.data-checksums`**: Postgres sets this value when it creates the database, and the value cannot change later.
 
 ## Source start position
