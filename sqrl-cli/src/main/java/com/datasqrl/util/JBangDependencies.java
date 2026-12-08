@@ -16,6 +16,8 @@
 package com.datasqrl.util;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -24,56 +26,31 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 /**
  * Splits the dependencies that JBang UDF scripts declare with {@code //DEPS} into the provided
- * ones, the Flink and Iceberg artifacts that the runtime ships, and the ones the JBang JAR bundles.
+ * ones, the artifacts that the Flink runtime ships, and the ones the JBang JAR bundles.
  *
  * <p>JBang has no provided scope (<a
  * href="https://github.com/jbangdev/jbang/issues/1749">jbangdev/jbang#1749</a>), so a script
- * declares Flink and Iceberg like any other dependency to compile against them. The JBang JAR only
+ * declares Flink or Iceberg like any other dependency to compile against them. The JBang JAR only
  * bundles what the other dependencies resolve to, which leaves out the provided ones and everything
  * that only they pull in.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class JBangDependencies {
 
+  private static final String PROVIDED_ARTIFACTS_RESOURCE = "/jbang-provided-artifacts.txt";
+
   /**
-   * The Flink and Iceberg artifacts in the {@code /opt/flink/lib} of the Flink runtime image. The
-   * shaded Flink artifacts are not listed, as their packages contain the version of the shaded
-   * library, so a dependency can need another version of them than the runtime ships.
+   * The artifacts in the {@code /opt/flink/lib} of the Flink runtime image whose classes keep their
+   * packages there. The shaded Flink artifacts are not listed, as their packages contain the
+   * version of the shaded library, so a dependency can need another version than the runtime has.
    */
-  static final Set<String> PROVIDED_ARTIFACTS =
-      Set.of(
-          "org.apache.flink:flink-annotations",
-          "org.apache.flink:flink-cep",
-          "org.apache.flink:flink-clients",
-          "org.apache.flink:flink-connector-base",
-          "org.apache.flink:flink-connector-datagen",
-          "org.apache.flink:flink-connector-files",
-          "org.apache.flink:flink-core",
-          "org.apache.flink:flink-core-api",
-          "org.apache.flink:flink-csv",
-          "org.apache.flink:flink-datastream",
-          "org.apache.flink:flink-datastream-api",
-          "org.apache.flink:flink-file-sink-common",
-          "org.apache.flink:flink-hadoop-fs",
-          "org.apache.flink:flink-json",
-          "org.apache.flink:flink-metrics-core",
-          "org.apache.flink:flink-queryable-state-client-java",
-          "org.apache.flink:flink-rpc-akka-loader",
-          "org.apache.flink:flink-rpc-core",
-          "org.apache.flink:flink-runtime",
-          "org.apache.flink:flink-streaming-java",
-          "org.apache.flink:flink-table-api-bridge-base",
-          "org.apache.flink:flink-table-api-java",
-          "org.apache.flink:flink-table-api-java-bridge",
-          "org.apache.flink:flink-table-common",
-          "org.apache.flink:flink-table-runtime",
-          "org.apache.iceberg:iceberg-aws-bundle",
-          "org.apache.iceberg:iceberg-flink-runtime-2.3");
+  static final Set<String> PROVIDED_ARTIFACTS = readProvidedArtifacts();
 
   /** The name of the script that {@link #writeBundledDependenciesScript} writes. */
   static final String BUNDLED_DEPENDENCIES_SCRIPT = "BundledDependencies.java";
@@ -164,6 +141,18 @@ final class JBangDependencies {
   private static boolean isProvided(String coordinate) {
     var parts = coordinate.split("@", 2)[0].split(":");
     return parts.length >= 2 && PROVIDED_ARTIFACTS.contains(parts[0] + ":" + parts[1]);
+  }
+
+  private static Set<String> readProvidedArtifacts() {
+    try (var in = JBangDependencies.class.getResourceAsStream(PROVIDED_ARTIFACTS_RESOURCE)) {
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8)
+          .lines()
+          .map(String::strip)
+          .filter(line -> !line.isEmpty())
+          .collect(Collectors.toUnmodifiableSet());
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static List<String> values(String directiveValue) {

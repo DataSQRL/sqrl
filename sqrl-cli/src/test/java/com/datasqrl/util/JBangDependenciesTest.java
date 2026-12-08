@@ -19,15 +19,19 @@ import static com.datasqrl.util.JBangDependencies.BUNDLED_DEPENDENCIES_SCRIPT;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class JBangDependenciesTest {
+
+  private static final Pattern GROUP_AND_ARTIFACT = Pattern.compile("[\\w.\\-]+:[\\w.\\-]+");
 
   @TempDir private Path tempDir;
 
@@ -58,6 +62,7 @@ class JBangDependenciesTest {
             //DEPS org.apache.flink:flink-connector-kafka:5.1.0-2.3
             //DEPS org.apache.iceberg:iceberg-flink-runtime-2.3:1.12.0
             //DEPS org.apache.iceberg:iceberg-aws-bundle:1.12.0
+            //DEPS software.amazon.awssdk:s3:2.44.4 io.netty:netty-buffer:4.2.6.Final
             public class Second extends ScalarFunction {}
             """);
 
@@ -67,12 +72,11 @@ class JBangDependenciesTest {
     assertThat(Files.readAllLines(script.orElseThrow()))
         .containsExactly(
             "///usr/bin/env jbang \"$0\" \"$@\" ; exit $?",
-            "//DEPS org.apache.commons:commons-text:1.12.0",
             "//DEPS com.google.code.gson:gson:2.11.0",
             // The runtime ships its own version of the shaded libraries
             "//DEPS org.apache.flink:flink-shaded-guava:33.4.0-jre-20.0",
-            // The runtime ships no Flink connectors
             "//DEPS org.apache.flink:flink-connector-kafka:5.1.0-2.3",
+            "//DEPS io.netty:netty-buffer:4.2.6.Final",
             "//REPOS jitpack",
             "class BundledDependencies {}");
   }
@@ -106,12 +110,33 @@ class JBangDependenciesTest {
           repository/org/apache/iceberg/iceberg-aws-bundle/1.12.0/iceberg-aws-bundle-1.12.0.jar, true
           repository/org/apache/iceberg/iceberg-core/1.12.0/iceberg-core-1.12.0.jar, false
           repository/org/apache/flink/flink-shaded-guava/33.4.0-jre-20.0/flink-shaded-guava-33.4.0-jre-20.0.jar, false
-          repository/org/apache/commons/commons-lang3/3.18.0/commons-lang3-3.18.0.jar, false
+          repository/org/apache/commons/commons-lang3/3.18.0/commons-lang3-3.18.0.jar, true
+          repository/software/amazon/awssdk/s3/2.44.4/s3-2.44.4.jar, true
+          repository/software/amazon/awssdk/sdk-core/2.44.4/sdk-core-2.44.4.jar, true
+          repository/io/netty/netty-buffer/4.2.6.Final/netty-buffer-4.2.6.Final.jar, false
+          repository/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar, false
           flink-table-common-2.3.0.jar, false
           """)
   void givenJarsInLocalMavenRepository_whenIsProvided_thenTrueOnlyForProvidedArtifacts(
       String jar, boolean provided) {
     assertThat(JBangDependencies.isProvided(tempDir.resolve(jar))).isEqualTo(provided);
+  }
+
+  @Test
+  void givenProvidedArtifactsResource_whenLoaded_thenHoldsSortedGroupAndArtifactPairs()
+      throws IOException {
+    try (var in = JBangDependencies.class.getResourceAsStream("/jbang-provided-artifacts.txt")) {
+      var lines = new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+
+      assertThat(lines)
+          .isSorted()
+          .doesNotHaveDuplicates()
+          .allMatch(GROUP_AND_ARTIFACT.asMatchPredicate());
+      assertThat(JBangDependencies.PROVIDED_ARTIFACTS)
+          .containsExactlyInAnyOrderElementsOf(lines)
+          .contains("org.apache.iceberg:iceberg-flink-runtime-2.3", "software.amazon.awssdk:s3")
+          .doesNotContain("org.apache.flink:flink-shaded-guava", "io.netty:netty-buffer");
+    }
   }
 
   private Path script(String fileName, String content) throws IOException {

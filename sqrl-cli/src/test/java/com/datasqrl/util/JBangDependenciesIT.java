@@ -15,7 +15,6 @@
  */
 package com.datasqrl.util;
 
-import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
@@ -48,57 +47,32 @@ class JBangDependenciesIT {
 
   private static final Pattern JAR_VERSION = Pattern.compile("-\\d[^-]*(-SNAPSHOT)?\\.jar$");
   private static final Pattern DEPENDENCY =
-      Pattern.compile("\\s(org\\.apache\\.(?:flink|iceberg)):([^:\\s]+):[^:\\s]+:[^:\\s]+");
+      Pattern.compile("\\s([\\w.\\-]+):([\\w.\\-]+):(?:jar|bundle):\\S+");
 
-  private static final Map<String, String> NOT_PROVIDED =
-      Map.ofEntries(
-          entry("org.apache.flink:flink-cdc-base", "connector"),
-          entry("org.apache.flink:flink-cdc-common", "connector"),
-          entry("org.apache.flink:flink-cdc-flink2-compat", "connector"),
-          entry("org.apache.flink:flink-cdc-runtime", "connector"),
-          entry("org.apache.flink:flink-connector-debezium", "connector"),
-          entry("org.apache.flink:flink-connector-mysql-cdc", "connector"),
-          entry("org.apache.flink:flink-connector-postgres-cdc", "connector"),
-          entry("org.apache.flink:flink-connector-sqlserver-cdc", "connector"),
-          entry("org.apache.flink:flink-container", "internal"),
-          entry("org.apache.flink:flink-dist", "bundle"),
-          entry("org.apache.flink:flink-dstl-dfs", "internal"),
-          entry("org.apache.flink:flink-format-common", "internal"),
-          entry("org.apache.flink:flink-kubernetes", "internal"),
-          entry("org.apache.flink:flink-runtime-web", "internal"),
-          entry("org.apache.flink:flink-s3-fs-base", "filesystem"),
-          entry("org.apache.flink:flink-s3-fs-hadoop", "filesystem"),
-          entry("org.apache.flink:flink-scala_2.12", "legacy"),
-          entry("org.apache.flink:flink-shaded-asm-9", "shaded"),
-          entry("org.apache.flink:flink-shaded-force-shading", "shaded"),
-          entry("org.apache.flink:flink-shaded-guava", "shaded"),
-          entry("org.apache.flink:flink-shaded-jackson", "shaded"),
-          entry("org.apache.flink:flink-shaded-jsonpath", "shaded"),
-          entry("org.apache.flink:flink-shaded-netty", "shaded"),
-          entry("org.apache.flink:flink-shaded-zookeeper-3", "shaded"),
-          entry("org.apache.flink:flink-sql-connector-mysql-cdc", "connector"),
-          entry("org.apache.flink:flink-sql-connector-postgres-cdc", "connector"),
-          entry("org.apache.flink:flink-sql-connector-sqlserver-cdc", "connector"),
-          entry("org.apache.flink:flink-sql-gateway-api", "internal"),
-          entry("org.apache.flink:flink-statebackend-changelog", "internal"),
-          entry("org.apache.flink:flink-statebackend-common", "internal"),
-          entry("org.apache.flink:flink-statebackend-forst", "internal"),
-          entry("org.apache.flink:flink-statebackend-rocksdb", "internal"),
-          entry("org.apache.flink:flink-table-api-java-uber", "bundle"),
-          entry("org.apache.flink:flink-table-code-splitter", "internal"),
-          entry("org.apache.flink:flink-table-planner-loader", "internal"),
-          entry("org.apache.flink:flink-table-planner-loader-bundle", "isolated"),
-          entry("org.apache.flink:flink-yarn", "internal"));
+  private static final String RELOCATION_CHECK =
+      "new artifacts in the runner image need a one-time relocation check: if the image JAR has"
+          + " their classes at the packages of their own JAR, add them to"
+          + " jbang-provided-artifacts.txt, else to jbang-not-provided-artifacts.txt with a reason";
 
   @TempDir static Path tempDir;
 
   private static GenericContainer<?> runner;
+  private static Map<String, String> notProvided;
   private static final Set<String> shippedArtifacts = new TreeSet<>();
   private static final Set<String> unidentifiedJars = new TreeSet<>();
 
   @BeforeAll
   @SuppressWarnings("resource")
   static void readRunnerImageLib() throws Exception {
+    try (var in =
+        JBangDependenciesIT.class.getResourceAsStream("/jbang-not-provided-artifacts.txt")) {
+      notProvided =
+          new String(in.readAllBytes(), StandardCharsets.UTF_8)
+              .lines()
+              .map(line -> line.split(" ", 2))
+              .collect(Collectors.toMap(entry -> entry[0], entry -> entry[1]));
+    }
+
     runner =
         new GenericContainer<>(runnerImage())
             .withCreateContainerCmdModifier(cmd -> cmd.withEntrypoint("sleep", "infinity"));
@@ -135,26 +109,20 @@ class JBangDependenciesIT {
   }
 
   @Test
-  void givenRunnerImage_whenComparingShippedArtifacts_thenFlinkAndIcebergOnesAreAllListed() {
+  void givenRunnerImage_whenComparingShippedArtifacts_thenAllAreClassified() {
     var notListed =
         shippedArtifacts.stream()
-            .filter(
-                artifact ->
-                    artifact.startsWith("org.apache.flink:")
-                        || artifact.startsWith("org.apache.iceberg:"))
             .filter(artifact -> !JBangDependencies.PROVIDED_ARTIFACTS.contains(artifact))
-            .filter(artifact -> !NOT_PROVIDED.containsKey(artifact))
+            .filter(artifact -> !notProvided.containsKey(artifact))
             .collect(Collectors.toCollection(TreeSet::new));
 
-    assertThat(notListed)
-        .as("artifacts the runner image ships, to add to PROVIDED_ARTIFACTS or NOT_PROVIDED")
-        .isEmpty();
+    assertThat(notListed).as(RELOCATION_CHECK).isEmpty();
   }
 
   @Test
   void givenRunnerImage_whenComparingNotProvidedArtifacts_thenTheImageShipsAllOfThem() {
-    assertThat(difference(NOT_PROVIDED.keySet(), shippedArtifacts))
-        .as("NOT_PROVIDED artifacts that the runner image no longer ships")
+    assertThat(difference(notProvided.keySet(), shippedArtifacts))
+        .as("jbang-not-provided-artifacts.txt entries that the runner image no longer ships")
         .isEmpty();
   }
 
