@@ -71,7 +71,7 @@ Start from these values, and size them for the number of old records. At the upg
 | `engines.flink.deployment.jobmanager-size` | one size larger, when the replay has more subtasks than the production size supports | A subtask is one copy of one operator. Twice the task managers give twice the subtasks. The number of subtasks is at most the number of operators in `deploy/plan/flink-compiled-plan.json` times the parallelism. Each job manager size supports a range, for example 100 to 800 subtasks for `small` (see [cloud-deployment.md](cloud-deployment.md)). |
 | `engines.flink.deployment.taskmanager-disk-size-gb` | larger than the default of the size, when the state is large | The RocksDB state grows fast during a replay. Kubernetes stops a task manager that uses more disk than it has. |
 | `engines.flink.deployment.do-not-disrupt` | `true` | The autoscaler does not stop the long replay job to move it to a different machine. |
-| `execution.checkpointing.interval` | `30 min` | Fewer checkpoints leave more time for processing. After a failure, the job repeats up to 30 minutes of work. |
+| `execution.checkpointing.interval` | `30 min` | Fewer checkpoints leave more time for processing. After a failure, the job repeats up to 30 minutes of work. Keep the production value when a Kafka sink uses `'sink.delivery-guarantee' = 'exactly-once'` (see below the table). |
 | `execution.checkpointing.timeout` | `30 min` | During a replay the job runs at full load, so each checkpoint takes longer. |
 | `execution.checkpointing.tolerable-failed-checkpoints` | `5` | One slow checkpoint does not stop the job. |
 | `execution.checkpointing.unaligned.enabled` | `true` | Checkpoints can complete while the job runs at full load. |
@@ -80,9 +80,14 @@ Start from these values, and size them for the number of old records. At the upg
 | `engines.postgres.deployment.instance-size` | one size larger than production | The database receives all the writes of the replay. Also set `disk-size-gb` in the production overlay (see [Values that stay out](#values-that-stay-out-of-the-replay-overlay)). |
 | `engines.postgres.deployment.create-indexes` | `false` | Writes to tables without indexes are faster. The upgrade builds the indexes. |
 | `engines.postgres.deployment.data-checksums` | `false` | Writes without data checksums are faster. At the upgrade, DataSQRL Cloud stops the database, turns the checksums on and starts the database again. This step takes longer for a larger database. |
-| `engines.postgres.deployment.parameters` | `shared_buffers` about a quarter of the instance memory, `max_wal_size: "32GB"`, `synchronous_commit: "off"` | These parameters make writes faster, but a database crash can lose the most recent writes. This is acceptable, because you can run a failed replay again. At the upgrade, each parameter that the steady-state configuration does not set goes back to its default. |
+| `engines.postgres.deployment.parameters` | `shared_buffers` about a quarter of the instance memory, `max_wal_size: "32GB"` | These parameters make writes faster. Keep `synchronous_commit` at its default `on` (see below the table). At the upgrade, each parameter that the steady-state configuration does not set goes back to its default. |
 | `engines.postgres.deployment.replica-count` | `0` when production has replicas | Replicas copy every write of the replay, and they serve no traffic yet. |
 | `engines.vertx.deployment.instance-count` | `1` | The API serves no traffic before the upgrade. |
+
+Two values can lose data or stop the job, so keep them out of the replay overlay:
+
+- **`synchronous_commit: "off"`**: Postgres then confirms a write before the write is on disk. A Postgres crash can lose rows that Flink already counted in a checkpoint. Flink does not write these rows again, so the job continues without an error, and the rows are missing.
+- **A long checkpoint interval with an exactly-once Kafka sink**: a Kafka sink with `'sink.delivery-guarantee' = 'exactly-once'` keeps each transaction open from one checkpoint to the next. Kafka stops a transaction that stays open longer than `transaction.max.timeout.ms`, 15 minutes by default, and the job fails. For such a job, keep `execution.checkpointing.interval` and `execution.checkpointing.timeout` at their production values.
 
 ## Values that stay out of the replay overlay
 
@@ -139,8 +144,7 @@ After the upgrade, the job continues from the source position in its state, so t
         "data-checksums": false,
         "parameters": {
           "shared_buffers": "4GB",
-          "max_wal_size": "32GB",
-          "synchronous_commit": "off"
+          "max_wal_size": "32GB"
         }
       }
     },
