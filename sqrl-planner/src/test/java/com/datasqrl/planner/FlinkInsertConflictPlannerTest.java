@@ -212,6 +212,18 @@ class FlinkInsertConflictPlannerTest {
   }
 
   @Test
+  void givenRelationTable_whenCompileInsertOnlyQuery_thenKeepsFirstRowWithMaterializer() {
+    // The RELATION type falls back to DO NOTHING, which keeps the first row of a primary key and
+    // needs the sink materializer for that, also on an insert-only input.
+    addInsert(appendQuery(), MISMATCH_SINK, table(TableType.RELATION));
+
+    var compiledPlan = conflictPlanner.compilePlan();
+
+    assertThat(insertSql(0)).contains("ON CONFLICT DO NOTHING");
+    assertThat(sinkRequiresUpsertMaterialize(compiledPlan.asJsonString())).isTrue();
+  }
+
+  @Test
   void givenStreamWithoutPrimaryKey_whenResolveWithoutCompiling_thenDeduplicates() {
     addInsert(appendQuery(), MISMATCH_SINK, streamOverWatermarkedSource(PrimaryKeyMap.UNDEFINED));
 
