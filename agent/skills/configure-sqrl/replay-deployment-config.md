@@ -49,12 +49,15 @@ DataSQRL Cloud ignores all other fields of an operator, for example `configurati
 
 Use this table to find out if a value can go in the replay overlay:
 
-| Value | The compiler writes it to | Allowed in the replay overlay |
-|---|---|---|
-| `engines.<engine>.deployment.*` | `build/<sub-project>/package.json` | yes |
-| `engines.flink.config` keys that start with `execution.`, `state.`, `pipeline.auto-watermark-interval`, `taskmanager.` | `deploy/plan/flink-config.yaml` | yes |
-| `engines.flink.config` keys that start with `table.` | `deploy/plan/flink-config.yaml`, and also `deploy/plan/flink-compiled-plan.json` when an operator uses the key | no |
-| every `connectors.*` option | `deploy/plan/flink-compiled-plan.json` | no |
+| Value | Allowed in the replay overlay |
+|---|---|
+| The keys in [Values for the replay overlay](#values-for-the-replay-overlay) | yes |
+| All other `engines.<engine>.deployment` keys, for example `schedule`, `taskmanager-cpu-limit-factor`, `taskmanager-slot-scaling` and `disk-size-gb` | no |
+| All other `engines.flink.config` keys, for example `execution.runtime-mode` and `pipeline.max-parallelism` | no |
+| `engines.flink.config` keys that start with `table.` | no |
+| every `connectors.*` option | no |
+
+The listed keys change only the resources, the checkpoints and the write speed. Other keys can change the job itself. For example, `schedule` and `execution.runtime-mode` make a batch job, and `taskmanager-cpu-limit-factor` and `taskmanager-slot-scaling` change the slots of each task manager.
 
 When the replay and the steady state both need a value, put it in the base or the production overlay. Then the replay job and the steady-state job both use it.
 
@@ -64,7 +67,8 @@ Start from these values, and size them for the number of old records. At the upg
 
 | Setting | Replay value | Why |
 |---|---|---|
-| `engines.flink.deployment.taskmanager-count`, `taskmanager-size` | larger than production, for example twice the production count | More task managers process the old records faster. The parallelism of both deployments must divide `pipeline.max-parallelism` (see [Values that stay out](#values-that-stay-out-of-the-replay-overlay)). |
+| `engines.flink.deployment.taskmanager-count`, `taskmanager-size` | larger than production, for example twice the production count | More task managers process the old records faster. The parallelism is `taskmanager-count` times the slots of `taskmanager-size`. DataSQRL Cloud requires that the parallelism of both deployments divides `pipeline.max-parallelism` (see [Values that stay out](#values-that-stay-out-of-the-replay-overlay)). |
+| `engines.flink.deployment.jobmanager-size` | one size larger, when the replay has more subtasks than the production size supports | A subtask is one copy of one operator. Twice the task managers give twice the subtasks. The number of subtasks is at most the number of operators in `deploy/plan/flink-compiled-plan.json` times the parallelism. Each job manager size supports a range, for example 100 to 800 subtasks for `small` (see [cloud-deployment.md](cloud-deployment.md)). |
 | `engines.flink.deployment.taskmanager-disk-size-gb` | larger than the default of the size, when the state is large | The RocksDB state grows fast during a replay. Kubernetes stops a task manager that uses more disk than it has. |
 | `engines.flink.deployment.do-not-disrupt` | `true` | The autoscaler does not stop the long replay job to move it to a different machine. |
 | `execution.checkpointing.interval` | `30 min` | Fewer checkpoints leave more time for processing. After a failure, the job repeats up to 30 minutes of work. |
@@ -73,8 +77,9 @@ Start from these values, and size them for the number of old records. At the upg
 | `execution.checkpointing.unaligned.enabled` | `true` | Checkpoints can complete while the job runs at full load. |
 | `execution.buffer-timeout.interval` | `500ms` | Flink sends larger network batches. This gives more throughput and adds up to 500 ms of delay. Nobody reads the results during the replay, so the delay has no cost. |
 | `state.backend.rocksdb.writebuffer.size`, `writebuffer.count`, `thread.num` | `256mb`, `4`, `4` | Larger write buffers and more threads let RocksDB keep up with the fast state writes of the replay. |
-| `engines.postgres.deployment.instance-size` | one size larger than production | The database receives all the writes of the replay. |
+| `engines.postgres.deployment.instance-size` | one size larger than production | The database receives all the writes of the replay. Also set `disk-size-gb` in the production overlay (see [Values that stay out](#values-that-stay-out-of-the-replay-overlay)). |
 | `engines.postgres.deployment.create-indexes` | `false` | Writes to tables without indexes are faster. The upgrade builds the indexes. |
+| `engines.postgres.deployment.data-checksums` | `false` | Writes without data checksums are faster. At the upgrade, DataSQRL Cloud stops the database, turns the checksums on and starts the database again. This step takes longer for a larger database. |
 | `engines.postgres.deployment.parameters` | `shared_buffers` about a quarter of the instance memory, `max_wal_size: "32GB"`, `synchronous_commit: "off"` | These parameters make writes faster, but a database crash can lose the most recent writes. This is acceptable, because you can run a failed replay again. At the upgrade, each parameter that the steady-state configuration does not set goes back to its default. |
 | `engines.postgres.deployment.replica-count` | `0` when production has replicas | Replicas copy every write of the replay, and they serve no traffic yet. |
 | `engines.vertx.deployment.instance-count` | `1` | The API serves no traffic before the upgrade. |
@@ -83,10 +88,14 @@ Start from these values, and size them for the number of old records. At the upg
 
 Put these values in the base or the production overlay:
 
-- **`pipeline.max-parallelism`**: set it in the base. The savepoint stores this value, and Flink refuses to restore the savepoint with a parallelism that does not divide it. Use a value that both the replay parallelism and the steady-state parallelism divide, for example `128` with task manager counts that are powers of two.
+- **`pipeline.max-parallelism`**: keep the base as it is. Add no value, and change no value. The savepoint stores this value, so DataSQRL Cloud refuses an upgrade that changes it. DataSQRL Cloud also requires a parallelism that divides this value. The parallelism is `taskmanager-count` times the slots of `taskmanager-size` (see [cloud-deployment.md](cloud-deployment.md)). Check both deployments:
+  - When the base sets the value, the replay parallelism and the steady-state parallelism must both divide it.
+  - When the base does not set the value, DataSQRL Cloud computes it at the first deployment from the replay sizes, and it keeps the value at the upgrade. Compute the value the same way: `max(120 × max(1, slots / 2), 4 × parallelism)` with the replay slots and the replay parallelism, rounded up to a multiple of the replay parallelism. `slots / 2` rounds down. The steady-state parallelism must divide the result.
+  - Example: 4 `large` task managers give a replay parallelism of 16 and the value `max(120 × 2, 64)` = 240. A steady state with 2 `large` task managers has a parallelism of 8. 240 / 8 = 30, so the upgrade works. A steady state with 7 `small` task managers has a parallelism of 7, which does not divide 240.
+  - When a check fails, change the replay `taskmanager-count` or `taskmanager-size`.
+- **`engines.postgres.deployment.disk-size-gb`**: set it in the production overlay when the replay sets a larger `instance-size`. Each size has its own default disk, for example 256 GB for `medium` and 512 GB for `large`. A Postgres disk cannot shrink, so without the value the steady-state deployment keeps the larger disk of the replay.
 - **All `table.*` keys.** Some keys add, remove or change operators, for example `table.exec.mini-batch.*`, `table.optimizer.*` and `table.exec.sink.upsert-materialize`. The check finds these changes. Other keys change only the results, for example `table.local-time-zone`. The check does not find these changes, because it ignores the `configuration` of an operator.
 - **All `connectors.*` options.** A changed `topic`, `table-name` or `format` makes the replay write other data, or write it to another place. The check does not find these changes, because it ignores the connector `options`.
-- **`engines.postgres.deployment.data-checksums`**: Postgres sets this value when it creates the database, and the value cannot change later.
 
 ## Source start position
 
@@ -127,6 +136,7 @@ After the upgrade, the job continues from the source position in its state, so t
       "deployment": {
         "instance-size": "large",
         "create-indexes": false,
+        "data-checksums": false,
         "parameters": {
           "shared_buffers": "4GB",
           "max_wal_size": "32GB",
