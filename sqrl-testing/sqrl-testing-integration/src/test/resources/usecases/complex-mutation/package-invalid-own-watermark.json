@@ -1,0 +1,11 @@
+{
+  "version": "1",
+  "script": {
+    "main": "own-watermark.sqrl"
+  },
+  "connectors" : {
+    "kafka-mutation" : {
+      "connector": "kafka"
+    }
+  }
+}
