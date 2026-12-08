@@ -190,6 +190,12 @@ Arguments are referenced with `:name` in the `SELECT` query. Argument definition
 CustomerByEmail(email STRING) := SELECT * FROM Customer WHERE email = :email;
 ```
 
+Declare an argument with the type of the column that it is compared with, also an argument that reads a JWT claim. Flink does not compare a number with a string, so for a BIGINT column `customerId`, `CustomerById(id STRING NOT NULL) := SELECT * FROM Customer WHERE customerId = :id;` fails the compile with `INCOMPARABLE_TYPES`:
+
+```
+Cannot compare parameter `id` of type STRING with BIGINT in `customerId = :id`. Declare the parameter as BIGINT
+```
+
 #### Accessing JWT Payload
 
 To access the JWT payload included in the Authorization HTTP header, you can use the `METADATA` expression within the function definition. The text after `auth.` is the name of a claim in the JWT payload:
@@ -201,6 +207,7 @@ To access the JWT payload included in the Authorization HTTP header, you can use
 * Array indexing does not work. For example, `'auth.realm_access.roles.0'` does not read the first role. The server treats it as a missing claim. To check for one item, read the full array and use `array_contains` in the query.
 * Each segment of the path must have a name. A key with an empty segment, such as `'auth.org.'` or `'auth.org..id'`, stops the compile.
 * When the token has no claim at the path, a request fails with `403 Forbidden` for a `NOT NULL` argument. A nullable argument gets `null`.
+* The server converts the claim to the type of the argument. A string converts like Flink's `CAST`: a BOOLEAN takes `true`, `t`, `yes`, `y` or `1` and `false`, `f`, `no`, `n` or `0` in any case, and an integer type takes a whole number or drops the fraction, as in `"1.9"` to 1. A number converts to a STRING as its text, and to an integer type without its fraction. A claim that does not convert, such as `"maybe"` for a BOOLEAN or a number out of the range of an INT, fails the query with `Value [maybe] can not be converted to BOOLEAN`.
 
 In the example below, the JWT payload contains a val field, which is an integer.
 
@@ -584,6 +591,8 @@ The following produce compile time errors:
 * Duplicate identifiers (tables, functions, relationships).
 * Overloaded functions (same name, different arg list) are **not** allowed.
 * Argument list problems (missing type, unused arg, unknown type).
+* A comparison of a number with a string, such as `customerid = '1'` (`INCOMPARABLE_TYPES`). Flink does not convert one into the other. Write `customerid = 1`, or declare an argument with the type of the column (see [Function Definition](#function-definition)).
+* A query function, relationship or `/*+ engine(postgres) */` table that calls a function the database cannot run (see [Functions in the Database](https://docs.datasqrl.com/docs/main/functions.md#functions-in-the-database)).
 * `DISTINCT` must reference existing columns; `ORDER BY` column(s) must be monotonically increasing.
 * Basetable inference failure for relationships (see [base tables](https://docs.datasqrl.com/docs/main/interface.md#base-tables)).
 * Malformed or invalid hints (wrong delimiter, other text in the hint block that is not a hint, invalid arguments to a known hint such as `ttl`, or more than one `query_by_*` or `no_query` hint on a table).
