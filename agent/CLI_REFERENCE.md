@@ -57,6 +57,13 @@ Compiles the project and writes `build/pipeline_explain.txt`, `build/pipeline_vi
 /opt/agent/cmd.sh compile -r myproject myproject-shared-package.json myproject-prod-package.json -b myproject --check-state-upgrade-from build/myproject-deployed
 ```
 
+For a replay overlay, compile the replay first, and then check the steady state against the build folder of the replay:
+
+```bash
+/opt/agent/cmd.sh compile -r myproject myproject-shared-package.json myproject-prod-package.json myproject-replay-package.json -b myproject-replay &&
+/opt/agent/cmd.sh compile -r myproject myproject-shared-package.json myproject-prod-package.json -b myproject --check-state-upgrade-from build/myproject-replay
+```
+
 ### test
 
 Compiles and runs the pipeline in simulation, drains the Flink job, executes the GraphQL tests and `/*+ test */` tables, and compares the results against the snapshots. New tests create a snapshot; if no other test failed, the pipeline is reset and re-run in the same invocation to verify the new snapshots, and the test passes if the results match.

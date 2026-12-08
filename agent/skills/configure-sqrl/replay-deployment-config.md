@@ -30,7 +30,7 @@ A batch job gets no replay overlay. A scheduled batch job runs to completion at 
 The replay overlay is the last file in the list, after the production configuration:
 
 ```bash
-/opt/agent/cmd.sh compile -r . <project>-shared-package.json <sub-project>-prod-package.json <sub-project>-replay-package.json -b <sub-project>
+/opt/agent/cmd.sh compile -r . <project>-shared-package.json <sub-project>-prod-package.json <sub-project>-replay-package.json -b <sub-project>-replay
 ```
 
 Put only the values from [Values for the replay overlay](#values-for-the-replay-overlay) in the file. All other settings come from the base and the production overlay. Leave `script`, `compiler` and `test-runner` out of the file.
@@ -142,44 +142,20 @@ After the upgrade, the job continues from the source position in its state, so t
 
 ## Check the replay overlay
 
-Run the same comparison as DataSQRL Cloud before the deployment:
-
-1. Compile with the replay overlay, and keep a copy of the plan. This is the replay plan.
-2. Compile without the replay overlay. This is the steady-state plan.
-3. Compare the two plans with the script below.
+Compile the replay overlay first. Then compile the steady state with `--check-state-upgrade-from` and the build folder of the replay. The second compile compares the two Flink plans before the deployment.
 
 ```bash
-/opt/agent/cmd.sh compile -r . <project>-shared-package.json <sub-project>-prod-package.json <sub-project>-replay-package.json -b <sub-project>
-cp build/<sub-project>/deploy/plan/flink-compiled-plan.json /tmp/replay-plan.json
-/opt/agent/cmd.sh compile -r . <project>-shared-package.json <sub-project>-prod-package.json -b <sub-project>
-python3 - /tmp/replay-plan.json build/<sub-project>/deploy/plan/flink-compiled-plan.json <<'EOF'
-import json, sys
-
-STATE_FIELDS = ["state", "stateMetadata", "joinSpec", "inputProperties", "inputChangelogMode"]
-
-def nodes_by_id(plan_path):
-    with open(plan_path) as plan_file:
-        return {str(node["id"]): node for node in json.load(plan_file)["nodes"] if "id" in node}
-
-replay_nodes = nodes_by_id(sys.argv[1])
-steady_nodes = nodes_by_id(sys.argv[2])
-breaking_changes = []
-for node_id, replay_node in replay_nodes.items():
-    steady_node = steady_nodes.get(node_id)
-    if steady_node is None:
-        breaking_changes.append(f"operator id={node_id} removed")
-        continue
-    if replay_node.get("type") != steady_node.get("type"):
-        breaking_changes.append(f"operator id={node_id} changed type {replay_node.get('type')} -> {steady_node.get('type')}")
-    for field in STATE_FIELDS:
-        if replay_node.get(field) != steady_node.get(field):
-            breaking_changes.append(f"operator id={node_id} '{field}' block changed")
-print("\n".join(breaking_changes) or "state-compatible")
-sys.exit(1 if breaking_changes else 0)
-EOF
+/opt/agent/cmd.sh compile -r . <project>-shared-package.json <sub-project>-prod-package.json <sub-project>-replay-package.json -b <sub-project>-replay &&
+/opt/agent/cmd.sh compile -r . <project>-shared-package.json <sub-project>-prod-package.json -b <sub-project> --check-state-upgrade-from build/<sub-project>-replay
 ```
 
-The script prints `state-compatible` and exits 0 when DataSQRL Cloud accepts the upgrade. Otherwise it prints one line for each change and exits 1. Then find the value in the replay overlay that causes the change, for example a value from [Values that stay out](#values-that-stay-out-of-the-replay-overlay). Move it to the base or the production overlay when the steady state can use the same value, then run the check again.
+- Give each compile its own `-b` folder. Each compile empties its build folder first, so the replay plan stays in `build/<sub-project>-replay`.
+- Keep the `&&` between the two compiles. When the first compile fails, the second compile does not start, so the check never compares an old replay plan.
+- The check uses the rule of DataSQRL Cloud above. It also compares the column types and the aggregate functions of each operator with state. See [Upgrading from a Savepoint](flink.md#upgrading-from-a-savepoint).
+
+The check passes when the second compile exits with 0 and gives the notice "The new Flink plan passes the state upgrade check against the old build". Otherwise the compile fails with one line for each break, for example `operator id=7 changed: field 'state' differs: <old value> -> <new value> (<operator description>)`.
+
+Fix each break, also a line with the mark `[unclaimed state]`. The steady-state job must keep all the state of the replay. Find the value in the replay overlay that causes the break, for example a value from [Values that stay out](#values-that-stay-out-of-the-replay-overlay). Move it to the base or the production overlay when the steady state can use the same value. Then run both compiles again.
 
 ## Deploy and upgrade
 
