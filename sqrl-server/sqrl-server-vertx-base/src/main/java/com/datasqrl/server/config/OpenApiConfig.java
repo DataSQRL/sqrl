@@ -17,7 +17,6 @@ package com.datasqrl.server.config;
 
 import static com.datasqrl.server.config.ServerConfigUtil.getVersionedEndpoint;
 
-import com.datasqrl.util.ProjectConstants;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -32,9 +31,13 @@ public class OpenApiConfig {
   private boolean enabled = true;
   private String endpoint = "/openapi";
   private String uiEndpoint = "/swagger-ui";
+
+  /** The OpenAPI title, unless the API version has a name in {@code script.api}. */
   private String title = "DataSQRL REST API";
+
+  /** The OpenAPI description, unless the API version has a description. */
   private String description = "Auto-generated REST API documentation for DataSQRL endpoints";
-  private String version = ProjectConstants.SQRL_VERSION;
+
   private String contact = "DataSQRL";
   private String contactUrl = "https://datasqrl.com";
   private String contactEmail = "contact@datasqrl.com";

@@ -112,7 +112,7 @@ MyTable :=
 The top-level `script.graphql` and `script.operations` fields configure a single API at version `v1`.
 The top-level `script.operations` field is deprecated: configure the API under `script.api` instead.
 To serve multiple API versions concurrently, configure them under `script.api`.
-API version names must start with `v` followed by a number, such as `v1` or `v2`. Each version must define a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. When a version does not define a schema, DataSQRL infers its GraphQL schema from the SQRL script.
+API version names must start with `v` followed by a number, such as `v1` or `v2`. Each version must define at least one of a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, an `mcp-apps` directory, a `name`, or a `description`. When a version does not define a schema, DataSQRL infers its GraphQL schema from the SQRL script.
 
 DataSQRL serves each API version with its version as an endpoint prefix. With the default server configuration, the `v1` endpoints include `/v1/graphql`, `/v1/rest`, and `/v1/mcp`.
 
@@ -130,8 +130,12 @@ Use either the top-level fields or `script.api`. When `script.api` is configured
         "mcp-apps": "api/apps-v1"
       },
       "v2": {
-        "schema": "api/schema.v2.graphqls",
-        "operations": ["api/operations-v2/myop1.graphql"]
+        "operations": ["api/operations-v2/myop1.graphql"],
+        "name": "bookings",
+        "description": [
+          "Bookings API. A User is a customer account; a Booking links one User to",
+          "one Listing for a date range. All times are UTC."
+        ]
       }
     }
   }
@@ -142,6 +146,35 @@ DataSQRL generates an OpenAPI specification for every API version. Set the optio
 Compilation fails if the generated specification contains backward-incompatible changes.
 
 Set the optional `mcp-apps` field to a directory of MCP apps, interactive HTML UIs that MCP hosts render for the MCP tools of the API version. See [MCP Apps](interface.md#mcp-apps). Without `mcp-apps`, the API version has no MCP Apps support. There is no top-level `script.mcp-apps`.
+
+#### API Name and Description
+
+Set the optional `name` and `description` fields to describe an API version to its clients, such as the agents that call its MCP tools. DataSQRL adds them to every API it generates for the version, and uses the API version name as the version of the API:
+
+| Protocol | `name`            | `description`                           | API version (`v1`)   |
+|----------|-------------------|-----------------------------------------|----------------------|
+| GraphQL  | -                 | the description of the `schema` block   | -                    |
+| OpenAPI  | `info.title`      | `info.description`                      | `info.version`       |
+| MCP      | `serverInfo.name` | `instructions`                          | `serverInfo.version` |
+
+`description` is a string or an array of strings. DataSQRL joins the strings of an array with newlines, so that a long description is easier to edit.
+
+`description` only applies to an API version whose GraphQL schema DataSQRL infers. When the version configures a `schema` file, that file is the only source of the description: put the description in front of the `schema` block of the file. DataSQRL warns when a version configures both a `schema` and a `description`.
+
+```graphql
+"""
+Bookings API. A User is a customer account; a Booking links one User to
+one Listing for a date range. All times are UTC.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}
+```
+
+GraphQL has no name for a schema, so `name` only applies to OpenAPI and MCP, whether the schema is inferred or configured. `name` and `description` take precedence over the `title` and `description` of `engines.vertx.config.openApiConfig`, which still apply to an API version without them. See [OpenAPI](interface.md#openapi).
+
+Without a `name`, the MCP server is named `datasqrl-mcp-server`, and without a description, it has no `instructions`. The top-level `script.graphql` setup has no `name`, and its description is the one in front of the `schema` block of its schema file.
 
 ### Include Other Sources
 

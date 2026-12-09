@@ -25,10 +25,13 @@ import static org.mockito.Mockito.when;
 import com.datasqrl.config.PackageJson.ScriptApiConfig;
 import com.datasqrl.engine.server.ServerPhysicalPlan;
 import com.datasqrl.error.CollectedException;
+import com.datasqrl.error.ErrorCode;
 import com.datasqrl.error.ErrorCollector;
+import com.datasqrl.error.ErrorMessage;
 import com.datasqrl.plan.validate.ExecutionGoal;
 import com.datasqrl.server.ApiSource;
 import com.datasqrl.server.GraphqlSchemaHandler;
+import com.datasqrl.server.GraphqlSchemaHandler.InferredSchema;
 import com.datasqrl.server.ScriptFiles;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -145,7 +148,7 @@ class GraphqlSourceLoaderTest {
                   }
                 }));
     when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan))
-        .thenReturn("type Query { foo: String }");
+        .thenReturn(inferred("type Query { foo: String }"));
 
     var loader =
         new GraphqlSourceLoader(
@@ -191,7 +194,7 @@ class GraphqlSourceLoaderTest {
                   }
                 }));
     when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan))
-        .thenReturn("type Query { foo: String }");
+        .thenReturn(inferred("type Query { foo: String }"));
 
     var loader =
         new GraphqlSourceLoader(
@@ -225,7 +228,7 @@ class GraphqlSourceLoaderTest {
     when(scriptFiles.getGraphql()).thenReturn(Optional.empty());
     when(scriptFiles.getOperations()).thenReturn(List.of("op.graphql"));
     when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan))
-        .thenReturn("type Query { foo: String }");
+        .thenReturn(inferred("type Query { foo: String }"));
 
     var loader =
         new GraphqlSourceLoader(
@@ -251,7 +254,7 @@ class GraphqlSourceLoaderTest {
     when(scriptFiles.getGraphql()).thenReturn(Optional.empty());
     when(scriptFiles.getOperations()).thenReturn(List.of());
     when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan))
-        .thenReturn("type Query { foo: String }");
+        .thenReturn(inferred("type Query { foo: String }"));
 
     var loader =
         new GraphqlSourceLoader(
@@ -277,7 +280,7 @@ class GraphqlSourceLoaderTest {
     when(scriptFiles.getGraphql()).thenReturn(Optional.of("schema.graphqls"));
     when(scriptFiles.getOperations()).thenReturn(List.of("op.graphql"));
     when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan))
-        .thenReturn("type Query { bar: String }");
+        .thenReturn(inferred("type Query { bar: String }"));
 
     var loader =
         new GraphqlSourceLoader(
@@ -388,6 +391,251 @@ class GraphqlSourceLoaderTest {
         .hasMessage(
             "Value [../outside.graphqls] for key [script.api.v1.schema] is not valid. "
                 + ProjectPaths.RULE);
+  }
+
+  @Test
+  void givenInferredSchemaWithDescription_whenLoad_thenSchemaAndSourcesHaveIt() {
+    when(scriptFiles.getApiConfigs())
+        .thenReturn(List.of(apiConfig("v1", null, "bookings", "Bookings API.")));
+    when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan)).thenReturn(inferred(INFERRED));
+
+    var errors = ErrorCollector.root();
+    var result = loader(ExecutionGoal.COMPILE, errors).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .singleElement()
+        .satisfies(
+            api -> {
+              assertThat(api.schema().getDefinition()).isEqualTo(described("Bookings API."));
+              assertThat(api.name()).contains("bookings");
+              assertThat(api.description()).contains("Bookings API.");
+            });
+    assertThat(result.inferredSchema()).contains(INFERRED);
+    assertThat(misplacedDescriptionWarnings(errors)).isEmpty();
+  }
+
+  @Test
+  void givenInferredSchemaWithoutDescription_whenLoad_thenSchemaHasNoDescription() {
+    when(scriptFiles.getApiConfigs()).thenReturn(List.of(apiConfig("v1", null, null, null)));
+    when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan)).thenReturn(inferred(INFERRED));
+
+    var result = loader(ExecutionGoal.COMPILE, ErrorCollector.root()).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .singleElement()
+        .satisfies(
+            api -> {
+              assertThat(api.schema().getDefinition()).isEqualTo(INFERRED);
+              assertThat(api.name()).isEmpty();
+              assertThat(api.description()).isEmpty();
+            });
+  }
+
+  @Test
+  void givenConfiguredSchemaWithDescription_whenLoad_thenServesFileUnchangedWithItsDescription()
+      throws IOException {
+    var schema = "\"\"\"\nOrders API.\n\"\"\"\nschema { query: Query }\ntype Query { a: Int }";
+    writeFile("schema.graphqls", schema);
+    when(scriptFiles.getApiConfigs())
+        .thenReturn(List.of(apiConfig("v1", "schema.graphqls", "orders", null)));
+
+    var errors = ErrorCollector.root();
+    var result = loader(ExecutionGoal.COMPILE, errors).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .singleElement()
+        .satisfies(
+            api -> {
+              assertThat(api.schema().getDefinition()).isEqualTo(schema);
+              assertThat(api.name()).contains("orders");
+              assertThat(api.description()).contains("Orders API.");
+            });
+    assertThat(misplacedDescriptionWarnings(errors)).isEmpty();
+  }
+
+  @Test
+  void givenConfiguredSchemaWithDescriptionAndPackageDescription_whenLoad_thenFileWinsAndWarns()
+      throws IOException {
+    writeFile("schema.graphqls", "\"Orders API.\"\nschema { query: Query }\ntype Query { a: Int }");
+    when(scriptFiles.getApiConfigs())
+        .thenReturn(List.of(apiConfig("v1", "schema.graphqls", null, "Package description.")));
+
+    var errors = ErrorCollector.root();
+    var result = loader(ExecutionGoal.COMPILE, errors).load(serverPlan);
+
+    assertThat(result.apiVersions().get(0).description()).contains("Orders API.");
+    assertThat(misplacedDescriptionWarnings(errors))
+        .singleElement()
+        .satisfies(
+            warning ->
+                assertThat(warning.getMessage())
+                    .isEqualTo(
+                        "script.api.v1.description is not used, because script.api.v1.schema is"
+                            + " configured: move the description into the schema block of"
+                            + " schema.graphqls"));
+  }
+
+  @Test
+  void givenConfiguredSchemaWithoutDescriptionAndPackageDescription_whenLoad_thenNoneAndWarns()
+      throws IOException {
+    writeFile("schema.graphqls", "type Query { a: Int }");
+    when(scriptFiles.getApiConfigs())
+        .thenReturn(List.of(apiConfig("v1", "schema.graphqls", null, "Package description.")));
+
+    var errors = ErrorCollector.root();
+    var result = loader(ExecutionGoal.COMPILE, errors).load(serverPlan);
+
+    assertThat(result.apiVersions().get(0).description()).isEmpty();
+    assertThat(result.apiVersions().get(0).schema().getDefinition())
+        .isEqualTo("type Query { a: Int }");
+    assertThat(misplacedDescriptionWarnings(errors)).hasSize(1);
+  }
+
+  @Test
+  void
+      givenConfiguredSchemaWithDescriptionInTestMode_whenLoad_thenInferredSchemaHasFileDescription()
+          throws IOException {
+    writeFile("schema.graphqls", "\"Orders API.\"\nschema { query: Query }\ntype Query { a: Int }");
+    when(scriptFiles.getApiConfigs())
+        .thenReturn(List.of(apiConfig("v1", "schema.graphqls", null, "Package description.")));
+    when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan)).thenReturn(inferred(INFERRED));
+
+    var errors = ErrorCollector.root();
+    var result = loader(ExecutionGoal.TEST, errors).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .singleElement()
+        .satisfies(
+            api -> {
+              assertThat(api.schema().getDefinition()).isEqualTo(described("Orders API."));
+              assertThat(api.description()).contains("Orders API.");
+            });
+    assertThat(result.inferredSchema()).contains(INFERRED);
+    assertThat(misplacedDescriptionWarnings(errors)).hasSize(1);
+  }
+
+  @Test
+  void givenTopLevelSchemaWithDescription_whenLoad_thenServesFileUnchangedWithItsDescription()
+      throws IOException {
+    var schema = "\"Orders API.\"\nschema { query: Query }\ntype Query { a: Int }";
+    writeFile("schema.graphqls", schema);
+    when(scriptFiles.getApiConfigs()).thenReturn(List.of());
+    when(scriptFiles.getGraphql()).thenReturn(Optional.of("schema.graphqls"));
+    when(scriptFiles.getOperations()).thenReturn(List.of());
+
+    var result = loader(ExecutionGoal.COMPILE, ErrorCollector.root()).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .singleElement()
+        .satisfies(
+            api -> {
+              assertThat(api.schema().getDefinition()).isEqualTo(schema);
+              assertThat(api.name()).isEmpty();
+              assertThat(api.description()).contains("Orders API.");
+            });
+  }
+
+  @Test
+  void givenTopLevelSchemaWithDescriptionInTestMode_whenLoad_thenInferredSchemaHasFileDescription()
+      throws IOException {
+    writeFile("schema.graphqls", "\"Orders API.\"\nschema { query: Query }\ntype Query { a: Int }");
+    when(scriptFiles.getApiConfigs()).thenReturn(List.of());
+    when(scriptFiles.getGraphql()).thenReturn(Optional.of("schema.graphqls"));
+    when(scriptFiles.getOperations()).thenReturn(List.of());
+    when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan)).thenReturn(inferred(INFERRED));
+
+    var result = loader(ExecutionGoal.TEST, ErrorCollector.root()).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .singleElement()
+        .satisfies(
+            api -> {
+              assertThat(api.schema().getDefinition()).isEqualTo(described("Orders API."));
+              assertThat(api.description()).contains("Orders API.");
+            });
+    assertThat(result.inferredSchema()).contains(INFERRED);
+  }
+
+  @Test
+  void givenTwoInferredVersionsWithDescriptions_whenLoad_thenEachHasItsOwnAndSharedFileHasNone() {
+    when(scriptFiles.getApiConfigs())
+        .thenReturn(
+            List.of(
+                apiConfig("v1", null, null, "First API."),
+                apiConfig("v2", null, null, "Second API.")));
+    when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan)).thenReturn(inferred(INFERRED));
+
+    var result = loader(ExecutionGoal.COMPILE, ErrorCollector.root()).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .extracting(api -> api.schema().getDefinition())
+        .containsExactly(described("First API."), described("Second API."));
+    assertThat(result.inferredSchema()).contains(INFERRED);
+  }
+
+  @Test
+  void givenSchemaWithInvalidSyntax_whenGetSchemaDescription_thenReturnsEmpty() {
+    assertThat(GraphqlSourceLoader.getSchemaDescription("schema {")).isEmpty();
+  }
+
+  @Test
+  void givenSchemaExtensionOnly_whenGetSchemaDescription_thenReturnsEmpty() {
+    assertThat(
+            GraphqlSourceLoader.getSchemaDescription(
+                "type Query { a: Int }\nextend schema @deprecated"))
+        .isEmpty();
+  }
+
+  private static final String INFERRED = "type Query { foo: String }";
+
+  /** An inferred schema that prints a description the way the tests can recognize. */
+  private static InferredSchema inferred(String schema) {
+    return description -> description.map(text -> described(text, schema)).orElse(schema);
+  }
+
+  private static String described(String description) {
+    return described(description, INFERRED);
+  }
+
+  private static String described(String description, String schema) {
+    return "\"" + description + "\"\nschema { query: Query }\n" + schema;
+  }
+
+  private GraphqlSourceLoader loader(ExecutionGoal goal, ErrorCollector errors) {
+    return new GraphqlSourceLoader(
+        scriptFiles, workspacePaths(), graphqlSchemaHandler, config, goal, errors);
+  }
+
+  private static List<ErrorMessage> misplacedDescriptionWarnings(ErrorCollector errors) {
+    return errors.getErrors().stream()
+        .filter(ErrorMessage::isWarning)
+        .filter(message -> message.getErrorLabel() == ErrorCode.MISPLACED_API_DESCRIPTION)
+        .toList();
+  }
+
+  private static ScriptApiConfig apiConfig(
+      String version, String schema, String name, String description) {
+    return new ScriptApiConfig() {
+      @Override
+      public String getVersion() {
+        return version;
+      }
+
+      @Override
+      public Optional<String> getSchema() {
+        return Optional.ofNullable(schema);
+      }
+
+      @Override
+      public Optional<String> getName() {
+        return Optional.ofNullable(name);
+      }
+
+      @Override
+      public Optional<String> getDescription() {
+        return Optional.ofNullable(description);
+      }
+    };
   }
 
   private static ScriptApiConfig apiConfig(String schema) {

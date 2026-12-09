@@ -231,7 +231,9 @@ Create a replay overlay, `<project-or-sub-project>-replay-package.json`, only wh
         "schema": "fraud_store-api/schema.v1.graphqls", // GraphQL schema defines the API
         "operations": ["fraud_store-api/operations.v1.graphql"], //List of GraphQL queries that define operations which are exposed as API endpoints
         "openapi": "fraud_store-api/openapi.v1.json", //Optional OpenAPI baseline. See the /from-api skill
-        "mcp-apps": "fraud_store-api/apps-v1" //Optional directory of MCP apps (HTML UIs for MCP tools). See the /design-api skill
+        "mcp-apps": "fraud_store-api/apps-v1", //Optional directory of MCP apps (HTML UIs for MCP tools). See the /design-api skill
+        "name": "fraud-store" //Optional name: the MCP server name and the OpenAPI title. See the /design-api skill
+        // "description": ["..."] //Only without "schema": the API description (string or array of lines). With a schema file, put it in the file's schema block. See the /design-api skill
       }
     },
     "config": { //Arbitrary JSON object used by the mustache templating engine to instantiate SQRL file templating variables
@@ -253,7 +255,7 @@ Every path in `script` (`main`, `graphql`, `operations`, `database`, and the `sc
 
 ### API Versioning and Compatibility
 
-`script.api` serves one or more versioned APIs. Version keys must be `v` followed by a number (`v1`, `v2`); each version requires a `schema`, `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. SQRL infers the schema from the SQRL script when one is not configured, and generates an OpenAPI specification for every version. Set `openapi` to a previously generated specification when compilation must reject backward-incompatible API changes. Set `mcp-apps` to the directory with the self-contained `.html` files of the version's MCP apps; there is no top-level `script.mcp-apps`.
+`script.api` serves one or more versioned APIs. Version keys must be `v` followed by a number (`v1`, `v2`); each version requires a `schema`, `operations`, an `openapi` compatibility specification, an `mcp-apps` directory, a `name`, or a `description`. SQRL infers the schema from the SQRL script when one is not configured, and generates an OpenAPI specification for every version. Set `openapi` to a previously generated specification when compilation must reject backward-incompatible API changes. Set `mcp-apps` to the directory with the self-contained `.html` files of the version's MCP apps; there is no top-level `script.mcp-apps`.
 
 For one `v1` API only, the legacy top-level fields are also supported. The top-level `operations` field is deprecated, so configure operations under `script.api` in new projects:
 

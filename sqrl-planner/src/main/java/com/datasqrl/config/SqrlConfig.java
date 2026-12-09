@@ -488,6 +488,35 @@ public class SqrlConfig {
     return as(key, String.class).map(String::trim);
   }
 
+  /**
+   * Reads a string, or an array of strings joined with newlines, such as a long description that is
+   * easier to edit as one line per array element. The text is not trimmed.
+   */
+  public Value<String> asStringOrLines(String key) {
+    var fullKey = getFullKey(key);
+    var n = node();
+    String value = null;
+    if (n != null && n.has(key)) {
+      var node = n.get(key);
+      if (node.isTextual()) {
+        value = node.textValue();
+      } else {
+        var isStringArray = node.isArray();
+        var lines = new ArrayList<String>();
+        if (isStringArray) {
+          for (var element : node) {
+            isStringArray &= element.isTextual();
+            lines.add(element.asText());
+          }
+        }
+        errors.checkFatal(
+            isStringArray, "Expected a string or an array of strings for key [%s]", fullKey);
+        value = String.join("\n", lines);
+      }
+    }
+    return new ValueImpl<>(fullKey, errors, value);
+  }
+
   public Value<Long> asLong(String key) {
     return as(key, Long.class);
   }

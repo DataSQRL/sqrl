@@ -146,6 +146,44 @@ public class SqrlConfigTest {
   }
 
   @Test
+  void givenString_whenAsStringOrLines_thenReturnsStringAsWritten() {
+    config.setProperty("text", " Bookings API. ");
+
+    assertThat(config.asStringOrLines("text").get()).isEqualTo(" Bookings API. ");
+  }
+
+  @Test
+  void givenArrayOfStrings_whenAsStringOrLines_thenJoinsWithNewlines() {
+    config.setProperty("text", List.of("Bookings API.", "", "All times are UTC."));
+
+    assertThat(config.asStringOrLines("text").get())
+        .isEqualTo("Bookings API.\n\nAll times are UTC.");
+  }
+
+  @Test
+  void givenMissingKey_whenAsStringOrLines_thenReturnsEmpty() {
+    assertThat(config.asStringOrLines("text").getOptional()).isEmpty();
+  }
+
+  @Test
+  void givenArrayWithNonString_whenAsStringOrLines_thenThrowsException() {
+    config.setProperty("text", List.of("Bookings API.", 1));
+
+    assertThatThrownBy(() -> config.asStringOrLines("text"))
+        .isInstanceOf(CollectedException.class)
+        .hasMessageContaining("Expected a string or an array of strings for key [text]");
+  }
+
+  @Test
+  void givenNumber_whenAsStringOrLines_thenThrowsException() {
+    config.setProperty("text", 1);
+
+    assertThatThrownBy(() -> config.asStringOrLines("text"))
+        .isInstanceOf(CollectedException.class)
+        .hasMessageContaining("Expected a string or an array of strings for key [text]");
+  }
+
+  @Test
   void givenNestedProperties_whenGetSubConfig_thenReturnsNestedNalues() {
     var parentConfig = config.getSubConfig("parent");
     var childConfig = parentConfig.getSubConfig("child");

@@ -172,6 +172,19 @@ public interface PackageJson {
     default Optional<String> getMcpApps() {
       return Optional.empty();
     }
+
+    /** The name of this API version, for the OpenAPI title and the MCP server name. */
+    default Optional<String> getName() {
+      return Optional.empty();
+    }
+
+    /**
+     * The description of this API version, with the parts of an array joined by newlines. It is
+     * only used when the schema of the API version is inferred.
+     */
+    default Optional<String> getDescription() {
+      return Optional.empty();
+    }
   }
 
   interface EnginesConfig {

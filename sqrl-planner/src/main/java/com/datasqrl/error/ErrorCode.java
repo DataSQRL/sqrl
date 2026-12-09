@@ -61,7 +61,8 @@ public enum ErrorCode implements ErrorLabel {
   INVALID_SOURCE_WATERMARK,
   INVALID_DATA_CONTRACT,
   INCOMPATIBLE_DATA_CONTRACT,
-  INCOMPARABLE_TYPES;
+  INCOMPARABLE_TYPES,
+  MISPLACED_API_DESCRIPTION;
 
   @Override
   public String getLabel() {
