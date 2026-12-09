@@ -69,21 +69,6 @@ class ApiDescriptionUseCaseTest {
     assertThat(v3.path("version").asText()).isEqualTo("v3");
   }
 
-  @Test
-  void givenSchemaAndPackageDescription_whenCompile_thenWarnsToMoveDescriptionIntoSchema() {
-    var status = compileExtension.execute(USE_CASE_DIR, List.of("compile", "package.json"));
-
-    assertThat(status.isSuccess()).isTrue();
-    assertThat(status.getMessages())
-        .contains(
-            "script.api.v2.description is not used, because script.api.v2.schema is configured:"
-                + " move the description into the schema block of schema.v2.graphqls")
-        // The description of the MISPLACED_API_DESCRIPTION error code, with the example
-        .contains("The API version configures a GraphQL `schema` file and a `description`")
-        .doesNotContain("script.api.v1.description is not used")
-        .doesNotContain("script.api.v3.description is not used");
-  }
-
   private JsonNode openApiInfo(String version) throws IOException {
     var artifact =
         compileExtension.getPlanDir().resolve("vertx-%s-openapi.json".formatted(version));

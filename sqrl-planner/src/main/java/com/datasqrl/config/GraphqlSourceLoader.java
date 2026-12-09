@@ -94,10 +94,19 @@ public class GraphqlSourceLoader {
         apiVersions.isEmpty()
             ? resolveOperations("script.operations", scriptFiles.getOperations())
             : apiVersions.stream().flatMap(a -> a.operations().stream()).toList();
-    var inferredSchema = graphqlSchemaHandler.inferGraphQLSchema(serverPlan).print();
-    apiVersions = List.of(new ApiSources(inferredSchema, operations));
+    // When tests force the inferred schema, the configured schema file still has the description
+    var description = apiVersions.stream().findFirst().flatMap(ApiSources::description);
+    var inferredSchema = graphqlSchemaHandler.inferGraphQLSchema(serverPlan);
+    apiVersions =
+        List.of(
+            new ApiSources(
+                DEFAULT_API_VERSION,
+                new ApiSource(inferredSchema.print(description)),
+                operations,
+                Optional.empty(),
+                description));
 
-    return new LoadResult(apiVersions, Optional.of(inferredSchema));
+    return new LoadResult(apiVersions, Optional.of(inferredSchema.print()));
   }
 
   private LoadResult loadVersionedApis(ServerPhysicalPlan serverPlan) {
@@ -204,6 +213,10 @@ public class GraphqlSourceLoader {
         || (executionGoal == ExecutionGoal.TEST && config.getTestConfig().useInferredSchema());
   }
 
+  /**
+   * Creates the sources of the top-level schema. It has no name, and its description is the one of
+   * the {@code schema} block of the schema file.
+   */
   private ApiSources createApiSources(
       String version,
       String schemaKey,
@@ -214,7 +227,12 @@ public class GraphqlSourceLoader {
     var schemaSrc = resolvePath(schemaKey, schema);
     var opSrc = resolveOperations(operationsKey, operations);
 
-    return new ApiSources(version, schemaSrc, opSrc);
+    return new ApiSources(
+        version,
+        schemaSrc,
+        opSrc,
+        Optional.empty(),
+        getSchemaDescription(schemaSrc.getDefinition()));
   }
 
   /** Returns the full key of a path of an API version, for error messages. */

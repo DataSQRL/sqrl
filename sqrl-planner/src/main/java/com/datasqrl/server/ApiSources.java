@@ -35,14 +35,6 @@ public record ApiSources(
 
   public static final String DEFAULT_API_VERSION = "v1";
 
-  public ApiSources(String version, ApiSource schema, List<ApiSource> operations) {
-    this(version, schema, operations, Optional.empty(), Optional.empty());
-  }
-
-  public ApiSources(String inferredSchema, List<ApiSource> operations) {
-    this(DEFAULT_API_VERSION, new ApiSource(inferredSchema), operations);
-  }
-
   @Override
   public int compareTo(ApiSources other) {
     return version.compareTo(other.version);

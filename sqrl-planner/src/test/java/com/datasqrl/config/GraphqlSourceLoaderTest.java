@@ -515,6 +515,48 @@ class GraphqlSourceLoaderTest {
   }
 
   @Test
+  void givenTopLevelSchemaWithDescription_whenLoad_thenServesFileUnchangedWithItsDescription()
+      throws IOException {
+    var schema = "\"Orders API.\"\nschema { query: Query }\ntype Query { a: Int }";
+    writeFile("schema.graphqls", schema);
+    when(scriptFiles.getApiConfigs()).thenReturn(List.of());
+    when(scriptFiles.getGraphql()).thenReturn(Optional.of("schema.graphqls"));
+    when(scriptFiles.getOperations()).thenReturn(List.of());
+
+    var result = loader(ExecutionGoal.COMPILE, ErrorCollector.root()).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .singleElement()
+        .satisfies(
+            api -> {
+              assertThat(api.schema().getDefinition()).isEqualTo(schema);
+              assertThat(api.name()).isEmpty();
+              assertThat(api.description()).contains("Orders API.");
+            });
+  }
+
+  @Test
+  void givenTopLevelSchemaWithDescriptionInTestMode_whenLoad_thenInferredSchemaHasFileDescription()
+      throws IOException {
+    writeFile("schema.graphqls", "\"Orders API.\"\nschema { query: Query }\ntype Query { a: Int }");
+    when(scriptFiles.getApiConfigs()).thenReturn(List.of());
+    when(scriptFiles.getGraphql()).thenReturn(Optional.of("schema.graphqls"));
+    when(scriptFiles.getOperations()).thenReturn(List.of());
+    when(graphqlSchemaHandler.inferGraphQLSchema(serverPlan)).thenReturn(inferred(INFERRED));
+
+    var result = loader(ExecutionGoal.TEST, ErrorCollector.root()).load(serverPlan);
+
+    assertThat(result.apiVersions())
+        .singleElement()
+        .satisfies(
+            api -> {
+              assertThat(api.schema().getDefinition()).isEqualTo(described("Orders API."));
+              assertThat(api.description()).contains("Orders API.");
+            });
+    assertThat(result.inferredSchema()).contains(INFERRED);
+  }
+
+  @Test
   void givenTwoInferredVersionsWithDescriptions_whenLoad_thenEachHasItsOwnAndSharedFileHasNone() {
     when(scriptFiles.getApiConfigs())
         .thenReturn(

@@ -481,7 +481,7 @@ With the default Vert.x server configuration and at least one REST operation, it
 Set `engines.vertx.config.openApiConfig.enabled` to `false` to disable those runtime documentation endpoints.
 The same configuration can customize the documentation endpoints and metadata, including `endpoint`, `uiEndpoint`, `title`, `description`, contact details, and license details.
 The `name` and `description` of the API version in `script.api` take precedence over `title` and `description` (see [API Name and Description](configuration.md#api-name-and-description)).
-The `info.version` of the document is always the API version name, such as `v1`. The `version` setting of `openApiConfig` is deprecated and ignored.
+The `info.version` of the document is always the API version name, such as `v1`. `openApiConfig` has no `version` setting, and a `version` in an older configuration is ignored.
 Compilation still generates the specification artifact.
 
 ### GraphQL and OpenAPI Configuration

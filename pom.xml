@@ -684,25 +684,25 @@
 
   <repositories>
     <repository>
+      <id>central</id>
+      <url>https://repo.maven.apache.org/maven2</url>
       <releases>
         <enabled>true</enabled>
       </releases>
       <snapshots>
         <enabled>false</enabled>
       </snapshots>
-      <id>central</id>
-      <url>https://repo.maven.apache.org/maven2</url>
     </repository>
 
     <repository>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/DataSQRL/flink-sql-runner</url>
       <releases>
         <enabled>true</enabled>
       </releases>
       <snapshots>
         <enabled>true</enabled>
       </snapshots>
-      <id>github</id>
-      <url>https://maven.pkg.github.com/DataSQRL/flink-sql-runner</url>
     </repository>
   </repositories>
 
@@ -1216,18 +1216,18 @@
 
     <profile>
       <id>github-release</id>
-      <distributionManagement>
-        <repository>
-          <id>github</id>
-          <url>https://maven.pkg.github.com/DataSQRL/sqrl</url>
-        </repository>
-      </distributionManagement>
       <properties>
         <deployAtEnd>true</deployAtEnd>
         <docker.skip>true</docker.skip>
         <skipTests>true</skipTests>
         <skipITs>true</skipITs>
       </properties>
+      <distributionManagement>
+        <repository>
+          <id>github</id>
+          <url>https://maven.pkg.github.com/DataSQRL/sqrl</url>
+        </repository>
+      </distributionManagement>
     </profile>
 
     <profile>

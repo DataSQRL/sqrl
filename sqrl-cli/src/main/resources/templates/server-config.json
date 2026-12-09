@@ -168,7 +168,6 @@
     "uiEndpoint" : "/swagger-ui",
     "title" : "DataSQRL REST API",
     "description" : "Auto-generated REST API documentation for DataSQRL endpoints",
-    "version" : "0.11.0",
     "contact" : "DataSQRL",
     "contactUrl" : "https://datasqrl.com",
     "contactEmail" : "contact@datasqrl.com",

@@ -62,12 +62,8 @@ class OpenApiServiceTest {
   }
 
   @Test
-  @SuppressWarnings("deprecation")
-  void givenConfiguredVersion_whenGenerateOpenApi_thenUsesApiVersion() {
-    var config = new OpenApiConfig();
-    config.setVersion("1.2.3");
-
-    var info = generateInfo(config, RootGraphQLModel.builder().build());
+  void givenApiVersion_whenGenerateOpenApi_thenInfoVersionIsApiVersion() {
+    var info = generateInfo(new OpenApiConfig(), RootGraphQLModel.builder().build());
 
     assertThat(info.path("version").asText()).isEqualTo("v2");
   }
@@ -86,8 +82,7 @@ class OpenApiServiceTest {
 
   @Test
   @SneakyThrows
-  @SuppressWarnings("deprecation")
-  void givenServerConfigWithTitleDescriptionAndVersion_whenDeserialize_thenLoads() {
+  void givenServerConfigWithOldVersionSetting_whenDeserialize_thenLoadsAndIgnoresIt() {
     var config =
         JsonUtils.MAPPER.readValue(
             """
@@ -98,7 +93,6 @@ class OpenApiServiceTest {
 
     assertThat(config.getTitle()).isEqualTo("Configured title");
     assertThat(config.getDescription()).isEqualTo("Configured description");
-    assertThat(config.getVersion()).isEqualTo("1.2.3");
   }
 
   @SneakyThrows

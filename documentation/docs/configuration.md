@@ -174,7 +174,7 @@ schema {
 
 GraphQL has no name for a schema, so `name` only applies to OpenAPI and MCP, whether the schema is inferred or configured. `name` and `description` take precedence over the `title` and `description` of `engines.vertx.config.openApiConfig`, which still apply to an API version without them. See [OpenAPI](interface.md#openapi).
 
-Without a `name`, the MCP server is named `datasqrl-mcp-server`, and without a description, it has no `instructions`. The top-level `script.graphql` setup has no `name` and `description`.
+Without a `name`, the MCP server is named `datasqrl-mcp-server`, and without a description, it has no `instructions`. The top-level `script.graphql` setup has no `name`, and its description is the one in front of the `schema` block of its schema file.
 
 ### Include Other Sources
 
