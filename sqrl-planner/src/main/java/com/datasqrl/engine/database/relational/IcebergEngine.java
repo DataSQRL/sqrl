@@ -29,6 +29,7 @@ import com.datasqrl.config.PackageJson;
 import com.datasqrl.datatype.DataTypeMapping;
 import com.datasqrl.datatype.flink.iceberg.IcebergDataTypeMapper;
 import com.datasqrl.engine.database.QueryEngine;
+import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.hint.MaintenanceHint;
 import com.datasqrl.planner.hint.MaintenanceHint.MaintenanceType;
@@ -44,7 +45,11 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
 
   private static final Pattern GLUE_TABLE_PATTERN = Pattern.compile("^[a-z0-9_]{1,255}$");
 
+  private static final String MUTATION_CONNECTOR_NAME =
+      IcebergEngineFactory.ENGINE_NAME + "-mutation";
+
   final Optional<ConnectorConf> maintenanceConnector;
+  final Optional<ConnectorConf> mutationConnector;
 
   @Inject
   public IcebergEngine(@NonNull PackageJson json, ConnectorFactoryFactory connectorFactory) {
@@ -54,6 +59,7 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
         connectorFactory);
     maintenanceConnector =
         connectorFactory.getOptionalConfig(IcebergEngineFactory.ENGINE_NAME + "-maintenance");
+    mutationConnector = connectorFactory.getOptionalConfig(MUTATION_CONNECTOR_NAME);
   }
 
   @Override
@@ -93,8 +99,11 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
 
   @Override
   protected Map<String, String> getConnectorOptions(
-      Context.ContextBuilder ctxBuilder, TableAnalysis tableAnalysis) {
-    var connectorOptions = super.getConnectorOptions(ctxBuilder, tableAnalysis);
+      Context.ContextBuilder ctxBuilder, TableAnalysis tableAnalysis, Role role) {
+    var connectorOptions =
+        role == Role.MUTATION
+            ? resolveConnector(mutationConnector, MUTATION_CONNECTOR_NAME, ctxBuilder)
+            : resolveConnector(connector, getName(), ctxBuilder);
     var mutableOptions = new TreeMap<>(connectorOptions);
 
     if (isGlueCatalog(mutableOptions)) {

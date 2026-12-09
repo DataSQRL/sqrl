@@ -17,6 +17,8 @@ package com.datasqrl.engine.database.relational;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -24,6 +26,7 @@ import static org.mockito.Mockito.when;
 import com.datasqrl.config.ConnectorConf;
 import com.datasqrl.config.ConnectorFactoryFactory;
 import com.datasqrl.config.PackageJson;
+import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
 import com.datasqrl.io.tables.TableType;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.hint.PlannerHints;
@@ -46,6 +49,8 @@ class IcebergEngineTest {
 
   @Mock private ConnectorConf mockConnectorConf;
 
+  @Mock private ConnectorConf mockMutationConnectorConf;
+
   @Mock private TableAnalysis tableAnalysisStream;
 
   private IcebergEngine icebergEngine;
@@ -67,8 +72,7 @@ class IcebergEngineTest {
   }
 
   private void setupConnectorOptions(Map<String, String> options) {
-    when(mockConnectorConf.toMapWithSubstitution(
-            org.mockito.ArgumentMatchers.any(ConnectorConf.Context.class)))
+    when(mockConnectorConf.toMapWithSubstitution(any(ConnectorConf.Context.class)))
         .thenReturn(new TreeMap<>(options));
   }
 
@@ -82,7 +86,8 @@ class IcebergEngineTest {
     var result =
         icebergEngine.getConnectorOptions(
             ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-            tableAnalysisStream);
+            tableAnalysisStream,
+            Role.MATERIALIZATION);
 
     assertThat(result.get("catalog-table")).isEqualTo("my_test_table");
   }
@@ -94,7 +99,8 @@ class IcebergEngineTest {
     var result =
         icebergEngine.getConnectorOptions(
             ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-            tableAnalysisStream);
+            tableAnalysisStream,
+            Role.MATERIALIZATION);
 
     assertThat(result.get("catalog-table")).isEqualTo("my_test_table");
   }
@@ -109,7 +115,8 @@ class IcebergEngineTest {
     var result =
         icebergEngine.getConnectorOptions(
             ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-            tableAnalysisStream);
+            tableAnalysisStream,
+            Role.MATERIALIZATION);
 
     assertThat(result.get("catalog-table")).isEqualTo("valid_table_123");
   }
@@ -124,7 +131,8 @@ class IcebergEngineTest {
     var result =
         icebergEngine.getConnectorOptions(
             ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-            tableAnalysisStream);
+            tableAnalysisStream,
+            Role.MATERIALIZATION);
 
     assertThat(result.get("catalog-table")).isEqualTo("mytable_123");
   }
@@ -140,7 +148,8 @@ class IcebergEngineTest {
             () ->
                 icebergEngine.getConnectorOptions(
                     ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-                    tableAnalysisStream))
+                    tableAnalysisStream,
+                    Role.MATERIALIZATION))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Invalid AWS Glue table name: 'my-table-name'")
         .hasMessageContaining("Name has to match: ^[a-z0-9_]{1,255}$");
@@ -158,7 +167,8 @@ class IcebergEngineTest {
             () ->
                 icebergEngine.getConnectorOptions(
                     ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-                    tableAnalysisStream))
+                    tableAnalysisStream,
+                    Role.MATERIALIZATION))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Invalid AWS Glue table name: 'table@name!'")
         .hasMessageContaining("Name has to match: ^[a-z0-9_]{1,255}$");
@@ -172,5 +182,100 @@ class IcebergEngineTest {
     var result = icebergEngine.getConnectorTableName(tableBuilder);
 
     assertThat(result).isEqualTo("simple_table");
+  }
+
+  @Test
+  void givenMutationConnector_whenCreateMutation_thenUsesOnlyMutationConnector() {
+    var engine =
+        engineWithMutationConnector(
+            Map.of("catalog-table", "subscriptionlike-Readings", "warehouse", "iceberg-data"),
+            Map.of("catalog-table", "mutationLike-Readings", "warehouse", "mutation-data"));
+    var tableBuilder = new FlinkTableBuilder().setName("Readings");
+
+    var result =
+        (JdbcEngineCreateTable) engine.createMutation(null, "Readings", tableBuilder, null, null);
+
+    assertThat(result.tableName()).isEqualTo("mutationLike-Readings");
+    assertThat(result.role()).isEqualTo(Role.MUTATION);
+    assertThat(tableBuilder.getConnectorOptions())
+        .containsOnly(
+            entry("catalog-table", "mutationLike-Readings"),
+            entry("warehouse", "mutation-data"),
+            entry("catalog-type", "hadoop"));
+  }
+
+  @Test
+  void givenMutationConnector_whenCreateTable_thenIgnoresMutationOptions() {
+    var engine =
+        engineWithMutationConnector(
+            Map.of("catalog-table", "subscriptionlike-Readings"),
+            Map.of("catalog-table", "mutationLike-Readings"));
+
+    var result =
+        engine.createTable(
+            null,
+            "Readings",
+            new FlinkTableBuilder().setName("Readings"),
+            null,
+            tableAnalysisStream);
+
+    assertThat(result.tableName()).isEqualTo("subscriptionlike-Readings");
+    assertThat(result.role()).isEqualTo(Role.MATERIALIZATION);
+  }
+
+  @Test
+  void givenMutationConnectorAndTableOptions_whenCreateMutation_thenTableOptionsWin() {
+    var engine =
+        engineWithMutationConnector(
+            Map.of("catalog-table", "subscriptionlike-Readings"),
+            Map.of("catalog-table", "mutationLike-Readings"));
+    var tableBuilder =
+        new FlinkTableBuilder()
+            .setName("Readings")
+            .setConnectorOptions(Map.of("catalog-table", "own_readings"));
+
+    var result =
+        (JdbcEngineCreateTable) engine.createMutation(null, "Readings", tableBuilder, null, null);
+
+    assertThat(result.tableName()).isEqualTo("own_readings");
+  }
+
+  @Test
+  void givenGlueCatalogAndInvalidMutationTableName_whenCreateMutation_thenThrows() {
+    var engine =
+        engineWithMutationConnector(
+            Map.of("catalog-table", "readings"),
+            Map.of(
+                "catalog-table", "mutation-readings",
+                "catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog"));
+    var tableBuilder = new FlinkTableBuilder().setName("Readings");
+
+    assertThatThrownBy(() -> engine.createMutation(null, "Readings", tableBuilder, null, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Invalid AWS Glue table name: 'mutation-readings'");
+  }
+
+  @Test
+  void givenNoMutationConnector_whenCreateMutation_thenThrows() {
+    var tableBuilder = new FlinkTableBuilder().setName("Readings");
+
+    assertThatThrownBy(
+            () -> icebergEngine.createMutation(null, "Readings", tableBuilder, null, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Missing Flink connector configuration for engine: iceberg-mutation");
+  }
+
+  private IcebergEngine engineWithMutationConnector(
+      Map<String, String> icebergOptions, Map<String, String> mutationOptions) {
+    lenient()
+        .when(mockConnectorConf.toMapWithSubstitution(any(ConnectorConf.Context.class)))
+        .thenReturn(new TreeMap<>(icebergOptions));
+    lenient()
+        .when(mockConnectorFactory.getOptionalConfig("iceberg-mutation"))
+        .thenReturn(Optional.of(mockMutationConnectorConf));
+    lenient()
+        .when(mockMutationConnectorConf.toMapWithSubstitution(any(ConnectorConf.Context.class)))
+        .thenReturn(new TreeMap<>(mutationOptions));
+    return new IcebergEngine(mockPackageJson, mockConnectorFactory);
   }
 }

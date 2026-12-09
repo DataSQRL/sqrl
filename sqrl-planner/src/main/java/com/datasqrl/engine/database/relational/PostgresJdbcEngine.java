@@ -65,9 +65,11 @@ public class PostgresJdbcEngine extends AbstractJDBCDatabaseEngine {
 
   @Override
   protected Map<String, String> getConnectorOptions(
-      ConnectorConf.Context.ContextBuilder ctxBuilder, TableAnalysis tableAnalysis) {
+      ConnectorConf.Context.ContextBuilder ctxBuilder,
+      TableAnalysis tableAnalysis,
+      JdbcEngineCreateTable.Role role) {
 
-    var connectorOptions = super.getConnectorOptions(ctxBuilder, tableAnalysis);
+    var connectorOptions = super.getConnectorOptions(ctxBuilder, tableAnalysis, role);
     var mutableOptions = new TreeMap<>(connectorOptions);
 
     var tableType = tableAnalysis.getType();

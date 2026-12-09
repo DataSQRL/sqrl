@@ -97,6 +97,17 @@ The following is the [default configuration file](https://raw.githubusercontent.
       "commit.retry.min-wait-ms": "100",
       "commit.retry.max-wait-ms": "5000"
     },
+    "iceberg-mutation": {
+      "connector": "iceberg",
+      "catalog-name": "default_catalog",
+      "catalog-table": "${sqrl:table-name}",
+      "warehouse": "sqrl_iceberg_data",
+      "format-version": 2,
+      "write.distribution-mode": "hash",
+      "commit.retry.num-retries": "20",
+      "commit.retry.min-wait-ms": "100",
+      "commit.retry.max-wait-ms": "5000"
+    },
     "iceberg-maintenance": {
       "compaction.enabled": "true",
       "write.metadata.delete-after-commit.enabled": "true",

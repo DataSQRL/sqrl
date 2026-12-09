@@ -109,8 +109,13 @@ public abstract class AbstractJDBCTableFormatEngine extends AbstractJDBCEngine
         TableAnalysis.buildPlaceholder()
             .type(tableBuilder.getPrimaryKey().isPresent() ? TableType.STATE : TableType.STREAM)
             .build();
-    return createTable(stage, originalTableName, tableBuilder, relDataType, tableAnalysis)
-        .withRole(JdbcEngineCreateTable.Role.MUTATION);
+    return createTable(
+        stage,
+        originalTableName,
+        tableBuilder,
+        relDataType,
+        tableAnalysis,
+        JdbcEngineCreateTable.Role.MUTATION);
   }
 
   @Override

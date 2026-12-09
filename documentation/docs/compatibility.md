@@ -20,6 +20,40 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 
 ## Upgrade Notes
 
+### Upgrading from 0.13
+
+DataSQRL 0.14 writes Iceberg mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`), including tables that are only the target of an `EXPORT`, with the new `iceberg-mutation` [connector template](configuration#connector-templates-connectors) instead of `iceberg`. Both templates have the same defaults, but a project that sets the catalog or the `warehouse` in `iceberg` (for example AWS Glue, a REST catalog, or S3) has to set them in `iceberg-mutation` too. Otherwise its mutation tables are written to the default local Hadoop catalog in `sqrl_iceberg_data`, without an error.
+
+Before:
+
+```json
+{
+  "connectors": {
+    "iceberg": {
+      "warehouse": "s3://my-bucket/iceberg",
+      "catalog-impl": "org.apache.iceberg.aws.glue.GlueCatalog"
+    }
+  }
+}
+```
+
+After:
+
+```json
+{
+  "connectors": {
+    "iceberg": {
+      "warehouse": "s3://my-bucket/iceberg",
+      "catalog-impl": "org.apache.iceberg.aws.glue.GlueCatalog"
+    },
+    "iceberg-mutation": {
+      "warehouse": "s3://my-bucket/iceberg",
+      "catalog-impl": "org.apache.iceberg.aws.glue.GlueCatalog"
+    }
+  }
+}
+```
+
 ### Upgrading from 0.12
 
 DataSQRL 0.13 reads the Iceberg tables of an AWS Glue catalog, and of a REST catalog without authentication, through the catalog: the DuckDB engine attaches it when the server starts. 0.12 read each table with `iceberg_scan` from its directory under `warehouse`. See [Catalogs](configuration-engine/iceberg-query#catalogs) for which catalogs DuckDB attaches.
