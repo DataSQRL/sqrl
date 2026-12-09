@@ -241,4 +241,4 @@ JBang-based user-defined functions (UDFs) are detected by the `JBangPreprocessor
 - JBang UDF files **must** start with `///usr/bin/env jbang "$0" "$@" ; exit $?` as their first line
 - `.java` files without the shebang are ignored by the preprocessor, even if they extend a Flink UDF class
 - Flink dependencies are **not** on JBang's classpath: every JBang UDF must declare `//DEPS org.apache.flink:flink-table-common:<flink.version>` (see `documentation/docs/functions.md`)
-- `jbang-udfs.jar` does not bundle the Flink artifacts that the runtime ships, nor what only they pull in: `JBangDependencies` lists them as provided, as JBang has no provided scope
+- `jbang-udfs.jar` does not bundle the Flink artifacts and the Iceberg Flink runtime that the runtime ships, nor what only they pull in: `JBangDependencies` lists them as provided, as JBang has no provided scope

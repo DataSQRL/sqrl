@@ -103,24 +103,20 @@ Use the Flink version supported by the DataSQRL release:
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //DEPS org.apache.flink:flink-table-common:2.3.0
-//DEPS com.google.code.gson:gson:2.11.0
+//DEPS org.apache.commons:commons-text:1.12.0
 
-import com.google.gson.JsonParser;
+import org.apache.commons.text.WordUtils;
 import org.apache.flink.table.functions.ScalarFunction;
 
-public class JsonFieldCount extends ScalarFunction {
+public class TitleCase extends ScalarFunction {
 
-  public Integer eval(String json) {
-    return JsonParser.parseString(json).getAsJsonObject().size();
+  public String eval(String value) {
+    return WordUtils.capitalizeFully(value);
   }
 }
 ```
 
-JBang does not support "provided" dependencies. Because of this, DataSQRL treats the libraries that its runtime ships (like `flink-table-common`, `iceberg-flink-runtime-<Flink minor>` and `commons-text`) as "provided." This means the deployed JAR does not include those libraries or the libraries that only they pull in. The runtime's versions of them, listed in the [compatibility table](compatibility.md) for Flink and Iceberg, are what run, whatever your script declares.
-
-You must declare every library your UDF imports, like `gson` in the example above. Do this even if the runtime ships the library: DataSQRL then leaves it out of the JAR, and bundles it otherwise. The compiler will warn you if your UDF uses a library that it only gets through Flink.
-
-`sqrl run` and `sqrl test` only have the DataSQRL CLI's own libraries, so a UDF that uses a library that only the deployed runtime ships can fail locally, even though it works when deployed.
+JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, and the Iceberg Flink runtime, `iceberg-flink-runtime-<Flink minor>`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. The runtime's versions of them, listed in the [compatibility table](compatibility.md), are what run. To use Iceberg classes in a UDF, declare `iceberg-flink-runtime-<Flink minor>` and not `iceberg-core` or `iceberg-api`, which the JAR would bundle. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
 
 DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. Delete `jbang-udfs.jar` to force a rebuild. An [included project](configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
 

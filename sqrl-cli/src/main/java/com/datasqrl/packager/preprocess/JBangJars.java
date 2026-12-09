@@ -46,7 +46,7 @@ public final class JBangJars {
   /**
    * The format of the JBang JARs that this version builds. Increase it when a change to how the
    * JARs are built must replace the cached ones, which their script digests alone would not. Format
-   * 3 also leaves out Iceberg, see {@link com.datasqrl.util.JBangRunner#buildJar}.
+   * 3 also leaves out the Iceberg runtime, see {@link com.datasqrl.util.JBangRunner#buildJar}.
    */
   public static final String JBANG_JAR_FORMAT_VERSION = "3";
 

@@ -886,7 +886,6 @@
               <excludes>
                 <exclude>**/src/**/org/apache/flink/**</exclude>
                 <exclude>**/src/test/resources/**</exclude>
-                <exclude>**/resources/jbang-provided-artifacts.txt</exclude>
                 <exclude>**/resources/templates/init-project/**</exclude>
                 <exclude>**/resources/templates/functions/**</exclude>
                 <exclude>**/m2e-target/**</exclude>
