@@ -71,6 +71,21 @@ class DuckDbVertxDatabaseParameterConverterTest {
             "TIMESTAMP",
             "['2024-01-01 10:00:00', '2024-01-01 11:00:00']",
             List.of("2024-01-01 10:00:00")),
+        Arguments.of("INTEGER", List.of(1, 3), "INTEGER", "['1', '2', '3']", List.of("1", "3")),
+        Arguments.of("SMALLINT", List.of(1, 3), "SMALLINT", "['1', '2', '3']", List.of("1", "3")),
+        Arguments.of("TINYINT", List.of(1, 3), "TINYINT", "['1', '2', '3']", List.of("1", "3")),
+        Arguments.of("BOOLEAN", List.of(true), "BOOLEAN", "['true', 'false']", List.of("true")),
+        Arguments.of("FLOAT", List.of(1.5), "FLOAT", "['1.5', '2.5']", List.of("1.5")),
+        Arguments.of("REAL", List.of(1.5), "FLOAT", "['1.5', '2.5']", List.of("1.5")),
+        Arguments.of("CHAR", List.of("a"), "VARCHAR", "['a', 'b']", List.of("a")),
+        Arguments.of(
+            "TIME", List.of("10:00:00"), "TIME", "['10:00:00', '11:00:00']", List.of("10:00:00")),
+        Arguments.of(
+            "TIMESTAMP_WITH_LOCAL_TIME_ZONE",
+            List.of("2024-01-01T12:00:00+02:00"),
+            "TIMESTAMPTZ",
+            "['2024-01-01 10:00:00+00', '2024-01-01 11:00:00+00']",
+            List.of("2024-01-01 10:00:00+00")),
         Arguments.of(null, List.of(1, 2.5), "DOUBLE", "['1', '2', '2.5']", List.of("1.0", "2.5")),
         Arguments.of(
             null,
@@ -108,12 +123,17 @@ class DuckDbVertxDatabaseParameterConverterTest {
             .formatted(columnValues, columnType);
 
     var matches = new ArrayList<String>();
-    try (var connection = DriverManager.getConnection("jdbc:duckdb:");
-        var statement = connection.prepareStatement(sql)) {
-      statement.setObject(1, param);
-      try (var rows = statement.executeQuery()) {
-        while (rows.next()) {
-          matches.add(rows.getString("v"));
+    try (var connection = DriverManager.getConnection("jdbc:duckdb:")) {
+      // TIMESTAMPTZ values are rendered in the session time zone
+      try (var setup = connection.createStatement()) {
+        setup.execute("SET TimeZone = 'UTC'");
+      }
+      try (var statement = connection.prepareStatement(sql)) {
+        statement.setObject(1, param);
+        try (var rows = statement.executeQuery()) {
+          while (rows.next()) {
+            matches.add(rows.getString("v"));
+          }
         }
       }
     }
