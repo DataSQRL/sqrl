@@ -94,7 +94,6 @@ import org.apache.calcite.rex.RexSubQuery;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.validate.SqlUserDefinedTableFunction;
 import org.apache.calcite.tools.RelBuilder;
-import org.apache.flink.table.api.InsertConflictStrategy.ConflictBehavior;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.planner.calcite.FlinkPlannerImpl;
@@ -302,7 +301,6 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
             .originalRelnode(tableLookup.normalizeRelnode(originalRelnode))
             .type(analysis.getType())
             .primaryKey(analysis.primaryKey)
-            .insertConflictBehavior(analysis.getInsertConflictBehavior())
             .isMostRecentDistinct(isMostRecentDistinct)
             .optionalBaseTable(baseTable)
             .documentation(documentation)
@@ -507,7 +505,6 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
               .relNode(
                   updateRelnode(
                       functionScan, inputs.stream().map(RelNodeAnalysis::getRelNode).toList()))
-              .insertConflictBehavior(Optional.of(ConflictBehavior.DEDUPLICATE))
               .build());
     }
     // Generic table function call
@@ -967,8 +964,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
             resultType,
             joinedPk,
             rootTable,
-            leftIn.hasNowFilter || rightIn.hasNowFilter,
-            combineInsertConflictBehaviors(leftIn, rightIn)));
+            leftIn.hasNowFilter || rightIn.hasNowFilter));
   }
 
   private boolean identicalStreamRoots(
@@ -997,8 +993,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
             leftIn.type,
             pk,
             leftIn.getStreamRoot(),
-            leftIn.hasNowFilter || rightIn.hasNowFilter,
-            combineInsertConflictBehaviors(leftIn, rightIn)));
+            leftIn.hasNowFilter || rightIn.hasNowFilter));
   }
 
   /**
@@ -1081,8 +1076,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
             resultType,
             pk,
             streamRoot,
-            nowFilter,
-            combineInsertConflictBehaviors(inputs)));
+            nowFilter));
   }
 
   @Override
@@ -1149,12 +1143,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
     }
     return setProcessResult(
         new RelNodeAnalysis(
-            updateRelnode(aggregate, List.of(input.relNode)),
-            resultType,
-            pk,
-            streamRoot,
-            false,
-            Optional.empty()));
+            updateRelnode(aggregate, List.of(input.relNode)), resultType, pk, streamRoot, false));
   }
 
   @Override
@@ -1196,18 +1185,5 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
   public RelNode visit(LogicalExchange logicalExchange) {
     log.warn("LogicExchange not expected during initial processing");
     return visit((RelNode) logicalExchange);
-  }
-
-  private static Optional<ConflictBehavior> combineInsertConflictBehaviors(
-      RelNodeAnalysis left, RelNodeAnalysis right) {
-    return combineInsertConflictBehaviors(List.of(left, right));
-  }
-
-  private static Optional<ConflictBehavior> combineInsertConflictBehaviors(
-      List<RelNodeAnalysis> inputs) {
-    return inputs.stream()
-        .map(RelNodeAnalysis::getInsertConflictBehavior)
-        .flatMap(Optional::stream)
-        .findFirst();
   }
 }
