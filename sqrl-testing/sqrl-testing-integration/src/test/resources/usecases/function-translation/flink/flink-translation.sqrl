@@ -37,6 +37,13 @@ FunctionCalls := SELECT
     TO_BASE64('hello')                               AS to_base64_example,
     INSTR('hello world', 'world')                    AS instr_example,
     LOCATE('l', 'hello', 3)                          AS locate_example,
+    LOCATE('l', 'hello', 9)                          AS locate_past_end_example,
+    SUBSTRING('hello' FROM -3 FOR 2)                 AS substring_from_end_example,
+    SUBSTR('hello', 0, 2)                            AS substr_zero_start_example,
+    REGEXP_REPLACE('a1b2', '[0-9]', '\$')            AS regexp_replace_example,
+    REGEXP_COUNT('abcabc', 'b')                      AS regexp_count_example,
+    REGEXP_INSTR('abcabc', 'c')                      AS regexp_instr_example,
+    REGEXP_SUBSTR('abc123def', '[0-9]+')             AS regexp_substr_example,
     REGEXP('foo123bar', '\d+')                       AS regexp_example,
     SPLIT_INDEX('a,b,c', ',', 1)                     AS split_index_example,
     SPLIT_INDEX('a,b,c', ',', 1 - 1)                 AS split_index_expr_example,
@@ -55,6 +62,7 @@ FunctionCalls := SELECT
     TRY_CAST('2024-01-02 03:04:05' AS TIMESTAMP_LTZ(3)) IS NOT NULL
                                                      AS try_cast_to_timestamptz_example,
     TRY_CAST('abc' AS INT)                           AS try_cast_fail_example,
+    TRY_CAST('yes' AS BOOLEAN)                       AS try_cast_yes_to_bool_example,
 
     NOW() IS NOT NULL                                AS now_example,
     LOCALTIME IS NOT NULL                            AS local_time_example,
@@ -85,7 +93,14 @@ FunctionCalls := SELECT
      AS TIMESTAMP(3)
      ) AS ceil_minute_example,
 
+    CAST(FLOOR(TIMESTAMP '2024-05-15 13:47:23' TO WEEK) AS TIMESTAMP(3))
+                                                     AS floor_week_example,
+    CAST(CEIL(TIMESTAMP '2024-04-01 00:00:00' TO QUARTER) AS TIMESTAMP(3))
+                                                     AS ceil_quarter_start_example,
+    CEIL(DATE '2024-05-01' TO DAY)                   AS ceil_date_day_example,
     DATE_FORMAT(TIMESTAMP '2024-01-02 03:04:05', 'yyyy-MM-dd') AS date_format_example,
+    DATE_FORMAT(TIMESTAMP '2024-11-23 15:07:09.789', 'EEE dd MMM yy hh:mm:ss.SSS a')
+                                                     AS date_format_text_example,
      CAST(
      TIMESTAMPADD(DAY, 1, TIMESTAMP '2024-01-02 03:04:05')
      AS TIMESTAMP(3)
@@ -103,6 +118,10 @@ FunctionCalls := SELECT
         TIMESTAMP '2024-01-01 00:00:00',
         TIMESTAMP '2024-01-02 00:00:00'
     )                                                          AS timestampdiff_example,
+    TIMESTAMPDIFF(MONTH, TIMESTAMP '2024-01-31 10:00:00', TIMESTAMP '2024-02-29 09:00:00')
+                                                     AS timestampdiff_month_example,
+    TIMESTAMPDIFF(WEEK, TIMESTAMP '2024-01-22 00:00:00', TIMESTAMP '2024-01-01 00:00:01')
+                                                     AS timestampdiff_negative_example,
     CONVERT_TZ('2024-01-02 03:04:05', 'UTC', 'America/Los_Angeles')
                                                             AS convert_tz_example,
     FROM_UNIXTIME(1700000000, 'yyyy-MM-dd HH:mm:ss')           AS from_unixtime_example,
@@ -138,6 +157,11 @@ FunctionCalls := SELECT
     ARRAY_MAX(ARRAY['a', 'b', 'c'])                           AS array_max_example,
     ARRAY_MIN(ARRAY[1, 2, 3])                                 AS array_min_example,
     ARRAY_JOIN(ARRAY['a', NULL, 'c'], '-', '')                AS array_join_example,
+    ARRAY['a', 'b'][2]                                        AS array_index_example,
+    ARRAY_DISTINCT(ARRAY['b', CAST(NULL AS STRING), 'a', CAST(NULL AS STRING), 'b'])
+                                                              AS array_distinct_null_example,
+    ARRAY_SLICE(ARRAY['a', 'b', 'c', 'd', 'e'], -3, -2)       AS array_slice_from_end_example,
+    ARRAY_SORT(ARRAY['c', CAST(NULL AS STRING), 'a'], FALSE)  AS array_sort_desc_example,
     MAP_KEYS(MAP['a', 1, 'b', 2])                             AS map_keys_example,
     MAP_UNION(MAP['a', 1], MAP['b', 2])                       AS map_union_example,
     MAP_VALUES(MAP['a', 1, 'b', 2])                           AS map_values_example,

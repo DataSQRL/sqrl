@@ -170,6 +170,8 @@ FunctionCalls := SELECT
         TIMESTAMP '2024-01-01 00:00:00',
         TIMESTAMP '2027-01-01 00:00:00'
     )                                                          AS timestampdiff_year_example,
+    TIMESTAMP WITH LOCAL TIME ZONE '2024-01-02 03:04:05'
+                                                     AS timestamp_ltz_literal_example,
     CONVERT_TZ('2024-01-02 03:04:05', 'UTC', 'America/Los_Angeles')
                                                                AS convert_tz_example,
 --     FROM_UNIXTIME(1700000000, 'yyyy-MM-dd HH:mm:ss')           AS from_unixtime_example,

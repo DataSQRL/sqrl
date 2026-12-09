@@ -34,12 +34,12 @@ Check out the [full list of function libraries](functions-library-generated).
 
 ## Functions in the Database
 
-The compiler computes a table in the database only if the database can run every function that the table calls. PostgreSQL runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for PostgreSQL, such as `TRANSLATE`. It cannot run other functions, such as user-defined functions or `REGEXP_COUNT`, so the compiler computes a table that calls one in Flink. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
+The compiler computes a table in the database only if the database can run every function that the table calls. PostgreSQL runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for PostgreSQL, such as `TRANSLATE`. It cannot run other functions, such as user-defined functions or `JSON_QUOTE`, so the compiler computes a table that calls one in Flink. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
 
 Query functions and relationships always run in the database, and so does a table with `/*+ engine(postgres) */`. If one of them calls a function that the database cannot run, the compile fails with `Could not find execution stage for [...]`, and the stage analysis below the error names the function:
 
 ```
-Stage [postgres] does not support capabilities: [REGEXP_COUNT (function)]
+Stage [postgres] does not support capabilities: [JSON_QUOTE (function)]
 ```
 
 Call the function in a table that Flink computes, and read its result column in the query function.

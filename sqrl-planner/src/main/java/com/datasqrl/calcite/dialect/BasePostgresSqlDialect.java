@@ -19,9 +19,11 @@ import static org.apache.calcite.sql.SqlKind.COLLECTION_TABLE;
 
 import com.datasqrl.calcite.Dialect;
 import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.sql.SqlAbstractDateTimeLiteral;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlWriter;
 import org.apache.calcite.sql.dialect.PostgresqlSqlDialect;
+import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.calcite.sql.type.SqlTypeUtil;
 
 abstract class BasePostgresSqlDialect extends PostgresqlSqlDialect {
@@ -40,6 +42,22 @@ abstract class BasePostgresSqlDialect extends PostgresqlSqlDialect {
   @Override
   public boolean supportsImplicitTypeCoercion(RexCall call) {
     return super.supportsImplicitTypeCoercion(call) && SqlTypeUtil.isCharacter(call.getType());
+  }
+
+  /**
+   * Writes a {@code TIMESTAMP_LTZ} literal as a {@code TIMESTAMP WITH TIME ZONE} in UTC, where
+   * Calcite keeps its instant. Calcite would write the type name {@code
+   * TIMESTAMP_WITH_LOCAL_TIME_ZONE}, which Postgres and DuckDB don't know.
+   */
+  @Override
+  public void unparseDateTimeLiteral(
+      SqlWriter writer, SqlAbstractDateTimeLiteral literal, int leftPrec, int rightPrec) {
+    if (literal.getTypeName() != SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE) {
+      super.unparseDateTimeLiteral(writer, literal, leftPrec, rightPrec);
+      return;
+    }
+
+    writer.literal("TIMESTAMP WITH TIME ZONE '" + literal.toFormattedString() + "+00'");
   }
 
   @Override
