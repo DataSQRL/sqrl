@@ -100,7 +100,7 @@ Postgres has one primary and zero or more same-sized read replicas.
 | `large` | 4 | 16 GiB | 512 GB | 300 |
 | `xlarge` | 8 | 32 GiB | 1 TB | 600 |
 
-`replica-count` is zero or greater. `disk-size-gb` must be positive; `auto-expand-percentage` is zero to disable and otherwise less than one. `create-indexes` defaults to `true`; set it to `false` only for a catch-up deployment, then upgrade to a steady-state profile that creates indexes before serving production traffic. `data-checksums` defaults to `true` and is immutable after database creation. `parameters` overrides PostgreSQL server parameters, typically only for an explicit catch-up profile.
+`replica-count` is zero or greater. `disk-size-gb` must be positive; `auto-expand-percentage` is zero to disable and otherwise less than one. `create-indexes` defaults to `true`; set it to `false` only for a catch-up deployment, then upgrade to a steady-state profile that creates indexes before serving production traffic. `data-checksums` defaults to `true`. Set it to `false` only for a catch-up deployment: at the upgrade to a profile with `true`, DataSQRL Cloud stops the database, turns the checksums on and starts the database again. An upgrade from `true` to `false` does not turn the checksums off. `parameters` overrides PostgreSQL server parameters, typically only for an explicit catch-up profile.
 
 `iops-factor` is optional and must be `1`, `2`, `4` or `8`; when unset, volumes run at the gp3 baseline. It multiplies the baseline of every volume the Postgres cluster uses (today data, and WAL if configured):
 
