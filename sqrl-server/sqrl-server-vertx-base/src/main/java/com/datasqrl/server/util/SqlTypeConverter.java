@@ -95,7 +95,7 @@ public final class SqlTypeConverter {
       case "TINYINT" -> integer(value, BigDecimal::byteValueExact, BinaryStringDataUtil::toByte);
       case "FLOAT", "REAL" -> number(value).floatValue();
       case "DOUBLE" -> number(value).doubleValue();
-      case "DECIMAL" -> value instanceof BigDecimal ? value : new BigDecimal(value.toString());
+      case "DECIMAL" -> decimal(value);
       case "BOOLEAN" -> toBoolean(value);
       case "DATE" -> value instanceof LocalDate ? value : LocalDate.parse(value.toString());
       case "TIME" -> value instanceof LocalTime ? value : LocalTime.parse(value.toString());
@@ -109,6 +109,17 @@ public final class SqlTypeConverter {
 
   private static Number number(Object value) {
     return value instanceof Number number ? number : new BigDecimal(value.toString());
+  }
+
+  /**
+   * Reads a decimal with a scale of at least 0. A Double like 1.0E7 reads with scale -6, which
+   * DuckDB's driver rejects.
+   */
+  private static BigDecimal decimal(Object value) {
+    var decimal =
+        value instanceof BigDecimal bigDecimal ? bigDecimal : new BigDecimal(value.toString());
+
+    return decimal.scale() < 0 ? decimal.setScale(0) : decimal;
   }
 
   /**

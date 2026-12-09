@@ -272,7 +272,11 @@ public class GraphqlModelGenerator extends GraphqlSchemaWalker {
     return new ArgumentParameter(sqrlParam.getName(), sqlType, elementSqlType);
   }
 
-  /** A bare DECIMAL is DECIMAL(18,3) in DuckDB, so DECIMAL keeps its precision and scale. */
+  /**
+   * Returns the element type of an ARRAY parameter, or null for any other type. A DECIMAL keeps its
+   * precision and scale, like DECIMAL(20,0), because databases read a bare DECIMAL with different
+   * defaults.
+   */
   private static String elementSqlType(RelDataType type) {
     var elementType = type.getComponentType();
     if (elementType == null) {

@@ -14,6 +14,11 @@ scalar LocalTime
 "A 64-bit signed integer"
 scalar Long
 
+type MyAmounts {
+  id: Long!
+  amount: Float!
+}
+
 type MyTable1 {
   id: Long!
   hello: String!
@@ -30,8 +35,11 @@ type MyTable3 {
 }
 
 type Query {
+  MyAmounts(limit: Int = 10, offset: Int = 0): [MyAmounts!]
   MyTable1(limit: Int = 10, offset: Int = 0): [MyTable1!]
   MyTable2(limit: Int = 10, offset: Int = 0): [MyTable2!]
+  MyAmountsByAmounts(amounts: [Float]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]
+  MyAmountsByIds(ids: [Long]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]
   MyTable3(limit: Int = 10, offset: Int = 0): [MyTable3!]
 }
 
@@ -54,6 +62,46 @@ enum _RestMethodType {
 directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
 
 >>>pipeline_explain.txt
+=== MyAmounts
+ID:          default_catalog.default_database.MyAmounts
+Type:        stream
+Stage:       iceberg
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - id: BIGINT NOT NULL
+ - amount: DECIMAL(20, 2) NOT NULL
+Inputs:
+ - default_catalog.default_database._MyApplications1
+Annotations:
+ - stream-root: _Applications
+
+=== MyAmountsByAmounts
+ID:          default_catalog.default_database.MyAmountsByAmounts
+Type:        query
+Stage:       iceberg
+--- definition ---
+Inputs:
+ - default_catalog.default_database.MyAmounts
+Annotations:
+ - stream-root: _Applications
+ - parameters: amounts
+ - base-table: MyAmounts
+
+=== MyAmountsByIds
+ID:          default_catalog.default_database.MyAmountsByIds
+Type:        query
+Stage:       iceberg
+--- definition ---
+Inputs:
+ - default_catalog.default_database.MyAmounts
+Annotations:
+ - stream-root: _Applications
+ - parameters: ids
+ - base-table: MyAmounts
+
 === MyTable1
 ID:          default_catalog.default_database.MyTable1
 Type:        stream
@@ -214,6 +262,10 @@ CREATE VIEW `MyTable3`
 AS
 SELECT `id`, 'hello world3' AS `hello`
 FROM `_MyApplications2`;
+CREATE VIEW `MyAmounts`
+AS
+SELECT `id`, CAST(`id` * 1000000 AS DECIMAL(20, 2)) AS `amount`
+FROM `_MyApplications1`;
 CREATE TABLE `_MyApplications1_1` (
   `id` BIGINT NOT NULL,
   `customer_id` BIGINT NOT NULL,
@@ -296,10 +348,22 @@ END
 CREATE TABLE IF NOT EXISTS "_MyApplications1" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at"));
 CREATE TABLE IF NOT EXISTS "_MyApplications2" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at"))
 >>>iceberg-duckdb-views.sql
+CREATE OR REPLACE VIEW "MyAmounts"("id", "amount") AS SELECT "id", CAST("id" * 1000000 AS DECIMAL(19, 2)) AS "amount"
+FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE);
 CREATE OR REPLACE VIEW "MyTable1"("id", "hello") AS SELECT "id", 'hello world1' AS "hello"
 FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE);
 CREATE OR REPLACE VIEW "MyTable2"("id", "hello") AS SELECT "id", 'hello world2' AS "hello"
-FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications2', ALLOW_MOVED_PATHS = TRUE)
+FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications2', ALLOW_MOVED_PATHS = TRUE);
+CREATE OR REPLACE VIEW "MyAmountsByAmounts"("id", "amount") AS SELECT *
+FROM (SELECT "id", CAST("id" * 1000000 AS DECIMAL(19, 2)) AS "amount"
+  FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS "t0"
+WHERE "array_contains"(CAST($1 AS DECIMAL(20, 2) ARRAY), "amount")
+ORDER BY "id" NULLS FIRST;
+CREATE OR REPLACE VIEW "MyAmountsByIds"("id", "amount") AS SELECT *
+FROM (SELECT "id", CAST("id" * 1000000 AS DECIMAL(19, 2)) AS "amount"
+  FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS "t0"
+WHERE "array_contains"(CAST($1 AS BIGINT ARRAY), "id")
+ORDER BY "id" NULLS FIRST
 >>>iceberg-schema.sql
 CREATE TABLE IF NOT EXISTS "_MyApplications1" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at")) PARTITIONED BY ("id");
 CREATE TABLE IF NOT EXISTS "_MyApplications2" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at"))
@@ -320,6 +384,31 @@ FROM "_MyApplications2"
   "models" : {
     "v1" : {
       "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "MyAmounts",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(19, 2)) AS \"amount\"\nFROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
         {
           "type" : "args",
           "parentType" : "Query",
@@ -373,6 +462,78 @@ FROM "_MyApplications2"
         {
           "type" : "args",
           "parentType" : "Query",
+          "fieldName" : "MyAmountsByAmounts",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "amounts"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM (SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(19, 2)) AS \"amount\"\n  FROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS \"t0\"\nWHERE \"array_contains\"(CAST($1 AS DECIMAL(20, 2) ARRAY), \"amount\")\nORDER BY \"id\" NULLS FIRST",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "amounts",
+                  "sqlType" : "ARRAY",
+                  "elementSqlType" : "DECIMAL(20,2)"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "MyAmountsByIds",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "ids"
+              },
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM (SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(19, 2)) AS \"amount\"\n  FROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS \"t0\"\nWHERE \"array_contains\"(CAST($1 AS BIGINT ARRAY), \"id\")\nORDER BY \"id\" NULLS FIRST",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "ids",
+                  "sqlType" : "ARRAY",
+                  "elementSqlType" : "BIGINT"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
           "fieldName" : "MyTable3",
           "exec" : {
             "arguments" : [
@@ -399,6 +560,46 @@ FROM "_MyApplications2"
       "mutations" : [ ],
       "subscriptions" : [ ],
       "operations" : [
+        {
+          "function" : {
+            "name" : "GetMyAmounts",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query MyAmounts($limit: Int = 10, $offset: Int = 0) {\nMyAmounts(limit: $limit, offset: $offset) {\nid\namount\n}\n\n}",
+            "queryName" : "MyAmounts",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/MyAmounts{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "id" : {
+                  "type" : "integer"
+                },
+                "amount" : {
+                  "type" : "number"
+                }
+              }
+            }
+          }
+        },
         {
           "function" : {
             "name" : "GetMyTable1",
@@ -481,6 +682,102 @@ FROM "_MyApplications2"
         },
         {
           "function" : {
+            "name" : "GetMyAmountsByAmounts",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "amounts" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "number"
+                  }
+                },
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "amounts"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query MyAmountsByAmounts($amounts: [Float]!, $limit: Int = 10, $offset: Int = 0) {\nMyAmountsByAmounts(amounts: $amounts, limit: $limit, offset: $offset) {\nid\namount\n}\n\n}",
+            "queryName" : "MyAmountsByAmounts",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/MyAmountsByAmounts{?amounts,offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "id" : {
+                  "type" : "integer"
+                },
+                "amount" : {
+                  "type" : "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetMyAmountsByIds",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "ids" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "integer"
+                  }
+                }
+              },
+              "required" : [
+                "ids"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query MyAmountsByIds($ids: [Long]!, $limit: Int = 10, $offset: Int = 0) {\nMyAmountsByIds(ids: $ids, limit: $limit, offset: $offset) {\nid\namount\n}\n\n}",
+            "queryName" : "MyAmountsByIds",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/MyAmountsByIds{?offset,limit,ids}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "id" : {
+                  "type" : "integer"
+                },
+                "amount" : {
+                  "type" : "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
             "name" : "GetMyTable3",
             "parameters" : {
               "type" : "object",
@@ -522,7 +819,7 @@ FROM "_MyApplications2"
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype MyTable1 {\n  id: Long!\n  hello: String!\n}\n\ntype MyTable2 {\n  id: Long!\n  hello: String!\n}\n\ntype MyTable3 {\n  id: Long!\n  hello: String!\n}\n\ntype Query {\n  MyTable1(limit: Int = 10, offset: Int = 0): [MyTable1!]\n  MyTable2(limit: Int = 10, offset: Int = 0): [MyTable2!]\n  MyTable3(limit: Int = 10, offset: Int = 0): [MyTable3!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype MyAmounts {\n  id: Long!\n  amount: Float!\n}\n\ntype MyTable1 {\n  id: Long!\n  hello: String!\n}\n\ntype MyTable2 {\n  id: Long!\n  hello: String!\n}\n\ntype MyTable3 {\n  id: Long!\n  hello: String!\n}\n\ntype Query {\n  MyAmounts(limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyTable1(limit: Int = 10, offset: Int = 0): [MyTable1!]\n  MyTable2(limit: Int = 10, offset: Int = 0): [MyTable2!]\n  MyAmountsByAmounts(amounts: [Float]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyAmountsByIds(ids: [Long]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyTable3(limit: Int = 10, offset: Int = 0): [MyTable3!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

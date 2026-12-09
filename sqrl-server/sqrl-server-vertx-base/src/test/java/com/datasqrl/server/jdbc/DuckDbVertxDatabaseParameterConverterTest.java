@@ -57,6 +57,12 @@ class DuckDbVertxDatabaseParameterConverterTest {
             "DECIMAL(10,2)",
             "['1.25', '1.5', '2']",
             List.of("1.25", "2.00")),
+        Arguments.of(
+            "DECIMAL(20,2)",
+            List.of(1.0E7),
+            "DECIMAL(20,2)",
+            "['1000000', '10000000']",
+            List.of("10000000.00")),
         Arguments.of("BIGINT", List.of(), "BIGINT", "['1', '2']", List.of()),
         Arguments.of("VARCHAR", List.of("a", "c"), "VARCHAR", "['a', 'b', 'c']", List.of("a", "c")),
         Arguments.of(

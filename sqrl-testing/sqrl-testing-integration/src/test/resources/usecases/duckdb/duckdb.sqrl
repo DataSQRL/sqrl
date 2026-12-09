@@ -14,3 +14,14 @@ MyTable2 := SELECT id, 'hello world2' as hello FROM _MyApplications2;
 
 /*+exec(postgres)*/
 MyTable3 := SELECT id, 'hello world3' as hello FROM _MyApplications2;
+
+/*+exec(iceberg)*/
+MyAmounts := SELECT id, CAST(id * 1000000 AS DECIMAL(20,2)) AS amount FROM _MyApplications1;
+
+MyAmountsByIds(ids ARRAY<BIGINT> NOT NULL) :=
+    SELECT * FROM MyAmounts WHERE array_contains(CAST(:ids AS ARRAY<BIGINT>), id) ORDER BY id;
+
+MyAmountsByAmounts(amounts ARRAY<DECIMAL(20,2)> NOT NULL) :=
+    SELECT * FROM MyAmounts
+     WHERE array_contains(CAST(:amounts AS ARRAY<DECIMAL(20,2)>), amount)
+     ORDER BY id;

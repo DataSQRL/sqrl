@@ -81,6 +81,8 @@ class SqlTypeConverterTest {
         Arguments.of("REAL", "4.2", 4.2F),
         Arguments.of("DOUBLE", "4.2", 4.2D),
         Arguments.of("DECIMAL", "4.20", new BigDecimal("4.20")),
+        Arguments.of("DECIMAL", 1.0E7, new BigDecimal("10000000")),
+        Arguments.of("DECIMAL", new BigDecimal("1E+7"), new BigDecimal("10000000")),
         Arguments.of("BOOLEAN", "true", true),
         Arguments.of("BOOLEAN", "Yes", true),
         Arguments.of("BOOLEAN", "t", true),

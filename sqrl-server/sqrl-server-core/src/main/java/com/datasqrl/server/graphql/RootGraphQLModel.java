@@ -451,6 +451,8 @@ public class RootGraphQLModel {
     static final String type = "source";
     String key;
     String sqlType;
+
+    /** Element type of ARRAY. */
     @Nullable String elementSqlType;
 
     @Override
@@ -470,6 +472,8 @@ public class RootGraphQLModel {
     static final String type = "arg";
     String path;
     String sqlType;
+
+    /** Element type of ARRAY. */
     @Nullable String elementSqlType;
 
     @Override
@@ -488,6 +492,8 @@ public class RootGraphQLModel {
     static final String type = "metadata";
     ResolvedMetadata metadata;
     @Nullable String sqlType;
+
+    /** Element type of ARRAY. */
     @Nullable String elementSqlType;
 
     @Override

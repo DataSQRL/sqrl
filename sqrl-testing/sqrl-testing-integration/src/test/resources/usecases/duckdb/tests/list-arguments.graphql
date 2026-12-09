@@ -1,0 +1,10 @@
+query {
+    MyAmountsByIds(ids: [22, 23]) {
+        id
+        amount
+    }
+    MyAmountsByAmounts(amounts: [22000000, 1.5]) {
+        id
+        amount
+    }
+}

@@ -35,7 +35,9 @@ import org.duckdb.user.DuckDBUserArray;
  * Binds lists as {@link DuckDBUserArray}, because DuckDB's JDBC driver rejects plain Java arrays.
  * The array takes the element type that the plan declares, and each element is converted to it. An
  * empty list binds with that type too. Plans from older compilers have no element type: then the
- * type comes from the elements, and a mix of numbers takes the widest type, so no value is cut.
+ * type comes from the elements, and a mix of numbers takes the widest type. That is DOUBLE when a
+ * floating-point number is in the mix, or when a decimal needs more than 38 digits, and a DOUBLE
+ * can lose digits.
  */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class DuckDbVertxDatabaseParameterConverter implements VertxDatabaseParameterConverter {
