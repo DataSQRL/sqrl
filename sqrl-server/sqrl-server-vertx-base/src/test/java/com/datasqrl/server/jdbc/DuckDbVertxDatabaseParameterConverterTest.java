@@ -19,6 +19,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.datasqrl.server.config.JdbcConfig;
+import com.datasqrl.util.DuckDbInitializer;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
@@ -153,7 +154,9 @@ class DuckDbVertxDatabaseParameterConverterTest {
     var vertx = Vertx.vertx();
     var conf = new JdbcConfig.DuckDbConfig();
     conf.setUrl("jdbc:duckdb:");
-    var pool = JdbcClientsConfig.createDuckDbPool(vertx, conf, new PoolOptions());
+    var dataSource =
+        new DuckDbDataSource(conf.getUrl(), new DuckDbInitializer(conf).buildInitSql());
+    var pool = JdbcClientsConfig.createDuckDbPool(vertx, dataSource, conf, new PoolOptions());
     await(
         pool.query(
                 """
@@ -184,6 +187,7 @@ class DuckDbVertxDatabaseParameterConverterTest {
 
     await(pool.close());
     await(vertx.close());
+    dataSource.close();
   }
 
   private static <T> T await(Future<T> future) throws Exception {

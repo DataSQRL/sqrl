@@ -1,0 +1,22 @@
+{
+  "data" : {
+    "MyNested" : [ {
+      "id" : 22,
+      "customer" : {
+        "customer_id" : 2,
+        "kind" : "loan"
+      },
+      "figures" : [ {
+        "name" : "amount",
+        "value" : 13176.46
+      }, {
+        "name" : "duration",
+        "value" : 54
+      } ],
+      "attrs" : {
+        "duration" : 54,
+        "loan_type" : 1
+      }
+    } ]
+  }
+}

@@ -288,6 +288,17 @@
                     <exclude>com/google/**</exclude>
                   </excludes>
                 </filter>
+                <filter>
+                  <!-- With this class on the classpath Flink's KryoSerializer builds its Kryo
+                       through it, and that Kryo creates objects without running a constructor
+                       (FLINK-37546). Iceberg's maintenance operators then fail on SerializableMap.
+                       iceberg-flink-runtime shadows the class with an empty one for this reason;
+                       in a shaded jar the copy of flink-table-api-scala would win. -->
+                  <artifact>org.apache.flink:flink-table-api-scala_2.12</artifact>
+                  <excludes>
+                    <exclude>org/apache/flink/table/api/runtime/types/FlinkScalaKryoInstantiator*.class</exclude>
+                  </excludes>
+                </filter>
               </filters>
               <relocations>
                 <relocation>

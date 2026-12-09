@@ -38,10 +38,15 @@ import lombok.extern.slf4j.Slf4j;
  */
 @RequiredArgsConstructor
 @Slf4j
-public class JdbcClientsConfig {
+public class JdbcClientsConfig implements AutoCloseable {
+
+  static final String DUCKDB_POOL_NAME = "duckdb-pool";
 
   private final Vertx vertx;
   private final ServerConfig config;
+
+  /** This API version's share of the DuckDB database that all API versions read through. */
+  private DuckDbDataSource duckDbDataSource;
 
   /** Creates a map of database clients for all configured database types. */
   public Map<DatabaseType, SqlClient> createClients() {
@@ -86,27 +91,44 @@ public class JdbcClientsConfig {
       return Optional.empty();
     }
 
-    return Optional.of(createDuckDbPool(vertx, duckDbConf, this.config.getPoolOptions()));
+    // No need for Class.forName() - DuckDB JDBC driver auto-registers via JDBC 4.0+ ServiceLoader
+    var initSql = new DuckDbInitializer(duckDbConf).buildInitSql();
+    log.debug("DuckDB init SQL: {}", initSql);
+
+    duckDbDataSource = DuckDbDataSource.shared(duckDbConf.getUrl(), initSql);
+
+    return Optional.of(
+        createDuckDbPool(vertx, duckDbDataSource, duckDbConf, this.config.getPoolOptions()));
   }
 
   /**
-   * Creates a pool of {@code pool-size} duplicated connections to one DuckDB database, so queries
-   * run concurrently and share the database's settings and {@code memory_limit}.
+   * Creates the pool of {@code pool-size} duplicated connections to the DuckDB database of {@code
+   * dataSource}, or returns the one another API version of this server created. Vert.x closes a
+   * shared pool when its last user closes it.
    */
-  static Pool createDuckDbPool(Vertx vertx, JdbcConfig.DuckDbConfig conf, PoolOptions base)
-      throws SQLException {
-    // No need for Class.forName() - DuckDB JDBC driver auto-registers via JDBC 4.0+ ServiceLoader
-    var initSql = new DuckDbInitializer(conf).buildInitSql();
-    log.debug("DuckDB init SQL: {}", initSql);
-
+  static Pool createDuckDbPool(
+      Vertx vertx, DuckDbDataSource dataSource, JdbcConfig.DuckDbConfig conf, PoolOptions base) {
     var poolOptions =
         new PoolOptions(base)
-            .setName("duckdb-pool")
+            .setName(DUCKDB_POOL_NAME)
+            .setShared(true)
             .setMaxSize(conf.getPoolSize())
             .setMaxLifetime(0)
             .setIdleTimeout(0);
 
-    return JDBCPool.pool(vertx, new DuckDbDataSource(conf.getUrl(), initSql), poolOptions);
+    return JDBCPool.pool(vertx, dataSource, poolOptions);
+  }
+
+  /**
+   * Gives up this API version's use of the DuckDB database. The pools are closed by Vert.x when the
+   * verticle that created them stops.
+   */
+  @Override
+  public void close() throws SQLException {
+    if (duckDbDataSource != null) {
+      duckDbDataSource.close();
+      duckDbDataSource = null;
+    }
   }
 
   private SqlClient initPostgresSqlClient() {

@@ -15,13 +15,16 @@
  */
 package com.datasqrl.server.jdbc;
 
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.datasqrl.server.config.JdbcConfig;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.sqlclient.PoolOptions;
+import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,23 +32,23 @@ import org.junit.jupiter.api.Test;
 class JdbcClientsConfigTest {
 
   private Vertx vertx;
+  private DuckDbDataSource dataSource;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
     vertx = Vertx.vertx();
+    dataSource = new DuckDbDataSource("jdbc:duckdb:", "SELECT 1");
   }
 
   @AfterEach
   void tearDown() throws Exception {
     await(vertx.close());
+    dataSource.close();
   }
 
   @Test
   void givenPoolSizeTwo_whenTwoConnectionsHeldAtOnce_thenBothUseOneDatabase() throws Exception {
-    var conf = new JdbcConfig.DuckDbConfig();
-    conf.setUrl("jdbc:duckdb:");
-    conf.setPoolSize(2);
-    var pool = JdbcClientsConfig.createDuckDbPool(vertx, conf, new PoolOptions());
+    var pool = JdbcClientsConfig.createDuckDbPool(vertx, dataSource, conf(2), new PoolOptions());
 
     var first = await(pool.getConnection());
     await(first.query("CREATE TABLE t AS SELECT 42 AS v").execute());
@@ -59,6 +62,49 @@ class JdbcClientsConfigTest {
     await(first.close());
     await(second.close());
     await(pool.close());
+  }
+
+  @Test
+  void givenTwoApiVersions_whenOneHoldsTheOnlyConnection_thenTheOtherWaitsForIt() throws Exception {
+    var base = new PoolOptions().setConnectionTimeout(300).setConnectionTimeoutUnit(MILLISECONDS);
+    var v1 = JdbcClientsConfig.createDuckDbPool(vertx, dataSource, conf(1), base);
+    var v2 = JdbcClientsConfig.createDuckDbPool(vertx, dataSource, conf(1), base);
+
+    var held = await(v1.getConnection());
+    await(held.query("CREATE TABLE t AS SELECT 42 AS v").execute());
+
+    // pool-size counts the queries of all API versions: v2 has no connection of its own
+    assertThatThrownBy(() -> await(v2.getConnection()))
+        .isInstanceOf(ExecutionException.class)
+        .hasMessageContaining("Timeout");
+
+    await(held.close());
+    var rows = await(v2.query("SELECT v FROM t").execute());
+    assertThat(rows.iterator().next().getInteger("v")).isEqualTo(42);
+
+    await(v1.close());
+    await(v2.close());
+  }
+
+  @Test
+  void givenTwoApiVersions_whenOneClosesItsPool_thenTheOtherStillQueries() throws Exception {
+    var v1 = JdbcClientsConfig.createDuckDbPool(vertx, dataSource, conf(1), new PoolOptions());
+    var v2 = JdbcClientsConfig.createDuckDbPool(vertx, dataSource, conf(1), new PoolOptions());
+    await(v1.query("CREATE TABLE t AS SELECT 42 AS v").execute());
+
+    await(v1.close());
+
+    var rows = await(v2.query("SELECT v FROM t").execute());
+    assertThat(rows.iterator().next().getInteger("v")).isEqualTo(42);
+
+    await(v2.close());
+  }
+
+  private static JdbcConfig.DuckDbConfig conf(int poolSize) {
+    var conf = new JdbcConfig.DuckDbConfig();
+    conf.setUrl("jdbc:duckdb:");
+    conf.setPoolSize(poolSize);
+    return conf;
   }
 
   private static <T> T await(Future<T> future) throws Exception {

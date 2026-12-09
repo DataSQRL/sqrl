@@ -192,6 +192,58 @@ class DuckDbDataSourceTest {
     assertThatThrownBy(ds::getConnection).isInstanceOf(SQLException.class);
   }
 
+  @Test
+  void givenSameUrlAndInitSql_whenSharedTwice_thenOneDatabaseWithOneMemoryLimit() throws Exception {
+    var initSql = "SET GLOBAL memory_limit='123MB'; CREATE TABLE shared_once (v INTEGER)";
+
+    // The init SQL would fail on a second run: the table exists
+    try (var first = DuckDbDataSource.shared("jdbc:duckdb:", initSql);
+        var second = DuckDbDataSource.shared("jdbc:duckdb:", initSql)) {
+      assertThat(second).isSameAs(first);
+      assertThat(queryString(second, "SELECT current_setting('memory_limit')"))
+          .isEqualTo("117.3 MiB");
+    }
+  }
+
+  @Test
+  void givenSharedTwice_whenClosedOnce_thenOpenUntilTheSecondClose() throws Exception {
+    var initSql = "CREATE TABLE shared_refs AS SELECT 42 AS v";
+    var first = DuckDbDataSource.shared("jdbc:duckdb:", initSql);
+    var second = DuckDbDataSource.shared("jdbc:duckdb:", initSql);
+
+    first.close();
+    assertThat(queryString(second, "SELECT v FROM shared_refs")).isEqualTo("42");
+
+    second.close();
+    assertThatThrownBy(second::getConnection)
+        .isInstanceOf(SQLException.class)
+        .hasMessageContaining("closed");
+  }
+
+  @Test
+  void givenSharedAndClosed_whenSharedAgain_thenNewDatabase() throws Exception {
+    var initSql = "CREATE TABLE shared_again (v INTEGER)";
+    DuckDbDataSource.shared("jdbc:duckdb:", initSql).close();
+
+    // On the closed database's table the init SQL would fail
+    try (var reopened = DuckDbDataSource.shared("jdbc:duckdb:", initSql)) {
+      assertThat(queryString(reopened, "SELECT count(*) FROM shared_again")).isEqualTo("0");
+    }
+  }
+
+  @Test
+  void givenDifferentInitSql_whenShared_thenSeparateDatabases() throws Exception {
+    try (var first =
+            DuckDbDataSource.shared("jdbc:duckdb:", "CREATE TABLE only_first (v INTEGER)");
+        var second = DuckDbDataSource.shared("jdbc:duckdb:", "SELECT 2")) {
+      assertThat(second).isNotSameAs(first);
+      assertThat(
+              queryString(
+                  second, "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'only_first'"))
+          .isEqualTo("0");
+    }
+  }
+
   private static String queryString(DuckDbDataSource ds, String sql) throws SQLException {
     try (var conn = ds.getConnection();
         var stmt = conn.createStatement();

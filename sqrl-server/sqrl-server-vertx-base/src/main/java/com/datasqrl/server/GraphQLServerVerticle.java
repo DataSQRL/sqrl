@@ -76,13 +76,33 @@ public class GraphQLServerVerticle extends AbstractVerticle {
 
   @Getter @Nullable private GraphQL graphQLEngine;
 
+  @Nullable private JdbcClientsConfig jdbcClients;
+
   @Override
   public void start(Promise<Void> startPromise) {
     try {
       setupGraphQL(startPromise);
     } catch (Exception e) {
       log.error("Could not set up GraphQL", e);
+      closeJdbcClients();
       startPromise.fail(e);
+    }
+  }
+
+  @Override
+  public void stop() {
+    closeJdbcClients();
+  }
+
+  /** Also called when the start fails: Vert.x does not stop a verticle that did not start. */
+  private void closeJdbcClients() {
+    if (jdbcClients == null) {
+      return;
+    }
+    try {
+      jdbcClients.close();
+    } catch (Exception e) {
+      log.warn("Could not close the database clients", e);
     }
   }
 
@@ -107,12 +127,16 @@ public class GraphQLServerVerticle extends AbstractVerticle {
     subscriptionConfig
         .getAllSubscriptionsFuture()
         .onSuccess(v -> startPromise.complete())
-        .onFailure(startPromise::fail);
+        .onFailure(
+            e -> {
+              closeJdbcClients();
+              startPromise.fail(e);
+            });
   }
 
   protected GraphQL createGraphQLEngine(SubscriptionConfigurationImpl subscriptionConfig) {
-    var jdbcConfig = new JdbcClientsConfig(vertx, config);
-    var dbClients = jdbcConfig.createClients();
+    jdbcClients = new JdbcClientsConfig(vertx, config);
+    var dbClients = jdbcClients.createClients();
     return createGraphQL(
         dbClients,
         subscriptionConfig,
