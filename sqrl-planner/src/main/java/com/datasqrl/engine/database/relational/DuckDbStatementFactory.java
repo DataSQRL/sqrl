@@ -26,6 +26,7 @@ import com.datasqrl.calcite.dialect.DuckDbSqlDialect;
 import com.datasqrl.calcite.type.TypeFactory;
 import com.datasqrl.config.PackageJson.EngineConfig;
 import com.datasqrl.engine.database.relational.DuckDbMaterializedScanCtePlanner.MaterializedScanCte;
+import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
 import com.datasqrl.engine.database.relational.ddl.GenericCreateTableDdlFactory;
 import com.datasqrl.plan.index.IndexDefinition;
 import com.datasqrl.planner.dag.plan.MaterializationStagePlan.Query;
@@ -173,9 +174,14 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
     var tableCatalog = DuckDbIcebergCatalog.of(table.table().getConnectorOptions());
     checkArgument(
         tableCatalog.isEmpty() || tableCatalog.equals(attachedCatalog),
-        "Table '%s' is in another Iceberg catalog than the '%s' connector configures. The DuckDB"
-            + " engine attaches the catalog of the connector only.",
+        """
+        Table '%s'%s is in another Iceberg catalog than the '%s' connector configures. The DuckDB\
+         engine attaches the catalog of the connector only.""",
         table.tableName(),
+        table.role() == Role.MUTATION
+            ? " (a mutation table, from the '%s-mutation' connector)"
+                .formatted(IcebergEngineFactory.ENGINE_NAME)
+            : "",
         IcebergEngineFactory.ENGINE_NAME);
 
     return tableCatalog;

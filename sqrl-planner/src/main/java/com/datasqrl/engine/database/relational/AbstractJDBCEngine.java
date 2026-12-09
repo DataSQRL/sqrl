@@ -235,16 +235,17 @@ public abstract class AbstractJDBCEngine extends ExecutionEngine.Base implements
       Context.ContextBuilder ctxBuilder,
       TableAnalysis tableAnalysis,
       JdbcEngineCreateTable.Role role) {
-    return resolveConnector(connector, getName(), ctxBuilder);
+    return getConnectorOptions(ctxBuilder, tableAnalysis);
   }
 
-  protected static Map<String, String> resolveConnector(
-      Optional<ConnectorConf> connector, String connectorName, Context.ContextBuilder ctxBuilder) {
+  protected Map<String, String> getConnectorOptions(
+      Context.ContextBuilder ctxBuilder, TableAnalysis tableAnalysis) {
+
     return connector
         .map(connConf -> connConf.toMapWithSubstitution(ctxBuilder.build()))
         .orElseThrow(
             () ->
                 new IllegalArgumentException(
-                    "Missing Flink connector configuration for engine: " + connectorName));
+                    "Missing Flink connector configuration for engine: " + getName()));
   }
 }

@@ -483,7 +483,13 @@ Connector templates are used to configure how the engines in the pipeline connec
 The [default connector configuration](configuration-default) works for most local use cases without adjustments.
 Refer to the individual engine configuration for connector configuration options related to that engine.
 
-Kafka and Iceberg have a separate template for the tables that the API writes to, the mutation tables (`CREATE TABLE` with a `kafka` or `iceberg` engine hint): `kafka-mutation` and `iceberg-mutation`. A mutation table uses only the mutation template, and every other table uses only `kafka` or `iceberg`, so a change to the `iceberg` template (for example its catalog or `warehouse`) does not reach mutation tables unless you make it in `iceberg-mutation` too. Before DataSQRL 0.14, Iceberg mutation tables used `iceberg`: when you upgrade a project that sets the catalog or `warehouse` there, copy them into `iceberg-mutation` (see [Upgrading from 0.13](compatibility#upgrading-from-013)). The `WITH (...)` options of a table take precedence over its template:
+Kafka and Iceberg have a separate template for tables that the API writes to. These are called mutation tables. You create them using `CREATE TABLE` with a `kafka` or `iceberg` engine hint. These templates are `kafka-mutation` and `iceberg-mutation`.
+
+A mutation table only uses the mutation template. All other tables use only `kafka` or `iceberg`. This means if you change the `iceberg` template (like its catalog or `warehouse`), the change will not affect mutation tables unless you also make it in `iceberg-mutation`.
+
+When you upgrade from DataSQRL 0.13, see [Upgrading from 0.13](compatibility#upgrading-from-013).
+
+The `WITH (...)` options of a table take precedence over its template:
 
 ```json
 {

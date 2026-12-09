@@ -99,7 +99,7 @@ public abstract class AbstractJDBCTableFormatEngine extends AbstractJDBCEngine
   }
 
   @Override
-  public MutationCreateTable createMutation(
+  public JdbcEngineCreateTable createMutation(
       ExecutionStage stage,
       String originalTableName,
       FlinkTableBuilder tableBuilder,

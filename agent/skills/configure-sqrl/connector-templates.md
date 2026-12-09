@@ -5,6 +5,8 @@ The connector templates use Flink SQL connector configuration options which are 
 
 The defaults below are the complete set DataSQRL applies. Add or overwrite **individual fields** — a template you declare is merged into the default, not substituted for it, so name only the fields you are changing.
 
+Mutation tables use only the `kafka-mutation` and `iceberg-mutation` templates, never `kafka` or `iceberg`.
+
 ```json
 {
   "connectors": {

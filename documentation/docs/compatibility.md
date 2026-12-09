@@ -22,7 +22,13 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 
 ### Upgrading from 0.13
 
-DataSQRL 0.14 writes Iceberg mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`), including tables that are only the target of an `EXPORT`, with the new `iceberg-mutation` [connector template](configuration#connector-templates-connectors) instead of `iceberg`. Both templates have the same defaults, but a project that sets the catalog or the `warehouse` in `iceberg` (for example AWS Glue, a REST catalog, or S3) has to set them in `iceberg-mutation` too. Otherwise its mutation tables are written to the default local Hadoop catalog in `sqrl_iceberg_data`, without an error.
+DataSQRL 0.14 uses a new [connector template](configuration#connector-templates-connectors) called `iceberg-mutation` instead of `iceberg`. This template is used to write Iceberg mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`). This includes tables that are only the target of an `EXPORT`.
+
+Both templates use the same default settings. However, if a project sets the catalog or `warehouse` (like AWS Glue, a REST catalog, or S3) in the `iceberg` template, it must also set them in `iceberg-mutation`.
+
+If you do not set them in `iceberg-mutation`, its mutation tables will be written to the default local Hadoop catalog in `sqrl_iceberg_data`. The system will not show an error. The compiler only warns that the two templates set a different catalog or warehouse. DataSQRL deletes the `sqrl_iceberg_data` directory on every compile, run and test, so the rows written to these mutation tables are lost.
+
+Snowflake (`external-volume`, `catalog-name`), Trino and Spark SQL read Iceberg tables from their own engine configuration, independent of both templates. For mutation tables to be visible in these engines, their configuration must point at the same catalog as `iceberg-mutation`.
 
 Before:
 
