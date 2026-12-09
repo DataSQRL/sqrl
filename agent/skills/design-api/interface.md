@@ -66,9 +66,28 @@ Hidden columns, i.e. columns where the name starts with an underscore `_`, are n
 
 If no GraphQL schema is configured, the compiler infers one from the SQRL script and writes it to `build/inferred_schema.graphqls`.
 
-Configure the default `v1` schema with `script.graphql`. To serve multiple API versions, configure each version under `script.api`; each version must provide a GraphQL schema, GraphQL operations, an OpenAPI compatibility specification, or an `mcp-apps` directory. When a version does not provide a schema, the compiler infers one from the SQRL script.
+Configure the default `v1` schema with `script.graphql`. To serve multiple API versions, configure each version under `script.api`; each version must provide at least one of a GraphQL schema, GraphQL operations, an OpenAPI compatibility specification, an `mcp-apps` directory, a `name`, or a `description`. When a version does not provide a schema, the compiler infers one from the SQRL script.
 
 A useful customization workflow is to compile without a configured schema, copy `build/inferred_schema.graphqls` into the project (for example, `api/schema.v1.graphqls`), then configure that file as the API schema.
+
+#### Schema Description
+
+The description of the `schema` block describes the API version to its clients. The compiler also uses it as the OpenAPI `info.description` and the MCP server `instructions` of the version:
+
+```graphql
+"""
+Bookings API. A User is a customer account; a Booking links one User to
+one Listing for a date range. All times are UTC.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}
+```
+
+For an inferred schema, set `script.api.<version>.description` (a string, or an array of strings joined with newlines) instead; the compiler adds the `schema` block with the description to the schema it serves for that version. `build/inferred_schema.graphqls` is shared by all API versions and has no description. With a configured schema file, the description belongs in its `schema` block: the compiler ignores a `description` in `package.json` and warns with `MISPLACED_API_DESCRIPTION`.
+
+`script.api.<version>.name` is the MCP server name and the OpenAPI `info.title`; GraphQL has no equivalent. The API version name (e.g. `v1`) is the MCP server version and the OpenAPI `info.version`.
 
 #### Schema Customization
 

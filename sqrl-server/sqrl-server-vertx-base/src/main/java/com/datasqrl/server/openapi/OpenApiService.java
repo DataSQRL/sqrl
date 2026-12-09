@@ -124,11 +124,7 @@ public class OpenApiService {
     var openAPI = new OpenAPI();
 
     // Set API info
-    var info =
-        new Info()
-            .title(openApiConfig.getTitle())
-            .description(openApiConfig.getDescription())
-            .version(openApiConfig.getVersion());
+    var info = new Info().title(getTitle()).description(getDescription()).version(modelVersion);
 
     if (openApiConfig.getContact() != null) {
       var contact =
@@ -444,7 +440,19 @@ public class OpenApiService {
         </html>
         """;
 
-    return String.format(
-        openApiUiHtml, openApiConfig.getTitle(), openApiConfig.getEndpoint(modelVersion));
+    return String.format(openApiUiHtml, getTitle(), openApiConfig.getEndpoint(modelVersion));
+  }
+
+  /** The name of the API version, which takes precedence over the title of the server config. */
+  private String getTitle() {
+    return ObjectUtils.firstNonNull(model.getName(), openApiConfig.getTitle());
+  }
+
+  /**
+   * The description of the API version, which takes precedence over the description of the server
+   * config.
+   */
+  private String getDescription() {
+    return ObjectUtils.firstNonNull(model.getDescription(), openApiConfig.getDescription());
   }
 }

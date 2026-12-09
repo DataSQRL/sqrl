@@ -1909,7 +1909,7 @@ FROM "ExternalOrders"
       "name" : "Apache License 2.0",
       "url" : "https://www.apache.org/licenses/LICENSE-2.0"
     },
-    "version" : "0.11.0"
+    "version" : "v1"
   },
   "servers" : [ {
     "url" : "http://localhost:8888",

@@ -141,6 +141,8 @@ class McpEndpointTest {
         var result = client.initialize();
 
         assertThat(result.serverInfo().name()).isEqualTo("datasqrl-mcp-server");
+        assertThat(result.serverInfo().version()).isEqualTo("v1");
+        assertThat(result.instructions()).isNull();
         assertThat(result.protocolVersion()).isEqualTo("2025-11-25");
         assertThat(result.capabilities().tools()).isNotNull();
         assertThat(result.capabilities().resources()).isNull();
@@ -569,6 +571,33 @@ class McpEndpointTest {
       assertThatThrownBy(() -> startServer(new ServerConfig(), List.of(), model))
           .hasStackTraceContaining("Could not read the file")
           .hasStackTraceContaining("of the MCP app SalesChart");
+    }
+  }
+
+  @Nested
+  class WithNameAndDescription {
+
+    @BeforeEach
+    void startServer() {
+      McpEndpointTest.this.startServer(
+          new ServerConfig(),
+          List.of(),
+          RootGraphQLModel.builder()
+              .operations(createModel().getOperations())
+              .name("bookings")
+              .description("Bookings API.\nAll times are UTC.")
+              .build());
+    }
+
+    @Test
+    void givenNameAndDescription_whenInitializing_thenReportsThemAsServerNameAndInstructions() {
+      try (var client = createClient(null)) {
+        var result = client.initialize();
+
+        assertThat(result.serverInfo().name()).isEqualTo("bookings");
+        assertThat(result.serverInfo().version()).isEqualTo("v1");
+        assertThat(result.instructions()).isEqualTo("Bookings API.\nAll times are UTC.");
+      }
     }
   }
 

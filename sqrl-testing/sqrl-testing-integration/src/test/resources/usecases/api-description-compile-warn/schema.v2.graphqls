@@ -1,0 +1,16 @@
+"""
+Orders API, version 2. Look up an Order by its id.
+"""
+schema {
+  query: Query
+}
+
+type Orders {
+  id: Int!
+  product: String!
+  amount: Float!
+}
+
+type Query {
+  OrdersById(id: Int!, limit: Int = 10, offset: Int = 0): [Orders!]
+}

@@ -19,11 +19,14 @@ import com.datasqrl.config.PackageJson.ScriptApiConfig;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 
 @RequiredArgsConstructor
 public class ScriptApiConfigImpl implements ScriptApiConfig {
 
   public static final String MCP_APPS_KEY = "mcp-apps";
+  public static final String NAME_KEY = "name";
+  public static final String DESCRIPTION_KEY = "description";
 
   private final SqrlConfig sqrlConfig;
 
@@ -50,5 +53,19 @@ public class ScriptApiConfigImpl implements ScriptApiConfig {
   @Override
   public Optional<String> getMcpApps() {
     return sqrlConfig.asString(MCP_APPS_KEY).getOptional();
+  }
+
+  @Override
+  public Optional<String> getName() {
+    return sqrlConfig.asString(NAME_KEY).getOptional().filter(StringUtils::isNotBlank);
+  }
+
+  /** Keeps the text as written, so that the line breaks of the description are kept. */
+  @Override
+  public Optional<String> getDescription() {
+    return sqrlConfig
+        .asStringOrLines(DESCRIPTION_KEY)
+        .getOptional()
+        .filter(StringUtils::isNotBlank);
   }
 }

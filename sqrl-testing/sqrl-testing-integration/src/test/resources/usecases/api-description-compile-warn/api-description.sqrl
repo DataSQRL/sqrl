@@ -1,0 +1,3 @@
+Orders := SELECT * FROM (VALUES (1, 'widget', 120.5), (2, 'gadget', 80.0)) AS t(id, product, amount);
+
+OrdersById(id INT NOT NULL) := SELECT * FROM Orders WHERE id = :id;

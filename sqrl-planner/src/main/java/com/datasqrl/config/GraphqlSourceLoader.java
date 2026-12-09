@@ -18,18 +18,26 @@ package com.datasqrl.config;
 import static com.datasqrl.server.ApiSources.DEFAULT_API_VERSION;
 
 import com.datasqrl.engine.server.ServerPhysicalPlan;
+import com.datasqrl.error.ErrorCode;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.plan.validate.ExecutionGoal;
 import com.datasqrl.server.ApiSource;
 import com.datasqrl.server.ApiSources;
 import com.datasqrl.server.GraphqlSchemaHandler;
+import com.datasqrl.server.GraphqlSchemaHandler.InferredSchema;
 import com.datasqrl.server.ScriptFiles;
+import graphql.language.Description;
+import graphql.language.SchemaDefinition;
+import graphql.schema.idl.SchemaParser;
+import graphql.schema.idl.errors.SchemaProblem;
+import jakarta.annotation.Nullable;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
@@ -82,16 +90,23 @@ public class GraphqlSourceLoader {
       return new LoadResult(apiVersions, Optional.empty());
     }
 
+    var operations =
+        apiVersions.isEmpty()
+            ? resolveOperations("script.operations", scriptFiles.getOperations())
+            : apiVersions.stream().flatMap(a -> a.operations().stream()).toList();
+    // When tests force the inferred schema, the configured schema file still has the description
+    var description = apiVersions.stream().findFirst().flatMap(ApiSources::description);
     var inferredSchema = graphqlSchemaHandler.inferGraphQLSchema(serverPlan);
     apiVersions =
         List.of(
             new ApiSources(
-                inferredSchema,
-                apiVersions.isEmpty()
-                    ? resolveOperations("script.operations", scriptFiles.getOperations())
-                    : apiVersions.stream().flatMap(a -> a.operations().stream()).toList()));
+                DEFAULT_API_VERSION,
+                new ApiSource(inferredSchema.print(description)),
+                operations,
+                Optional.empty(),
+                description));
 
-    return new LoadResult(apiVersions, Optional.of(inferredSchema));
+    return new LoadResult(apiVersions, Optional.of(inferredSchema.print()));
   }
 
   private LoadResult loadVersionedApis(ServerPhysicalPlan serverPlan) {
@@ -104,14 +119,7 @@ public class GraphqlSourceLoader {
     if (!inferForTests && !inferForMissingSchema) {
       var apiVersions =
           apiConfigs.stream()
-              .map(
-                  apiConf ->
-                      createApiSources(
-                          apiConf.getVersion(),
-                          apiKey(apiConf, "schema"),
-                          apiConf.getSchema().orElseThrow(),
-                          apiKey(apiConf, "operations"),
-                          apiConf.getOperations()))
+              .map(apiConfig -> createVersionedApiSources(apiConfig, null, false))
               .toList();
 
       apiVersions.forEach(
@@ -131,18 +139,73 @@ public class GraphqlSourceLoader {
           .filter(apiVersion -> apiVersion.schema().getPath().isPresent())
           .forEach(apiVersion -> graphqlSchemaHandler.validateSchema(apiVersion, serverPlan));
     }
-    return new LoadResult(apiVersions, Optional.of(inferredSchema));
+    // The inferred schema file is shared by all API versions, so it has no schema description
+    return new LoadResult(apiVersions, Optional.of(inferredSchema.print()));
   }
 
+  /**
+   * Creates the sources of a versioned API: its configured schema, or the inferred schema when it
+   * configures none or tests force the inferred schema, with its effective description.
+   *
+   * @param inferredSchema the inferred schema, or null if no API version uses it
+   */
   private ApiSources createVersionedApiSources(
-      PackageJson.ScriptApiConfig apiConfig, String inferredSchema, boolean forceInferredSchema) {
-    var operations = resolveOperations(apiKey(apiConfig, "operations"), apiConfig.getOperations());
+      PackageJson.ScriptApiConfig apiConfig,
+      @Nullable InferredSchema inferredSchema,
+      boolean forceInferredSchema) {
     var configuredSchema =
         apiConfig.getSchema().map(schema -> resolvePath(apiKey(apiConfig, "schema"), schema));
-    if (forceInferredSchema || apiConfig.getSchema().isEmpty()) {
-      return new ApiSources(apiConfig.getVersion(), new ApiSource(inferredSchema), operations);
+    var operations = resolveOperations(apiKey(apiConfig, "operations"), apiConfig.getOperations());
+    var description = getEffectiveDescription(apiConfig, configuredSchema);
+    var schema =
+        forceInferredSchema || configuredSchema.isEmpty()
+            ? new ApiSource(inferredSchema.print(description))
+            : configuredSchema.get();
+    return new ApiSources(
+        apiConfig.getVersion(), schema, operations, apiConfig.getName(), description);
+  }
+
+  /**
+   * Returns the description of an API version. A configured schema file is the only source of the
+   * description, even when tests force the inferred schema, so that tests see the description of
+   * production: the description of its {@code schema} block. The description in {@code
+   * package.json} is only used for an inferred schema, and the compiler warns when a configured
+   * schema makes it unused.
+   */
+  private Optional<String> getEffectiveDescription(
+      PackageJson.ScriptApiConfig apiConfig, Optional<ApiSource> configuredSchema) {
+    if (configuredSchema.isEmpty()) {
+      return apiConfig.getDescription();
     }
-    return new ApiSources(apiConfig.getVersion(), configuredSchema.orElseThrow(), operations);
+    if (apiConfig.getDescription().isPresent()) {
+      errors.warn(
+          ErrorCode.MISPLACED_API_DESCRIPTION,
+          "%s is not used, because %s is configured: move the description into the schema block"
+              + " of %s",
+          apiKey(apiConfig, "description"),
+          apiKey(apiConfig, "schema"),
+          apiConfig.getSchema().orElseThrow());
+    }
+    return getSchemaDescription(configuredSchema.get().getDefinition());
+  }
+
+  /**
+   * Returns the description of the {@code schema} block of a GraphQL schema, or empty if it has no
+   * {@code schema} block, no description, or invalid syntax, which the validation of the schema
+   * reports.
+   */
+  static Optional<String> getSchemaDescription(String schema) {
+    try {
+      // The schema parser has the token limits of schemas, which are larger than those of queries
+      return new SchemaParser()
+          .parse(schema)
+          .schemaDefinition()
+          .map(SchemaDefinition::getDescription)
+          .map(Description::getContent)
+          .filter(StringUtils::isNotBlank);
+    } catch (SchemaProblem e) {
+      return Optional.empty();
+    }
   }
 
   private boolean shouldUseInferredSchema(List<ApiSources> apiVersions) {
@@ -150,6 +213,10 @@ public class GraphqlSourceLoader {
         || (executionGoal == ExecutionGoal.TEST && config.getTestConfig().useInferredSchema());
   }
 
+  /**
+   * Creates the sources of the top-level schema. It has no name, and its description is the one of
+   * the {@code schema} block of the schema file.
+   */
   private ApiSources createApiSources(
       String version,
       String schemaKey,
@@ -160,7 +227,12 @@ public class GraphqlSourceLoader {
     var schemaSrc = resolvePath(schemaKey, schema);
     var opSrc = resolveOperations(operationsKey, operations);
 
-    return new ApiSources(version, schemaSrc, opSrc);
+    return new ApiSources(
+        version,
+        schemaSrc,
+        opSrc,
+        Optional.empty(),
+        getSchemaDescription(schemaSrc.getDefinition()));
   }
 
   /** Returns the full key of a path of an API version, for error messages. */

@@ -116,6 +116,8 @@ public class ServerModelManager {
         .operations(operations)
         .schema(schema)
         .mcpApps(mcpApps.orElse(null))
+        .name(api.name().orElse(null))
+        .description(api.description().orElse(null))
         .build();
   }
 

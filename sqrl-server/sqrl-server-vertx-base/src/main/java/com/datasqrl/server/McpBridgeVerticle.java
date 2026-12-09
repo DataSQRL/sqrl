@@ -24,7 +24,6 @@ import com.datasqrl.server.operation.ApiOperation;
 import com.datasqrl.server.operation.McpApp;
 import com.datasqrl.server.operation.McpVisibility;
 import com.datasqrl.util.JsonUtils;
-import com.datasqrl.util.ProjectConstants;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -118,13 +117,18 @@ public class McpBridgeVerticle extends AbstractBridgeVerticle {
     var transport = new VertxMcpTransport(jsonMapper);
     try {
       var capabilities = McpSchema.ServerCapabilities.builder().tools(false);
+      // The API version names the server and its version, and its description is the
+      // instructions for the client
       var server =
           McpServer.async(transport)
               .jsonMapper(jsonMapper)
-              .serverInfo(SERVER_NAME, ProjectConstants.SQRL_VERSION)
+              .serverInfo(model.getName() == null ? SERVER_NAME : model.getName(), modelVersion)
               // The bridge validates the arguments, once it has removed optional nulls
               .validateToolInputs(false)
               .tools(tools.stream().map(this::toolSpecification).toList());
+      if (model.getDescription() != null) {
+        server.instructions(model.getDescription());
+      }
       if (apps != null) {
         capabilities
             .resources(false, false)

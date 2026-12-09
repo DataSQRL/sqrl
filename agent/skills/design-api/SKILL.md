@@ -163,12 +163,32 @@ Read [authorization configuration](authorization.md) to configure authentication
 
 Top-level `script.graphql` and `script.operations` configure one `v1` API.
 Use `script.api` to serve multiple versions concurrently; version names are `v` followed by a number.
-A version can configure a schema, operations, or an OpenAPI compatibility baseline; SQRL infers the schema when one is not configured.
+A version can configure a schema, operations, an OpenAPI compatibility baseline, MCP apps, a name, or a description; SQRL infers the schema when one is not configured.
 When `script.api` is present, it defines the API versions and the top-level API fields do not apply.
 
 SQRL generates OpenAPI from the REST-exposed GraphQL operations for every compiled API version.
 It is a generated description, not a second API definition.
 Configure `script.api.<version>.openapi` with a prior generated document only to have compilation reject backwards-incompatible REST changes.
+
+### API Name and Description
+
+Describe each API version for its clients, above all the agents that call its MCP tools. The description is the MCP server `instructions`, the first thing an MCP client reads, and also the OpenAPI `info.description` and the GraphQL `schema` description. Explain the domain, what the ids mean, and the order of calls (e.g. "look up the User before creating a Booking"), not the individual tools, which have their own descriptions.
+
+- With an inferred schema, set `script.api.<version>.description`: a string, or an array of strings that is joined with newlines.
+- With a configured `schema` file, put the description in front of the `schema` block of that file. The file is the only source then: SQRL ignores `description` in `package.json` and warns with `MISPLACED_API_DESCRIPTION`.
+
+```graphql
+"""
+Bookings API. A User is a customer account; a Booking links one User to
+one Listing for a date range. All times are UTC.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}
+```
+
+Set `script.api.<version>.name` for the MCP server name and the OpenAPI `info.title`; GraphQL has no equivalent. The API version name (e.g. `v1`) is the MCP server version and the OpenAPI `info.version`.
 
 ## Testing
 
