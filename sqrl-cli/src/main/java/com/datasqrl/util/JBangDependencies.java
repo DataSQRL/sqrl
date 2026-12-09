@@ -33,17 +33,18 @@ import lombok.NoArgsConstructor;
  *
  * <p>JBang has no provided scope (<a
  * href="https://github.com/jbangdev/jbang/issues/1749">jbangdev/jbang#1749</a>), so a script
- * declares Flink like any other dependency to compile against it. The JBang JAR only bundles what
- * the other dependencies resolve to, which leaves out the provided ones and everything that only
- * they pull in.
+ * declares Flink or the Iceberg Flink runtime like any other dependency to compile against them.
+ * The JBang JAR only bundles what the other dependencies resolve to, which leaves out the provided
+ * ones and everything that only they pull in.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class JBangDependencies {
 
   /**
-   * The Flink artifacts that both the DataSQRL CLI and the Flink runtime image ship. The shaded
-   * Flink artifacts are not listed, as their packages contain the version of the shaded library, so
-   * a dependency can need another version of them than the runtime ships.
+   * The Flink artifacts and the Iceberg Flink runtime that both the DataSQRL CLI and the Flink
+   * runtime image ship. The shaded Flink artifacts are not listed, as their packages contain the
+   * version of the shaded library, so a dependency can need another version of them than the
+   * runtime ships.
    */
   private static final Set<String> PROVIDED_ARTIFACTS =
       Set.of(
@@ -70,7 +71,8 @@ final class JBangDependencies {
           "org.apache.flink:flink-table-api-java",
           "org.apache.flink:flink-table-api-java-bridge",
           "org.apache.flink:flink-table-common",
-          "org.apache.flink:flink-table-runtime");
+          "org.apache.flink:flink-table-runtime",
+          "org.apache.iceberg:iceberg-flink-runtime-2.3");
 
   /** The name of the script that {@link #writeBundledDependenciesScript} writes. */
   static final String BUNDLED_DEPENDENCIES_SCRIPT = "BundledDependencies.java";
