@@ -15,11 +15,11 @@
  */
 package com.datasqrl.planner;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.apache.calcite.rel.RelNode;
 import org.apache.flink.sql.parser.dml.SqlInsertConflictBehavior;
 import org.apache.flink.table.api.InsertConflictStrategy;
@@ -30,25 +30,25 @@ import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalRel;
 import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalSink;
-import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalTableSourceScan;
 import org.apache.flink.table.planner.plan.optimize.program.FlinkOptimizeProgram;
 import org.apache.flink.table.planner.plan.optimize.program.StreamOptimizeContext;
-import org.apache.flink.table.planner.plan.schema.TableSourceTable;
 import org.apache.flink.table.planner.plan.trait.ModifyKindSetTraitDef;
 import org.apache.flink.table.planner.plan.utils.ChangelogPlanUtils;
 import org.apache.flink.types.RowKind;
 
 /**
- * Runs right after the forked Flink planner's changelog mode inference and resolves the {@code ON
- * CONFLICT} clause of each registered sink from the inferred sink plan, so that the statement set
- * is optimized only once. It applies the fork's clause validation and upsert-materialize rule to
- * the resolved clause and re-validates the sinks the fork could not check while the pending sinks
- * were planned without a clause.
+ * Runs right after the forked Flink planner's changelog mode inference and decides from the
+ * inferred sink plan whether a registered sink gets {@code ON CONFLICT DO DEDUPLICATE}, so that the
+ * statement set is optimized only once. It applies the fork's clause validation to that sink and
+ * re-validates the sinks the fork could not check while the pending sinks were planned without a
+ * clause.
  */
 final class FlinkInsertConflictProgram implements FlinkOptimizeProgram<StreamOptimizeContext> {
 
-  private final Map<ObjectIdentifier, Optional<SqlInsertConflictBehavior>> fallbacks =
-      new HashMap<>();
+  static final Optional<SqlInsertConflictBehavior> DEDUPLICATE =
+      Optional.of(SqlInsertConflictBehavior.DEDUPLICATE);
+
+  private final Set<ObjectIdentifier> registeredSinks = new HashSet<>();
 
   private final Map<ObjectIdentifier, Optional<SqlInsertConflictBehavior>> resolved =
       new HashMap<>();
@@ -56,8 +56,8 @@ final class FlinkInsertConflictProgram implements FlinkOptimizeProgram<StreamOpt
   private boolean requireOnConflict =
       ExecutionConfigOptions.TABLE_EXEC_SINK_REQUIRE_ON_CONFLICT.defaultValue();
 
-  void registerSink(ObjectIdentifier sinkTableId, Optional<SqlInsertConflictBehavior> fallback) {
-    fallbacks.put(sinkTableId, fallback);
+  void registerSink(ObjectIdentifier sinkTableId) {
+    registeredSinks.add(sinkTableId);
   }
 
   void setRequireOnConflict(boolean requireOnConflict) {
@@ -80,32 +80,21 @@ final class FlinkInsertConflictProgram implements FlinkOptimizeProgram<StreamOpt
     }
 
     var sinkTableId = sink.contextResolvedTable().getIdentifier();
-    var fallback = fallbacks.get(sinkTableId);
-    if (fallback == null) {
+    if (!registeredSinks.contains(sinkTableId)) {
       requireConflictClause(sink, context);
       return root;
     }
 
-    var behavior = resolveConflictBehavior(sink, fallback);
+    var behavior = resolveConflictBehavior(sink);
     resolved.put(sinkTableId, behavior);
     if (behavior.isEmpty()) {
       return root;
     }
 
-    var strategy = toConflictStrategy(behavior.get());
     validateUpsertSink(sink);
-    if (strategy.getBehavior() != InsertConflictStrategy.ConflictBehavior.DEDUPLICATE) {
-      validateSourcesHaveWatermarks(sink, strategy);
-    }
 
-    // The fork inferred the flag for a sink without a clause, which it plans like DO DEDUPLICATE:
-    // no materializer on an insert-only input. DO NOTHING and DO ERROR need one there as well.
-    var upsertMaterialize =
-        sink.upsertMaterialize()
-            || (materializeMode(context) == UpsertMaterialize.AUTO
-                && strategy.getBehavior() != InsertConflictStrategy.ConflictBehavior.DEDUPLICATE
-                && !sink.primaryKeysContainsUpsertKey());
-
+    // The fork plans a sink without a clause like DO DEDUPLICATE, so its upsert-materialize flag
+    // already is the one of the resolved clause.
     return new StreamPhysicalSink(
         sink.getCluster(),
         sink.getTraitSet(),
@@ -115,18 +104,16 @@ final class FlinkInsertConflictProgram implements FlinkOptimizeProgram<StreamOpt
         sink.tableSink(),
         sink.targetColumns(),
         sink.abilitySpecs(),
-        upsertMaterialize,
-        strategy);
+        sink.upsertMaterialize(),
+        InsertConflictStrategy.deduplicate());
   }
 
   /**
    * Derives the clause from the optimized sink plan: append and retract sinks reject the clause,
-   * upsert sinks whose primary key does not contain the upsert key require one (falling back to
-   * {@code DO NOTHING}), and insert-only inputs need none.
+   * upsert sinks whose primary key does not contain the upsert key require one, and insert-only
+   * inputs need none.
    */
-  static Optional<SqlInsertConflictBehavior> resolveConflictBehavior(
-      StreamPhysicalSink sink, Optional<SqlInsertConflictBehavior> fallback) {
-
+  static Optional<SqlInsertConflictBehavior> resolveConflictBehavior(StreamPhysicalSink sink) {
     var inputMode = inputChangelogMode(sink).orElse(ChangelogMode.all());
     var sinkMode = sink.tableSink().getChangelogMode(inputMode);
     if (sinkMode.containsOnly(RowKind.INSERT)) {
@@ -134,14 +121,14 @@ final class FlinkInsertConflictProgram implements FlinkOptimizeProgram<StreamOpt
     }
 
     if (!sink.primaryKeysContainsUpsertKey()) {
-      return fallback.or(() -> Optional.of(SqlInsertConflictBehavior.NOTHING));
+      return DEDUPLICATE;
     }
 
     if (sinkMode.contains(RowKind.UPDATE_BEFORE)) {
       return Optional.empty();
     }
 
-    return inputMode.containsOnly(RowKind.INSERT) ? Optional.empty() : fallback;
+    return inputMode.containsOnly(RowKind.INSERT) ? Optional.empty() : DEDUPLICATE;
   }
 
   private void requireConflictClause(StreamPhysicalSink sink, StreamOptimizeContext context) {
@@ -194,37 +181,6 @@ final class FlinkInsertConflictProgram implements FlinkOptimizeProgram<StreamOpt
             + ".");
   }
 
-  private static void validateSourcesHaveWatermarks(
-      StreamPhysicalSink sink, InsertConflictStrategy strategy) {
-
-    var sourcesWithoutWatermarks = new ArrayList<String>();
-    collectSourcesWithoutWatermarks(sink.getInput(), sourcesWithoutWatermarks);
-    if (sourcesWithoutWatermarks.isEmpty()) {
-      return;
-    }
-
-    throw new ValidationException(
-        "ON CONFLICT DO "
-            + strategy.getBehavior()
-            + " requires all source tables to define watermarks, but the following source(s) do"
-            + " not: "
-            + String.join(", ", sourcesWithoutWatermarks)
-            + ". Please add a WATERMARK declaration to these tables.");
-  }
-
-  private static void collectSourcesWithoutWatermarks(RelNode rel, List<String> result) {
-    if (rel instanceof StreamPhysicalTableSourceScan scan) {
-      var table = scan.getTable().unwrap(TableSourceTable.class);
-      if (table != null
-          && table.contextResolvedTable().getResolvedSchema().getWatermarkSpecs().isEmpty()) {
-        result.add(table.contextResolvedTable().getIdentifier().asSummaryString());
-      }
-      return;
-    }
-
-    rel.getInputs().forEach(input -> collectSourcesWithoutWatermarks(input, result));
-  }
-
   private static ChangelogMode inferredInputMode(StreamPhysicalSink sink) {
     return sink.getInput()
         .getTraitSet()
@@ -247,13 +203,5 @@ final class FlinkInsertConflictProgram implements FlinkOptimizeProgram<StreamOpt
     }
 
     return Optional.empty();
-  }
-
-  private static InsertConflictStrategy toConflictStrategy(SqlInsertConflictBehavior behavior) {
-    return switch (behavior) {
-      case ERROR -> InsertConflictStrategy.error();
-      case NOTHING -> InsertConflictStrategy.nothing();
-      case DEDUPLICATE -> InsertConflictStrategy.deduplicate();
-    };
   }
 }

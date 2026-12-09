@@ -892,7 +892,6 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
             .originalSql(sql)
             .type(baseTable.getType())
             .primaryKey(baseTable.getPrimaryKey())
-            .insertConflictBehavior(baseTable.getInsertConflictBehavior())
             .optionalBaseTable(Optional.of(baseTable.getBaseTable()))
             .streamRoot(baseTable.getStreamRoot())
             .fromTables(List.of(baseTable))
@@ -1382,10 +1381,9 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
   }
 
   /** Adds a generated materialization insert whose conflict behavior is resolved after planning. */
-  public void addInsert(
-      RelNode relNode, ObjectIdentifier sinkTableId, TableAnalysis table, boolean isUpsertSink) {
+  public void addInsert(RelNode relNode, ObjectIdentifier sinkTableId, boolean isUpsertSink) {
     insertConflictPlanner.addInsert(
-        RelToFlinkSql.convertToSqlNode(relNode), sinkTableId, table, isUpsertSink);
+        RelToFlinkSql.convertToSqlNode(relNode), sinkTableId, isUpsertSink);
   }
 
   /** Adds a generated direct-export insert without automatic conflict resolution. */

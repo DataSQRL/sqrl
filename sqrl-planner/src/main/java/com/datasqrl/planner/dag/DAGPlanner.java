@@ -381,10 +381,7 @@ public class DAGPlanner {
                   targetTable = sqrlEnv.createSinkTable(tblBuilder);
                   // Finally: add insert statement to sink into table
                   sqrlEnv.addInsert(
-                      relBuilder.build(),
-                      targetTable,
-                      originalNodeTable,
-                      exportEngine.isUpsertSink(tblBuilder));
+                      relBuilder.build(), targetTable, exportEngine.isUpsertSink(tblBuilder));
                 }
 
                 streamTableMapping.put(
