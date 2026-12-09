@@ -1026,7 +1026,8 @@ END
                 {
                   "type" : "arg",
                   "path" : "tags",
-                  "sqlType" : "ARRAY"
+                  "sqlType" : "ARRAY",
+                  "elementSqlType" : "VARCHAR"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",

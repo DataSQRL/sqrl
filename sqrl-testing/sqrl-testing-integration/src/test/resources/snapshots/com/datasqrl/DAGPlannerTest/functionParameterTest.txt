@@ -411,7 +411,8 @@ END
                 {
                   "type" : "arg",
                   "path" : "ids",
-                  "sqlType" : "ARRAY"
+                  "sqlType" : "ARRAY",
+                  "elementSqlType" : "BIGINT"
                 }
               ],
               "pagination" : "LIMIT_AND_OFFSET",

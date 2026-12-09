@@ -30,12 +30,12 @@ final class PostgresVertxDatabaseParameterConverter implements VertxDatabasePara
   private final VertxDatabaseParameterConverter delegate;
 
   @Override
-  public Object convert(Object param, Optional<String> sqlType) {
+  public Object convert(Object param, Optional<String> sqlType, Optional<String> elementSqlType) {
     if (param == null && sqlType.filter("TIMESTAMP"::equals).isPresent()) {
       return NullValue.of(OffsetDateTime.class);
     }
 
-    var converted = delegate.convert(param, sqlType);
+    var converted = delegate.convert(param, sqlType, elementSqlType);
     if (converted instanceof LocalDateTime localDateTime) {
       return localDateTime.atOffset(ZoneOffset.UTC);
     }
