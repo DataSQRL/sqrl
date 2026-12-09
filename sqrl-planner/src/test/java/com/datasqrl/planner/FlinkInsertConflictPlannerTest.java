@@ -23,25 +23,18 @@ import static org.mockito.Mockito.when;
 import com.datasqrl.config.PackageJson.CompilerConfig;
 import com.datasqrl.engine.stream.flink.FlinkCalciteParser;
 import com.datasqrl.engine.stream.flink.sql.RelToFlinkSql;
-import com.datasqrl.io.tables.TableType;
-import com.datasqrl.plan.util.PrimaryKeyMap;
-import com.datasqrl.planner.analyzer.TableAnalysis;
-import com.datasqrl.planner.tables.FlinkConnectorConfigWrapper;
-import com.datasqrl.planner.tables.SourceSinkTableAnalysis;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import lombok.SneakyThrows;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.sql.parser.dml.SqlInsertConflictBehavior;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.table.api.EnvironmentSettings;
-import org.apache.flink.table.api.InsertConflictStrategy.ConflictBehavior;
 import org.apache.flink.table.api.bridge.java.StreamTableEnvironment;
 import org.apache.flink.table.api.bridge.java.internal.StreamTableEnvironmentImpl;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
+import org.apache.flink.table.api.config.ExecutionConfigOptions.UpsertMaterialize;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.connector.sink.DynamicTableSink;
@@ -49,11 +42,13 @@ import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalS
 import org.apache.flink.types.RowKind;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Exercises conflict-clause resolution against the real Flink planner: an updating query whose
- * upsert key is not contained in the sink primary key must receive an {@code ON CONFLICT} clause,
- * insert-only queries must not, and the clauses must be resolved by the single compilation pass.
+ * Exercises conflict-clause resolution against the real Flink planner: a query whose upsert key is
+ * not contained in the sink primary key must receive {@code ON CONFLICT DO DEDUPLICATE}, a sink
+ * that takes no clause must not, and the clauses must be resolved by the single compilation pass.
  */
 class FlinkInsertConflictPlannerTest {
 
@@ -61,6 +56,9 @@ class FlinkInsertConflictPlannerTest {
       ObjectIdentifier.of("default_catalog", "default_database", "snk_cnt_pk");
   private static final ObjectIdentifier MATCHING_SINK =
       ObjectIdentifier.of("default_catalog", "default_database", "snk_name_pk");
+  // A print sink takes the changelog mode of its input, as the Iceberg sink does
+  private static final ObjectIdentifier MISMATCH_PRINT_SINK =
+      ObjectIdentifier.of("default_catalog", "default_database", "snk_print_cnt_pk");
 
   private StreamTableEnvironmentImpl tEnv;
   private FlinkPhysicalPlan.Builder planBuilder;
@@ -90,20 +88,29 @@ class FlinkInsertConflictPlannerTest {
           ts TIMESTAMP(3),
           WATERMARK FOR ts AS ts - INTERVAL '1' SECOND
         ) WITH ('connector' = 'datagen')""");
+    tEnv.executeSql(
+        "CREATE TABLE src_no_watermark (name STRING NOT NULL) WITH ('connector' = 'datagen')");
     createJdbcSink("snk_cnt_pk", "PRIMARY KEY (cnt) NOT ENFORCED");
     createJdbcSink("snk_name_pk", "PRIMARY KEY (name) NOT ENFORCED");
+    tEnv.executeSql(
+        """
+        CREATE TABLE snk_print_cnt_pk (
+          name STRING NOT NULL,
+          cnt BIGINT NOT NULL,
+          PRIMARY KEY (cnt) NOT ENFORCED
+        ) WITH ('connector' = 'print')""");
   }
 
   @Test
-  void givenUpsertKeyNotInSinkPrimaryKey_whenCompile_thenAddsRequiredConflictClause() {
-    // Upsert key [name] is not contained in the sink primary key [cnt]; the RELATION type has no
-    // automatic behavior, so the required clause falls back to DO NOTHING.
-    addInsert(aggregateQuery(), MISMATCH_SINK, table(TableType.RELATION));
+  void givenUpdatingQueryWithUpsertKeyNotInSinkPrimaryKey_whenCompile_thenDeduplicates() {
+    // Upsert key [name] is not contained in the sink primary key [cnt]
+    addInsert(aggregateQuery("src"), MISMATCH_SINK);
 
     var compiledPlan = conflictPlanner.compilePlan();
 
-    assertThat(insertSql(0)).contains("ON CONFLICT DO NOTHING");
+    assertThat(insertSql(0)).contains("ON CONFLICT DO DEDUPLICATE");
     assertThat(compiledPlan.asJsonString()).contains("\"conflictStrategy\"");
+    assertThat(sinkRequiresUpsertMaterialize(compiledPlan.asJsonString())).isTrue();
   }
 
   @Test
@@ -115,9 +122,7 @@ class FlinkInsertConflictPlannerTest {
     when(tableSink.getChangelogMode(any(ChangelogMode.class)))
         .thenReturn(ChangelogMode.newBuilder().addContainedKind(RowKind.UPDATE_BEFORE).build());
 
-    assertThat(
-            FlinkInsertConflictProgram.resolveConflictBehavior(
-                sink, Optional.of(SqlInsertConflictBehavior.DEDUPLICATE)))
+    assertThat(FlinkInsertConflictProgram.resolveConflictBehavior(sink))
         .contains(SqlInsertConflictBehavior.DEDUPLICATE);
   }
 
@@ -130,10 +135,7 @@ class FlinkInsertConflictPlannerTest {
     when(tableSink.getChangelogMode(any(ChangelogMode.class)))
         .thenReturn(ChangelogMode.insertOnly());
 
-    assertThat(
-            FlinkInsertConflictProgram.resolveConflictBehavior(
-                sink, Optional.of(SqlInsertConflictBehavior.DEDUPLICATE)))
-        .isEmpty();
+    assertThat(FlinkInsertConflictProgram.resolveConflictBehavior(sink)).isEmpty();
   }
 
   @Test
@@ -144,44 +146,15 @@ class FlinkInsertConflictPlannerTest {
         SELECT name, CAST(1 AS BIGINT) AS cnt FROM (
           SELECT name, ROW_NUMBER() OVER (PARTITION BY name ORDER BY ts ASC) AS rn FROM src
         ) WHERE rn = 1""";
-    addInsert(dedupQuery, MATCHING_SINK, table(TableType.STREAM));
+    addInsert(dedupQuery, MATCHING_SINK);
 
     assertThat(conflictPlanner.compilePlan()).isNotNull();
     assertThat(insertSql(0)).doesNotContain("ON CONFLICT");
   }
 
   @Test
-  void givenUpsertKeyContainedInSinkPrimaryKey_whenCompile_thenOmitsClauseForRelationTable() {
-    addInsert(aggregateQuery(), MATCHING_SINK, table(TableType.RELATION));
-
-    assertThat(conflictPlanner.compilePlan()).isNotNull();
-    assertThat(insertSql(0)).doesNotContain("ON CONFLICT");
-  }
-
-  @Test
-  void givenExplicitConflictBehavior_whenCompile_thenPreservesBehavior() {
-    addInsert(
-        aggregateQuery(),
-        MISMATCH_SINK,
-        table(TableType.RELATION, Optional.of(ConflictBehavior.DEDUPLICATE)));
-
-    assertThat(insertSql(0)).contains("ON CONFLICT DO DEDUPLICATE");
-    assertThat(conflictPlanner.compilePlan()).isNotNull();
-    assertThat(insertSql(0)).contains("ON CONFLICT DO DEDUPLICATE");
-  }
-
-  @Test
-  void givenStateTableWithUpdatingQuery_whenCompile_thenDeduplicates() {
-    addInsert(aggregateQuery(), MATCHING_SINK, table(TableType.STATE));
-
-    assertThat(conflictPlanner.compilePlan()).isNotNull();
-    assertThat(insertSql(0)).contains("ON CONFLICT DO DEDUPLICATE");
-  }
-
-  @Test
-  void
-      givenStreamWithoutPrimaryKey_whenCompileInsertOnlyQuery_thenDeduplicatesWithoutMaterializer() {
-    addInsert(appendQuery(), MISMATCH_SINK, streamOverWatermarkedSource(PrimaryKeyMap.UNDEFINED));
+  void givenUpdatingQueryWithUpsertKeyInSinkPrimaryKey_whenCompile_thenDeduplicates() {
+    addInsert(aggregateQuery("src"), MATCHING_SINK);
 
     var compiledPlan = conflictPlanner.compilePlan();
 
@@ -190,9 +163,8 @@ class FlinkInsertConflictPlannerTest {
   }
 
   @Test
-  void givenStreamWithPrimaryKey_whenCompileInsertOnlyQuery_thenDeduplicatesWithoutMaterializer() {
-    addInsert(
-        appendQuery(), MISMATCH_SINK, streamOverWatermarkedSource(PrimaryKeyMap.of(List.of(1))));
+  void givenInsertOnlyQueryWithoutUpsertKey_whenCompile_thenDeduplicatesWithoutMaterializer() {
+    addInsert(appendQuery("src"), MISMATCH_SINK);
 
     var compiledPlan = conflictPlanner.compilePlan();
 
@@ -200,36 +172,46 @@ class FlinkInsertConflictPlannerTest {
     assertThat(sinkRequiresUpsertMaterialize(compiledPlan.asJsonString())).isFalse();
   }
 
-  @Test
-  void givenStreamWithoutPrimaryKey_whenCompileUpdatingQuery_thenDeduplicatesWithMaterializer() {
-    addInsert(
-        aggregateQuery(), MISMATCH_SINK, streamOverWatermarkedSource(PrimaryKeyMap.UNDEFINED));
+  @ParameterizedTest
+  @EnumSource(UpsertMaterialize.class)
+  void givenSourceWithoutWatermark_whenCompile_thenDeduplicates(UpsertMaterialize mode) {
+    // DO NOTHING and DO ERROR need a watermark on every source table, DO DEDUPLICATE does not
+    tEnv.getConfig().set(ExecutionConfigOptions.TABLE_EXEC_SINK_UPSERT_MATERIALIZE, mode);
+    addInsert(appendQuery("src_no_watermark"), MISMATCH_SINK);
+    addInsert(aggregateQuery("src_no_watermark"), MISMATCH_PRINT_SINK);
 
-    var compiledPlan = conflictPlanner.compilePlan();
-
+    assertThat(conflictPlanner.compilePlan()).isNotNull();
     assertThat(insertSql(0)).contains("ON CONFLICT DO DEDUPLICATE");
-    assertThat(sinkRequiresUpsertMaterialize(compiledPlan.asJsonString())).isTrue();
+    assertThat(insertSql(1)).contains("ON CONFLICT DO DEDUPLICATE");
   }
 
   @Test
-  void givenRelationTable_whenCompileInsertOnlyQuery_thenKeepsFirstRowWithMaterializer() {
-    // The RELATION type falls back to DO NOTHING, which keeps the first row of a primary key and
-    // needs the sink materializer for that, also on an insert-only input.
-    addInsert(appendQuery(), MISMATCH_SINK, table(TableType.RELATION));
+  void givenInsertOnlyQueryIntoSinkWithInputChangelogMode_whenCompile_thenOmitsConflictClause() {
+    // The sink is append-only for an insert-only query, and Flink rejects a clause on such a sink
+    addInsert(appendQuery("src"), MISMATCH_PRINT_SINK);
 
-    var compiledPlan = conflictPlanner.compilePlan();
-
-    assertThat(insertSql(0)).contains("ON CONFLICT DO NOTHING");
-    assertThat(sinkRequiresUpsertMaterialize(compiledPlan.asJsonString())).isTrue();
+    assertThat(conflictPlanner.compilePlan()).isNotNull();
+    assertThat(insertSql(0)).doesNotContain("ON CONFLICT");
   }
 
   @Test
-  void givenStreamWithoutPrimaryKey_whenResolveWithoutCompiling_thenDeduplicates() {
-    addInsert(appendQuery(), MISMATCH_SINK, streamOverWatermarkedSource(PrimaryKeyMap.UNDEFINED));
+  void givenUpsertSink_whenResolveWithoutCompiling_thenDeduplicates() {
+    addInsert(appendQuery("src"), MISMATCH_SINK);
 
     conflictPlanner.resolve();
 
     assertThat(insertSql(0)).contains("ON CONFLICT DO DEDUPLICATE");
+  }
+
+  @Test
+  void givenSinkWithoutUpsertSupport_whenResolveWithoutCompiling_thenOmitsConflictClause() {
+    conflictPlanner.addInsert(
+        FlinkCalciteParser.parseSql(appendQuery("src"), tEnv), MISMATCH_SINK, false);
+
+    conflictPlanner.resolve();
+
+    assertThat(conflictPlanner.hasPendingInserts()).isFalse();
+    assertThat(insertSql(0)).doesNotContain("ON CONFLICT");
   }
 
   private void createJdbcSink(String name, String primaryKey) {
@@ -247,12 +229,12 @@ class FlinkInsertConflictPlannerTest {
             .formatted(name, primaryKey, name));
   }
 
-  private static String aggregateQuery() {
-    return "SELECT name, COUNT(*) AS cnt FROM src GROUP BY name";
+  private static String aggregateQuery(String source) {
+    return "SELECT name, COUNT(*) AS cnt FROM %s GROUP BY name".formatted(source);
   }
 
-  private static String appendQuery() {
-    return "SELECT name, CAST(1 AS BIGINT) AS cnt FROM src";
+  private static String appendQuery(String source) {
+    return "SELECT name, CAST(1 AS BIGINT) AS cnt FROM %s".formatted(source);
   }
 
   @SneakyThrows
@@ -267,51 +249,11 @@ class FlinkInsertConflictPlannerTest {
     return sinks.get(0).path("requireUpsertMaterialize").asBoolean();
   }
 
-  /** A stream table derived from the watermarked source, with the given primary key. */
-  private TableAnalysis streamOverWatermarkedSource(PrimaryKeyMap primaryKey) {
-    var sourceSchema =
-        tEnv.getCatalogManager()
-            .getTableOrError(ObjectIdentifier.of("default_catalog", "default_database", "src"))
-            .getResolvedSchema();
-    var source =
-        TableAnalysis.builder()
-            .objectIdentifier(ObjectIdentifier.of("catalog", "database", "src"))
-            .type(TableType.STREAM)
-            .sourceSinkTable(
-                Optional.of(
-                    new SourceSinkTableAnalysis(
-                        new FlinkConnectorConfigWrapper(Map.of(), Optional.empty()),
-                        sourceSchema,
-                        null)))
-            .build();
-
-    return TableAnalysis.builder()
-        .objectIdentifier(ObjectIdentifier.of("catalog", "database", "table"))
-        .type(TableType.STREAM)
-        .primaryKey(primaryKey)
-        .fromTables(List.of(source))
-        .build();
-  }
-
-  private void addInsert(String selectSql, ObjectIdentifier sinkTableId, TableAnalysis table) {
-    conflictPlanner.addInsert(
-        FlinkCalciteParser.parseSql(selectSql, tEnv), sinkTableId, table, true);
+  private void addInsert(String selectSql, ObjectIdentifier sinkTableId) {
+    conflictPlanner.addInsert(FlinkCalciteParser.parseSql(selectSql, tEnv), sinkTableId, true);
   }
 
   private String insertSql(int insertIdx) {
     return RelToFlinkSql.convertToString(planBuilder.getStatementSets().get(0).get(insertIdx));
-  }
-
-  private static TableAnalysis table(TableType type) {
-    return table(type, Optional.empty());
-  }
-
-  private static TableAnalysis table(
-      TableType type, Optional<ConflictBehavior> insertConflictBehavior) {
-    return TableAnalysis.builder()
-        .objectIdentifier(ObjectIdentifier.of("catalog", "database", "table"))
-        .type(type)
-        .insertConflictBehavior(insertConflictBehavior)
-        .build();
   }
 }

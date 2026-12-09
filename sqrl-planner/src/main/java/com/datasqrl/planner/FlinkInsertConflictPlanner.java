@@ -18,7 +18,6 @@ package com.datasqrl.planner;
 import com.datasqrl.engine.stream.flink.FlinkSqlNodes;
 import com.datasqrl.engine.stream.flink.sql.RelToFlinkSql;
 import com.datasqrl.planner.FlinkPhysicalPlan.Builder;
-import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.util.FlinkCompileException;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +29,6 @@ import org.apache.calcite.sql.SqlNode;
 import org.apache.flink.sql.parser.dml.RichSqlInsert;
 import org.apache.flink.sql.parser.dml.SqlInsertConflictBehavior;
 import org.apache.flink.sql.parser.dml.SqlStatementSet;
-import org.apache.flink.table.api.InsertConflictStrategy;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.bridge.java.internal.StreamTableEnvironmentImpl;
 import org.apache.flink.table.api.config.ExecutionConfigOptions;
@@ -46,6 +44,18 @@ import org.apache.flink.table.planner.plan.ExecNodeGraphInternalPlan;
  * {@link FlinkInsertConflictProgram} installed in the stream optimizer derives each clause from the
  * optimized sink plan, and the generated inserts are rewritten with the resolved clauses
  * afterwards.
+ *
+ * <p>A generated insert that needs a clause gets {@code DO DEDUPLICATE}, whatever the type of its
+ * table:
+ *
+ * <ul>
+ *   <li>It stores the latest row of each key, which is what a state or static table holds.
+ *   <li>The rows of a stream are unique on its primary key (a hash of all columns if it has none),
+ *       so a conflict is a replay of the same row and the first and the latest row are the same.
+ *   <li>{@code DO NOTHING} and {@code DO ERROR} need a watermark on every source table and add the
+ *       sink materializer also for insert-only inputs, which keeps state for every key and holds
+ *       rows back until a later watermark arrives.
+ * </ul>
  */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class FlinkInsertConflictPlanner {
@@ -59,36 +69,21 @@ final class FlinkInsertConflictPlanner {
   private final FlinkInsertConflictProgram conflictProgram = new FlinkInsertConflictProgram();
 
   /**
-   * Adds a generated insert. Explicit conflict behavior is applied immediately; other
-   * upsert-capable sinks are registered for resolution from the optimized plan.
+   * Adds a generated insert. An upsert-capable sink is registered, so that its conflict clause is
+   * resolved from the optimized plan.
    */
-  void addInsert(
-      SqlNode selectQuery,
-      ObjectIdentifier sinkTableId,
-      TableAnalysis table,
-      boolean isUpsertSink) {
-
-    var explicitBehavior = Optional.<SqlInsertConflictBehavior>empty();
-    if (isUpsertSink) {
-      explicitBehavior =
-          table.getInsertConflictBehavior().map(FlinkInsertConflictPlanner::toSqlConflictBehavior);
-    }
-
-    if (!isUpsertSink || explicitBehavior.isPresent()) {
-      planBuilder.addInsert(FlinkSqlNodes.createInsert(selectQuery, sinkTableId, explicitBehavior));
-      return;
-    }
-
+  void addInsert(SqlNode selectQuery, ObjectIdentifier sinkTableId, boolean isUpsertSink) {
     var batchIdx = planBuilder.currentBatch();
     var insertIdx = planBuilder.addInsert(FlinkSqlNodes.createInsert(selectQuery, sinkTableId));
-    pendingInserts.add(
-        new PendingInsert(
-            selectQuery, sinkTableId, automaticConflictBehavior(table), batchIdx, insertIdx));
+    if (isUpsertSink) {
+      pendingInserts.add(new PendingInsert(selectQuery, sinkTableId, batchIdx, insertIdx));
+    }
   }
 
-  /** Applies the automatic conflict behavior to plans that are not compiled by Flink. */
+  /** Adds the conflict clause to the pending inserts of a plan that is not compiled by Flink. */
   void resolve() {
-    pendingInserts.forEach(pendingInsert -> replaceInsert(pendingInsert, pendingInsert.fallback()));
+    pendingInserts.forEach(
+        pendingInsert -> replaceInsert(pendingInsert, FlinkInsertConflictProgram.DEDUPLICATE));
   }
 
   boolean hasPendingInserts() {
@@ -110,8 +105,7 @@ final class FlinkInsertConflictPlanner {
     config.set(ExecutionConfigOptions.TABLE_EXEC_SINK_REQUIRE_ON_CONFLICT, false);
     conflictProgram.setRequireOnConflict(requireOnConflict);
     pendingInserts.forEach(
-        pendingInsert ->
-            conflictProgram.registerSink(pendingInsert.targetTableId(), pendingInsert.fallback()));
+        pendingInsert -> conflictProgram.registerSink(pendingInsert.targetTableId()));
 
     try {
       var compiledPlan = (ExecNodeGraphInternalPlan) getPlannerBase().compilePlan(operations);
@@ -164,46 +158,6 @@ final class FlinkInsertConflictPlanner {
     return flinkSql;
   }
 
-  /**
-   * Returns the automatic conflict behavior of a generated insert, which {@link
-   * FlinkInsertConflictProgram} applies when the optimized sink plan calls for a clause.
-   *
-   * <ul>
-   *   <li>Versioned state, state, and static tables keep the latest row of each key, which is what
-   *       {@code DO DEDUPLICATE} stores.
-   *   <li>The rows of a stream are unique on its primary key (a hash of all columns if it has
-   *       none), so a conflict is a replay of the same row. {@code DO DEDUPLICATE} stores the same
-   *       result as {@code DO NOTHING}, but without the sink materializer that {@code DO NOTHING}
-   *       adds for insert-only inputs, which keeps state for every key and holds rows back until a
-   *       later watermark arrives.
-   *   <li>Lookup and relation tables have no automatic behavior, so a required clause falls back to
-   *       {@code DO NOTHING}.
-   * </ul>
-   */
-  private static Optional<SqlInsertConflictBehavior> automaticConflictBehavior(
-      TableAnalysis table) {
-
-    return switch (table.getType()) {
-      case STREAM, VERSIONED_STATE, STATE, STATIC ->
-          Optional.of(SqlInsertConflictBehavior.DEDUPLICATE);
-      default -> Optional.empty();
-    };
-  }
-
-  private static SqlInsertConflictBehavior toSqlConflictBehavior(
-      InsertConflictStrategy.ConflictBehavior behavior) {
-
-    return switch (behavior) {
-      case ERROR -> SqlInsertConflictBehavior.ERROR;
-      case NOTHING -> SqlInsertConflictBehavior.NOTHING;
-      case DEDUPLICATE -> SqlInsertConflictBehavior.DEDUPLICATE;
-    };
-  }
-
   private record PendingInsert(
-      SqlNode selectQuery,
-      ObjectIdentifier targetTableId,
-      Optional<SqlInsertConflictBehavior> fallback,
-      int batchIdx,
-      int insertIdx) {}
+      SqlNode selectQuery, ObjectIdentifier targetTableId, int batchIdx, int insertIdx) {}
 }
