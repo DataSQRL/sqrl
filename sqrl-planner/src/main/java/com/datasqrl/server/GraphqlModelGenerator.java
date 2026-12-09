@@ -63,6 +63,7 @@ import lombok.Getter;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeField;
 import org.apache.calcite.schema.FunctionParameter;
+import org.apache.calcite.sql.type.SqlTypeName;
 
 /** Returns a set of table functions that satisfy a graphql schema */
 @Getter
@@ -252,23 +253,42 @@ public class GraphqlModelGenerator extends GraphqlSchemaWalker {
 
   private static QueryParameterHandler convert(FunctionParameter fnParam) {
     final var sqrlParam = (SqrlFunctionParameter) fnParam;
+    var type = sqrlParam.getRelDataType();
+    var sqlType = type.getSqlTypeName().getName();
+    var elementSqlType = elementSqlType(type);
 
     if (sqrlParam.isParentField()) {
-      return new ParentParameter(
-          sqrlParam.getName(), sqrlParam.getRelDataType().getSqlTypeName().getName());
+      return new ParentParameter(sqrlParam.getName(), sqlType, elementSqlType);
     }
 
     if (sqrlParam.isMetadata()) {
-      return new MetadataParameter(
-          sqrlParam.getMetadata().get(), sqrlParam.getRelDataType().getSqlTypeName().getName());
+      return new MetadataParameter(sqrlParam.getMetadata().get(), sqlType, elementSqlType);
     }
 
     if (sqrlParam.isFunction()) {
       return new ComputedParameter(sqrlParam.getFunction().get().getFunctionId());
     }
 
-    return new ArgumentParameter(
-        sqrlParam.getName(), sqrlParam.getRelDataType().getSqlTypeName().getName());
+    return new ArgumentParameter(sqrlParam.getName(), sqlType, elementSqlType);
+  }
+
+  /**
+   * Returns the element type of an ARRAY parameter, or null for any other type. A DECIMAL keeps its
+   * precision and scale, like DECIMAL(20,0), because databases read a bare DECIMAL with different
+   * defaults.
+   */
+  private static String elementSqlType(RelDataType type) {
+    var elementType = type.getComponentType();
+    if (elementType == null) {
+      return null;
+    }
+
+    var name = elementType.getSqlTypeName().getName();
+    if (elementType.getSqlTypeName() == SqlTypeName.DECIMAL) {
+      return "%s(%d,%d)".formatted(name, elementType.getPrecision(), elementType.getScale());
+    }
+
+    return name;
   }
 
   private static Set<Argument> createArguments(FieldDefinition field) {

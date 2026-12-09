@@ -1,0 +1,12 @@
+{
+  "data" : {
+    "MyAmountsByIds" : [ {
+      "id" : 22,
+      "amount" : 2.2E7
+    } ],
+    "MyAmountsByAmounts" : [ {
+      "id" : 22,
+      "amount" : 2.2E7
+    } ]
+  }
+}

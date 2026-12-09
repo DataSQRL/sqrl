@@ -22,7 +22,10 @@ import java.util.Optional;
 final class DefaultVertxDatabaseParameterConverter implements VertxDatabaseParameterConverter {
 
   @Override
-  public Object convert(Object param, Optional<String> sqlType) {
+  public Object convert(Object param, Optional<String> sqlType, Optional<String> elementSqlType) {
+    if (param instanceof Object[]) {
+      return param;
+    }
     if (param == null && sqlType.isPresent()) {
       return NullValue.of(SqlTypeConverter.sqlTypeNameToJavaClass(sqlType.get()));
     }

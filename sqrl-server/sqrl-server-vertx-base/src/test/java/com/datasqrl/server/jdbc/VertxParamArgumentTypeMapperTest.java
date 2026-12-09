@@ -17,9 +17,12 @@ package com.datasqrl.server.jdbc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.vertx.core.json.JsonArray;
+import java.sql.Array;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -30,26 +33,73 @@ class VertxParamArgumentTypeMapperTest {
 
   @Test
   void givenPostgresTimestamp_whenMapping_thenReturnsUtcOffsetDateTime() {
-    var result = mapper.map("2025-09-09T10:15:30", Optional.of("TIMESTAMP"), DatabaseType.POSTGRES);
+    var result =
+        mapper.map(
+            "2025-09-09T10:15:30",
+            Optional.of("TIMESTAMP"),
+            Optional.empty(),
+            DatabaseType.POSTGRES);
 
     assertThat(result).isEqualTo(OffsetDateTime.of(2025, 9, 9, 10, 15, 30, 0, ZoneOffset.UTC));
   }
 
   @Test
   void givenDuckdbTimestamp_whenMapping_thenReturnsLocalDateTime() {
-    var result = mapper.map("2025-09-09T10:15:30", Optional.of("TIMESTAMP"), DatabaseType.DUCKDB);
+    var result =
+        mapper.map(
+            "2025-09-09T10:15:30", Optional.of("TIMESTAMP"), Optional.empty(), DatabaseType.DUCKDB);
 
     assertThat(result).isEqualTo(LocalDateTime.of(2025, 9, 9, 10, 15, 30));
+  }
+
+  @Test
+  void givenPostgresList_whenMapping_thenReturnsPlainArray() {
+    var result =
+        mapper.map(
+            List.of("a", "b"), Optional.of("ARRAY"), Optional.of("VARCHAR"), DatabaseType.POSTGRES);
+
+    assertThat(result).isEqualTo(new Object[] {"a", "b"});
+  }
+
+  @Test
+  void givenPostgresIntegerJsonArray_whenMapping_thenReturnsUnconvertedElements() {
+    var result =
+        mapper.map(
+            new JsonArray().add(1).add(2),
+            Optional.of("ARRAY"),
+            Optional.of("BIGINT"),
+            DatabaseType.POSTGRES);
+
+    assertThat(result).isEqualTo(new Object[] {1, 2});
+  }
+
+  @Test
+  void givenDuckdbIntegerList_whenMapping_thenReturnsBigintSqlArray() throws Exception {
+    var duckdbArray =
+        (Array)
+            mapper.map(List.of(1, 2L), Optional.of("ARRAY"), Optional.empty(), DatabaseType.DUCKDB);
+
+    assertThat(duckdbArray.getBaseTypeName()).isEqualTo("BIGINT");
+    assertThat((Object[]) duckdbArray.getArray()).containsExactly(1L, 2L);
+  }
+
+  @Test
+  void givenDuckdbEmptyList_whenMapping_thenReturnsVarcharSqlArray() throws Exception {
+    var result =
+        (Array) mapper.map(List.of(), Optional.of("ARRAY"), Optional.empty(), DatabaseType.DUCKDB);
+
+    assertThat(result.getBaseTypeName()).isEqualTo("VARCHAR");
+    assertThat((Object[]) result.getArray()).isEmpty();
   }
 
   @Test
   void givenRegisteredDatabaseConverter_whenMapping_thenUsesRegisteredConverter() {
     var mapper =
         new VertxParamArgumentTypeMapper(
-            Map.of(DatabaseType.SNOWFLAKE, (param, sqlType) -> "snowflake-value"),
-            (param, sqlType) -> param);
+            Map.of(DatabaseType.SNOWFLAKE, (param, sqlType, elementSqlType) -> "snowflake-value"),
+            (param, sqlType, elementSqlType) -> param);
 
-    var result = mapper.map("value", Optional.empty(), DatabaseType.SNOWFLAKE);
+    var result = mapper.map("value", Optional.empty(), Optional.empty(), DatabaseType.SNOWFLAKE);
 
     assertThat(result).isEqualTo("snowflake-value");
   }

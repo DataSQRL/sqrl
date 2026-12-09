@@ -55,20 +55,27 @@ public abstract class AbstractQueryExecutionContext<C extends ServerContext>
       var paramValue = param.accept(this, this);
 
       Optional<String> paramSqlType;
+      Optional<String> paramElementSqlType;
       if (param instanceof RootGraphQLModel.ArgumentParameter argParam) {
         paramSqlType = Optional.of(argParam.getSqlType());
+        paramElementSqlType = Optional.ofNullable(argParam.getElementSqlType());
       } else if (param instanceof RootGraphQLModel.ParentParameter parentParam) {
         paramSqlType = Optional.ofNullable(parentParam.getSqlType());
+        paramElementSqlType = Optional.ofNullable(parentParam.getElementSqlType());
       } else if (param instanceof RootGraphQLModel.MetadataParameter metadataParam) {
         paramSqlType = Optional.ofNullable(metadataParam.getSqlType());
+        paramElementSqlType = Optional.ofNullable(metadataParam.getElementSqlType());
       } else {
         paramSqlType = Optional.empty();
+        paramElementSqlType = Optional.empty();
       }
 
       var paramFuture = wrapToFuture(paramValue);
       paramFutures[i] =
           paramFuture.thenApply(
-              obj -> paramArgumentTypeMapper.map(obj, paramSqlType, query.getDatabase()));
+              obj ->
+                  paramArgumentTypeMapper.map(
+                      obj, paramSqlType, paramElementSqlType, query.getDatabase()));
     }
 
     return CompletableFuture.allOf(paramFutures)

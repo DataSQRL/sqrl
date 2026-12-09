@@ -20,5 +20,5 @@ import java.util.Optional;
 /** Converts a typed SQL parameter to the Java value expected by a database's Vert.x client. */
 public interface VertxDatabaseParameterConverter {
 
-  Object convert(Object param, Optional<String> sqlType);
+  Object convert(Object param, Optional<String> sqlType, Optional<String> elementSqlType);
 }

@@ -452,6 +452,9 @@ public class RootGraphQLModel {
     String key;
     String sqlType;
 
+    /** Element type of ARRAY. */
+    @Nullable String elementSqlType;
+
     @Override
     public <R, C> R accept(ParameterHandlerVisitor<R, C> visitor, C context) {
       return visitor.visitParentParameter(this, context);
@@ -470,6 +473,9 @@ public class RootGraphQLModel {
     String path;
     String sqlType;
 
+    /** Element type of ARRAY. */
+    @Nullable String elementSqlType;
+
     @Override
     public <R, C> R accept(ParameterHandlerVisitor<R, C> visitor, C context) {
       return visitor.visitArgumentParameter(this, context);
@@ -486,6 +492,9 @@ public class RootGraphQLModel {
     static final String type = "metadata";
     ResolvedMetadata metadata;
     @Nullable String sqlType;
+
+    /** Element type of ARRAY. */
+    @Nullable String elementSqlType;
 
     @Override
     public <R, C> R accept(ParameterHandlerVisitor<R, C> visitor, C context) {
