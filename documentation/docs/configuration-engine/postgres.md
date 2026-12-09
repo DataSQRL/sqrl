@@ -103,18 +103,20 @@ DataSQRL chooses one of the following conflict handling strategies:
 | Timestamp update | `ON CONFLICT (...) DO UPDATE SET ... WHERE incoming timestamp >= existing timestamp` | The existing row is overwritten only when the incoming timestamp is not older than the existing one. Otherwise, the conflicting insert is silently skipped, which prevents out-of-order events from rolling back newer state. |
 | Ignore           | `ON CONFLICT (...) DO NOTHING`                                                      | The existing row is kept, and the conflicting insert is silently skipped.                                                                                                                                                        |
 
-DataSQRL applies these strategies automatically based on the generated [table type](../sqrl-language#type-system):
-
-- `STATE` tables use timestamp update with the appropriate timestamp column.
-- `STREAM` tables use ignore.
-- Other PostgreSQL tables use update.
+DataSQRL writes every PostgreSQL table with update, so that the table stores the rows that Flink computes for it.
+The exception is a [`DISTINCT`](../sqrl-language#distinct-operator) table that PostgreSQL deduplicates instead of Flink, which DataSQRL writes with timestamp update on the timestamp column.
+PostgreSQL deduplicates a `DISTINCT` on a `STREAM` table that is ordered by the timestamp of the stream descending, when no other table computed in Flink and no `EXPORT` reads it.
+Flink then writes the rows of the stream, and PostgreSQL keeps the row with the latest timestamp of each key, as the `DISTINCT` does.
+The sink of such a table sets `'sink.on-conflict.action' = 'TIMESTAMP'` in `flink-sql.sql`.
 
 To override the automatic choice, set `sink.on-conflict.action` to `UPDATE`, `TIMESTAMP`, or `IGNORE` in the `postgres` [connector template](../configuration#connector-templates-connectors).
 The template applies to every PostgreSQL table, and `TIMESTAMP` also requires `sink.on-conflict.timestamp-column` to name a timestamp column that exists in each table.
 
 The primary key of a `STREAM` table is expected to identify each row, and a `STREAM` table without a primary key is keyed on a hash of all its columns.
 DataSQRL does not enforce this. When it holds, a conflict is a replay of a row that was already written, for example after the pipeline restarts from a checkpoint, and every strategy stores the same row.
-When rows with the same key differ, those in one write batch are first reduced to the last one, and the strategy then decides between that row and the stored one. Ignore keeps the stored row.
+When rows with the same key differ, as they do for a `DISTINCT` table that PostgreSQL deduplicates, those in one write batch are first reduced to one row, and the strategy then decides between that row and the stored one.
+Update stores the last row of the batch, and ignore keeps the stored row.
+Timestamp update reduces the batch to the row with the latest timestamp, and of rows with the same timestamp to the last one, so the stored row does not depend on how the rows are split into batches.
 
 ## Usage Notes
 
