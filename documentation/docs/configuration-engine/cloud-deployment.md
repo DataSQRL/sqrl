@@ -450,14 +450,14 @@ Controls whether PostgreSQL data-page checksums are enabled for the database. De
 |:-----------|:-----------------|:--------|
 | PostgreSQL | `data-checksums` | `true`  |
 
-This is an initdb-time setting applied when the database is first created — it is **immutable** and cannot be changed on later deployments or upgrades. Set it to `false` only when the write-throughput cost of checksums matters more than corruption detection, and only for a database that will keep that setting for its lifetime.
+Set it to `false` only in a catch-up profile. At the upgrade to a profile with `true`, DataSQRL Cloud stops the database, turns the checksums on with `pg_checksums --enable` and starts the database again, which takes longer for a larger database. An upgrade from `true` to `false` does not turn the checksums off.
 
 ```json
 {
   "engines": {
     "postgres": {
       "deployment": {
-        "data-checksums": false   // disable data-page checksums; applied at initial bootstrap only, immutable afterwards
+        "data-checksums": false   // catch-up profile only; the upgrade to true turns the checksums on
       }
     }
   }
@@ -472,7 +472,9 @@ Extra PostgreSQL server parameters, merged into the database's `postgresql.param
 |:-----------|:-------------|:--------|
 | PostgreSQL | `parameters` | `{}`    |
 
-Typically used in a catch-up profile that trades durability for ingest throughput while reprocessing a large backlog — for example a larger `shared_buffers`/`max_wal_size` together with `synchronous_commit: off`. Set these only in the catch-up profile: on the steady-state upgrade any parameter not listed here reverts to its default.
+Typically used in a catch-up profile that makes the writes faster while it processes a large backlog, for example a larger `shared_buffers`/`max_wal_size`. Set these only in the catch-up profile: on the steady-state upgrade any parameter not listed here reverts to its default.
+
+Keep `synchronous_commit` at its default `on`. With `off`, Postgres confirms a write before the write is on disk. A Postgres crash can then lose rows that Flink already counted in a checkpoint. Flink does not write these rows again, so the job continues without an error, and the rows are missing.
 
 ```json
 {
@@ -481,8 +483,7 @@ Typically used in a catch-up profile that trades durability for ingest throughpu
       "deployment": {
         "parameters": {
           "shared_buffers": "8GB",        // override the default (256MB)
-          "max_wal_size": "32GB",
-          "synchronous_commit": "off"     // faster backfill, durability trade-off
+          "max_wal_size": "32GB"
         }
       }
     }
