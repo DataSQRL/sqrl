@@ -1,7 +1,7 @@
 >>>iceberg-duckdb-schema.sql
 CREATE TABLE IF NOT EXISTS "dev_ReadingTotals_1" ("sensorid" BIGINT NOT NULL, "total" DOUBLE PRECISION NOT NULL, PRIMARY KEY ("sensorid"));
 CREATE TABLE IF NOT EXISTS "dev_Readings_2" ("sensorid" BIGINT NOT NULL, "temperature" DOUBLE PRECISION NOT NULL);
-CREATE TABLE IF NOT EXISTS "dev_Readings" ("sensorid" BIGINT NOT NULL, "temperature" DOUBLE PRECISION NOT NULL)
+CREATE TABLE IF NOT EXISTS "mutation_Readings" ("sensorid" BIGINT NOT NULL, "temperature" DOUBLE PRECISION NOT NULL)
 >>>iceberg-duckdb-views.sql
 CREATE OR REPLACE VIEW "ReadingTotals"("sensorid", "total") AS SELECT *
 FROM "iceberg_scan"('sqrl_iceberg_data/default_database/dev_ReadingTotals_1', ALLOW_MOVED_PATHS = TRUE);
@@ -10,7 +10,7 @@ FROM "iceberg_scan"('sqrl_iceberg_data/default_database/dev_Readings_2', ALLOW_M
 >>>iceberg-schema.sql
 CREATE TABLE IF NOT EXISTS "dev_ReadingTotals_1" ("sensorid" BIGINT NOT NULL, "total" DOUBLE PRECISION NOT NULL, PRIMARY KEY ("sensorid"));
 CREATE TABLE IF NOT EXISTS "dev_Readings_2" ("sensorid" BIGINT NOT NULL, "temperature" DOUBLE PRECISION NOT NULL);
-CREATE TABLE IF NOT EXISTS "dev_Readings" ("sensorid" BIGINT NOT NULL, "temperature" DOUBLE PRECISION NOT NULL)
+CREATE TABLE IF NOT EXISTS "mutation_Readings" ("sensorid" BIGINT NOT NULL, "temperature" DOUBLE PRECISION NOT NULL)
 >>>iceberg.json
 {
   "plans" : {
@@ -67,9 +67,9 @@ CREATE TABLE IF NOT EXISTS "dev_Readings" ("sensorid" BIGINT NOT NULL, "temperat
           "role" : "MATERIALIZATION"
         },
         {
-          "name" : "dev_Readings",
+          "name" : "mutation_Readings",
           "type" : "TABLE",
-          "sql" : "CREATE TABLE IF NOT EXISTS \"dev_Readings\" (\"sensorid\" BIGINT NOT NULL, \"temperature\" DOUBLE PRECISION NOT NULL)",
+          "sql" : "CREATE TABLE IF NOT EXISTS \"mutation_Readings\" (\"sensorid\" BIGINT NOT NULL, \"temperature\" DOUBLE PRECISION NOT NULL)",
           "fields" : [
             {
               "name" : "sensorid",
@@ -146,9 +146,9 @@ CREATE TABLE IF NOT EXISTS "dev_Readings" ("sensorid" BIGINT NOT NULL, "temperat
           "role" : "MATERIALIZATION"
         },
         {
-          "name" : "dev_Readings",
+          "name" : "mutation_Readings",
           "type" : "TABLE",
-          "sql" : "CREATE TABLE IF NOT EXISTS \"dev_Readings\" (\"sensorid\" BIGINT NOT NULL, \"temperature\" DOUBLE PRECISION NOT NULL)",
+          "sql" : "CREATE TABLE IF NOT EXISTS \"mutation_Readings\" (\"sensorid\" BIGINT NOT NULL, \"temperature\" DOUBLE PRECISION NOT NULL)",
           "fields" : [
             {
               "name" : "sensorid",
