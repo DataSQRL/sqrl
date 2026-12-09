@@ -23,6 +23,7 @@ import com.datasqrl.error.ErrorCollector;
 import graphql.schema.GraphQLSchema;
 import graphql.schema.GraphqlTypeComparatorRegistry;
 import graphql.schema.idl.SchemaPrinter;
+import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.SneakyThrows;
 import org.springframework.stereotype.Component;
@@ -36,16 +37,46 @@ public class GraphqlSchemaHandler {
   private final GraphqlSchemaFactory graphqlSchemaFactory;
   private final CompilerConfig compilerConfig;
 
-  @SneakyThrows
-  public String inferGraphQLSchema(ServerPhysicalPlan serverPlan) {
-    GraphQLSchema gqlSchema = graphqlSchemaFactory.generate(serverPlan);
+  /**
+   * The GraphQL schema that is inferred from the server plan. It is generated once and printed for
+   * each API version, with the schema description of that version.
+   */
+  @FunctionalInterface
+  public interface InferredSchema {
 
+    /**
+     * Prints the schema. With a description, it also prints the {@code schema} block with the
+     * description in front of it; without one, it prints no {@code schema} block.
+     */
+    String print(Optional<String> description);
+
+    /** Prints the schema without a schema description. */
+    default String print() {
+      return print(Optional.empty());
+    }
+  }
+
+  @SneakyThrows
+  public InferredSchema inferGraphQLSchema(ServerPhysicalPlan serverPlan) {
+    GraphQLSchema gqlSchema = graphqlSchemaFactory.generate(serverPlan);
+    return description -> printSchema(gqlSchema, description);
+  }
+
+  /**
+   * Prints the schema with the directives of the API. A description becomes the description of the
+   * {@code schema} block, which the printer only prints when it is asked to.
+   */
+  static String printSchema(GraphQLSchema schema, Optional<String> description) {
     SchemaPrinter.Options opts =
         SchemaPrinter.Options.defaultOptions()
             .setComparators(GraphqlTypeComparatorRegistry.AS_IS_REGISTRY)
-            .includeDirectives(directiveName -> directiveName.equalsIgnoreCase(API_DIRECTIVE_NAME));
-
-    return new SchemaPrinter(opts).print(gqlSchema);
+            .includeDirectives(directiveName -> directiveName.equalsIgnoreCase(API_DIRECTIVE_NAME))
+            .includeSchemaDefinition(description.isPresent());
+    var printed =
+        description
+            .map(text -> schema.transform(builder -> builder.description(text)))
+            .orElse(schema);
+    return new SchemaPrinter(opts).print(printed);
   }
 
   public void validateSchema(ApiSources api, ServerPhysicalPlan serverPlan) {

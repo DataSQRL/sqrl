@@ -32,9 +32,20 @@ public class OpenApiConfig {
   private boolean enabled = true;
   private String endpoint = "/openapi";
   private String uiEndpoint = "/swagger-ui";
+
+  /** The OpenAPI title, unless the API version has a name in {@code script.api}. */
   private String title = "DataSQRL REST API";
+
+  /** The OpenAPI description, unless the API version has a description. */
   private String description = "Auto-generated REST API documentation for DataSQRL endpoints";
-  private String version = ProjectConstants.SQRL_VERSION;
+
+  /**
+   * Not used: the OpenAPI version is the name of the API version, such as {@code v1}.
+   *
+   * @deprecated the name of the API version is always the OpenAPI version
+   */
+  @Deprecated private String version = ProjectConstants.SQRL_VERSION;
+
   private String contact = "DataSQRL";
   private String contactUrl = "https://datasqrl.com";
   private String contactEmail = "contact@datasqrl.com";

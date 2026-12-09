@@ -60,7 +60,8 @@ public enum ErrorCode implements ErrorLabel {
   MULTIPLE_ROWTIME_COLUMNS,
   INVALID_DATA_CONTRACT,
   INCOMPATIBLE_DATA_CONTRACT,
-  INCOMPARABLE_TYPES;
+  INCOMPARABLE_TYPES,
+  MISPLACED_API_DESCRIPTION;
 
   @Override
   public String getLabel() {

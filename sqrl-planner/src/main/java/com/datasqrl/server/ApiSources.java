@@ -16,11 +16,28 @@
 package com.datasqrl.server;
 
 import java.util.List;
+import java.util.Optional;
 
-public record ApiSources(String version, ApiSource schema, List<ApiSource> operations)
+/**
+ * The sources of an API version: its GraphQL schema and operations, and its name and description.
+ *
+ * <p>The description is the effective one: the description of the {@code schema} block of a
+ * configured schema file, or else the description that {@code package.json} configures for an
+ * inferred schema.
+ */
+public record ApiSources(
+    String version,
+    ApiSource schema,
+    List<ApiSource> operations,
+    Optional<String> name,
+    Optional<String> description)
     implements Comparable<ApiSources> {
 
   public static final String DEFAULT_API_VERSION = "v1";
+
+  public ApiSources(String version, ApiSource schema, List<ApiSource> operations) {
+    this(version, schema, operations, Optional.empty(), Optional.empty());
+  }
 
   public ApiSources(String inferredSchema, List<ApiSource> operations) {
     this(DEFAULT_API_VERSION, new ApiSource(inferredSchema), operations);

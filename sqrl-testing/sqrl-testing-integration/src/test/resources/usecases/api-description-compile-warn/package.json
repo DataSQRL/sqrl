@@ -1,0 +1,29 @@
+{
+  "version": "1",
+  "enabled-engines": [
+    "flink",
+    "postgres",
+    "vertx"
+  ],
+  "script": {
+    "main": "api-description.sqrl",
+    "api": {
+      "v1": {
+        "openapi": "openapi.v1.json",
+        "name": "orders",
+        "description": [
+          "Orders API. An Order is one purchase of a product.",
+          "Amounts are in USD."
+        ]
+      },
+      "v2": {
+        "schema": "schema.v2.graphqls",
+        "name": "orders-v2",
+        "description": "Not used: the schema file has the description."
+      },
+      "v3": {
+        "schema": "schema.v3.graphqls"
+      }
+    }
+  }
+}

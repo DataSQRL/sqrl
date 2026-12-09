@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "script": {
+    "main": "example.sqrl",
+    "api": {
+      "v1": { "description": ["Bookings API.", "All times are UTC."] }
+    }
+  }
+}

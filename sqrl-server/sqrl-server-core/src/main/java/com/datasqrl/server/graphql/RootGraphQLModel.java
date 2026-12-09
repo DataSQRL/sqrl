@@ -66,6 +66,20 @@ public class RootGraphQLModel {
   /** The MCP apps of this API version, or null if it has no MCP Apps support. */
   List<McpApp> mcpApps;
 
+  /**
+   * The name of this API version, or null if it has none: the OpenAPI title and the MCP server
+   * name.
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  String name;
+
+  /**
+   * The description of this API version, or null if it has none: the OpenAPI description and the
+   * MCP server instructions. The GraphQL schema has it as the description of its schema block.
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  String description;
+
   @JsonCreator
   public RootGraphQLModel(
       @JsonProperty("queries") List<QueryCoords> queries,
@@ -73,13 +87,17 @@ public class RootGraphQLModel {
       @JsonProperty("subscriptions") List<SubscriptionCoords> subscriptions,
       @JsonProperty("operations") List<ApiOperation> operations,
       @JsonProperty("schema") Schema schema,
-      @JsonProperty("mcpApps") List<McpApp> mcpApps) {
+      @JsonProperty("mcpApps") List<McpApp> mcpApps,
+      @JsonProperty("name") String name,
+      @JsonProperty("description") String description) {
     this.queries = queries;
     this.mutations = mutations == null ? List.of() : mutations;
     this.subscriptions = subscriptions == null ? List.of() : subscriptions;
     this.operations = operations == null ? List.of() : operations;
     this.schema = schema;
     this.mcpApps = mcpApps;
+    this.name = name;
+    this.description = description;
   }
 
   public <R, C> R accept(RootVisitor<R, C> visitor, C context) {

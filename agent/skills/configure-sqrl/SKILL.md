@@ -223,7 +223,9 @@ Always read [Cloud Deployment Configuration](cloud-deployment.md) when configuri
         "schema": "fraud_store-api/schema.v1.graphqls", // GraphQL schema defines the API
         "operations": ["fraud_store-api/operations.v1.graphql"], //List of GraphQL queries that define operations which are exposed as API endpoints
         "openapi": "fraud_store-api/openapi.v1.json", //Optional OpenAPI baseline. See the /from-api skill
-        "mcp-apps": "fraud_store-api/apps-v1" //Optional directory of MCP apps (HTML UIs for MCP tools). See the /design-api skill
+        "mcp-apps": "fraud_store-api/apps-v1", //Optional directory of MCP apps (HTML UIs for MCP tools). See the /design-api skill
+        "name": "fraud-store" //Optional name: the MCP server name and the OpenAPI title. See the /design-api skill
+        // "description": ["..."] //Only without "schema": the API description (string or array of lines). With a schema file, put it in the file's schema block. See the /design-api skill
       }
     },
     "config": { //Arbitrary JSON object used by the mustache templating engine to instantiate SQRL file templating variables
