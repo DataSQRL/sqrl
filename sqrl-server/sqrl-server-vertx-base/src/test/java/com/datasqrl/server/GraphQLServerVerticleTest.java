@@ -89,7 +89,14 @@ class GraphQLServerVerticleTest {
   private static class TestGraphQLServerVerticle extends GraphQLServerVerticle {
 
     TestGraphQLServerVerticle(Router router, RootGraphQLModel model) {
-      super(router, graphQLEndpointDisabledConfig(), "v1", model, List.of(), Optional.empty());
+      super(
+          router,
+          graphQLEndpointDisabledConfig(),
+          "v1",
+          model,
+          List.of(),
+          Optional.empty(),
+          Optional.empty());
     }
 
     private static ServerConfig graphQLEndpointDisabledConfig() {

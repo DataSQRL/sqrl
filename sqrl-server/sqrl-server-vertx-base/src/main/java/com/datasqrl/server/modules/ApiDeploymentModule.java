@@ -24,12 +24,15 @@ import com.datasqrl.server.auth.AuthProviderFactory;
 import com.datasqrl.server.auth.OAuth2AuthFactory;
 import com.datasqrl.server.exec.FlinkExecFunctionPlan;
 import com.datasqrl.server.graphql.RootGraphQLModel;
+import com.datasqrl.server.jdbc.JdbcClientsConfig;
 import com.datasqrl.server.operation.ApiOperation;
 import io.vertx.core.DeploymentOptions;
 import io.vertx.core.Future;
 import io.vertx.ext.auth.authentication.AuthenticationProvider;
+import io.vertx.sqlclient.SqlClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -42,9 +45,17 @@ public class ApiDeploymentModule implements ServerModule<VertxServerModuleContex
 
   @Override
   public CompletionStage<Void> configure(VertxServerModuleContext ctx) {
+    Optional<SqlClient> duckDbClient;
+    try {
+      duckDbClient = createDuckDbClient(ctx);
+    } catch (Exception e) {
+      return CompletableFuture.failedFuture(e);
+    }
+
     var deploymentFutures = new ArrayList<Future<Void>>();
     for (var modelEntry : ctx.models().entrySet()) {
-      var deploymentFuture = deployVersionedModel(ctx, modelEntry.getKey(), modelEntry.getValue());
+      var deploymentFuture =
+          deployVersionedModel(ctx, modelEntry.getKey(), modelEntry.getValue(), duckDbClient);
       deploymentFutures.add(deploymentFuture);
     }
 
@@ -55,8 +66,38 @@ public class ApiDeploymentModule implements ServerModule<VertxServerModuleContex
     return toCompletionStage(Future.all(deploymentFutures).mapEmpty());
   }
 
+  /**
+   * Opens the DuckDB database and its pool once for the server, so {@code pool-size} and {@code
+   * memory-limit} hold for all API versions together. The server closes both when it stops.
+   */
+  static Optional<SqlClient> createDuckDbClient(VertxServerModuleContext ctx) throws SQLException {
+    var duckDbConf = ctx.config().getDuckDbConfig();
+    if (duckDbConf == null) {
+      return Optional.empty();
+    }
+
+    var dataSource = JdbcClientsConfig.createDuckDbDataSource(duckDbConf);
+    var pool =
+        JdbcClientsConfig.createDuckDbPool(
+            ctx.vertx(), dataSource, duckDbConf, ctx.config().getPoolOptions());
+    // The url is not logged: it can carry a token
+    log.info("Opened the DuckDB database that all API versions share");
+
+    // The pool closes its connections in the background; a closed data source hands out no new ones
+    ctx.closeables()
+        .add(
+            () -> {
+              pool.close();
+              dataSource.close();
+            });
+    return Optional.of(pool);
+  }
+
   private Future<Void> deployVersionedModel(
-      VertxServerModuleContext context, String modelVersion, RootGraphQLModel model) {
+      VertxServerModuleContext context,
+      String modelVersion,
+      RootGraphQLModel model,
+      Optional<SqlClient> duckDbClient) {
     var childOpts = new DeploymentOptions().setInstances(1);
     var hasMcp = model.getOperations().stream().anyMatch(ApiOperation::isMcpEndpoint);
     var hasRest = model.getOperations().stream().anyMatch(ApiOperation::isRestEndpoint);
@@ -76,7 +117,8 @@ public class ApiDeploymentModule implements ServerModule<VertxServerModuleContex
                       modelVersion,
                       model,
                       authProviders,
-                      execFunctionPlan);
+                      execFunctionPlan,
+                      duckDbClient);
 
               return context
                   .vertx()

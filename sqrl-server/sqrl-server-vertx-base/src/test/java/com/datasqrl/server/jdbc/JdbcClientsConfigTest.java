@@ -29,23 +29,23 @@ import org.junit.jupiter.api.Test;
 class JdbcClientsConfigTest {
 
   private Vertx vertx;
+  private DuckDbDataSource dataSource;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
     vertx = Vertx.vertx();
+    dataSource = new DuckDbDataSource("jdbc:duckdb:", "SELECT 1");
   }
 
   @AfterEach
   void tearDown() throws Exception {
     await(vertx.close());
+    dataSource.close();
   }
 
   @Test
   void givenPoolSizeTwo_whenTwoConnectionsHeldAtOnce_thenBothUseOneDatabase() throws Exception {
-    var conf = new JdbcConfig.DuckDbConfig();
-    conf.setUrl("jdbc:duckdb:");
-    conf.setPoolSize(2);
-    var pool = JdbcClientsConfig.createDuckDbPool(vertx, conf, new PoolOptions());
+    var pool = JdbcClientsConfig.createDuckDbPool(vertx, dataSource, conf(2), new PoolOptions());
 
     var first = await(pool.getConnection());
     await(first.query("CREATE TABLE t AS SELECT 42 AS v").execute());
@@ -59,6 +59,13 @@ class JdbcClientsConfigTest {
     await(first.close());
     await(second.close());
     await(pool.close());
+  }
+
+  private static JdbcConfig.DuckDbConfig conf(int poolSize) {
+    var conf = new JdbcConfig.DuckDbConfig();
+    conf.setUrl("jdbc:duckdb:");
+    conf.setPoolSize(poolSize);
+    return conf;
   }
 
   private static <T> T await(Future<T> future) throws Exception {

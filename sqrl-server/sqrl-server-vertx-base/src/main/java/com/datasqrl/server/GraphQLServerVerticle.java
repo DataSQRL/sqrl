@@ -74,6 +74,9 @@ public class GraphQLServerVerticle extends AbstractVerticle {
   private final List<AuthenticationProvider> authProviders;
   private final Optional<FlinkExecFunctionPlan> execFunctionPlan;
 
+  /** The server's DuckDB client, which all API versions share. */
+  private final Optional<SqlClient> duckDbClient;
+
   @Getter @Nullable private GraphQL graphQLEngine;
 
   @Override
@@ -111,8 +114,7 @@ public class GraphQLServerVerticle extends AbstractVerticle {
   }
 
   protected GraphQL createGraphQLEngine(SubscriptionConfigurationImpl subscriptionConfig) {
-    var jdbcConfig = new JdbcClientsConfig(vertx, config);
-    var dbClients = jdbcConfig.createClients();
+    var dbClients = new JdbcClientsConfig(vertx, config).createClients(duckDbClient);
     return createGraphQL(
         dbClients,
         subscriptionConfig,

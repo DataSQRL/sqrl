@@ -183,8 +183,8 @@ public final class DuckDbInitializer {
    * server, not with credentials the catalog hands out, hence {@code ACCESS_DELEGATION_MODE
    * 'none'}.
    *
-   * <p>{@code IF NOT EXISTS}: the server runs the init SQL once per API version, and with a file
-   * {@code url} every run opens the same database, where the first run already attached the alias.
+   * <p>{@code IF NOT EXISTS}: two data sources on one file {@code url} open the same database,
+   * where the first one already attached the alias.
    */
   private String attachStatement(IcebergCatalogConfig catalog) {
     if (StringUtils.isBlank(catalog.getAlias())) {
