@@ -32,6 +32,30 @@ Without the extensions, the catalog, the Glue region or `glue:GetCatalog`, the s
 
 An Iceberg mutation table (`/*+engine(iceberg) */ CREATE TABLE ...`) now gets the options of an `iceberg-mutation` [connector template](https://docs.datasqrl.com/docs/main/configuration.md#connector-templates-connectors) on top of `iceberg`, if the project sets one. 0.12 ignored that template. If your `package.json` sets it, check that its `catalog-table` still names the existing tables, or the deployment writes into new, empty ones.
 
+DataSQRL 0.13 no longer chooses the [conflict handling](https://docs.datasqrl.com/docs/main/configuration-engine/postgres.md#conflict-handling) of a PostgreSQL table from its table type.
+0.12 wrote `STREAM` tables with ignore and `STATE` tables with timestamp update.
+0.13 writes every table with update, so that it stores the rows that Flink computes.
+Only a `DISTINCT` table that PostgreSQL deduplicates instead of Flink keeps timestamp update: a `DISTINCT` on a `STREAM` table that is ordered by the timestamp of the stream descending, and that no other table computed in Flink and no `EXPORT` reads.
+A `sink.on-conflict.action` in the `postgres` connector template still applies to every table.
+
+The affected tables are the sinks that set `'sink.on-conflict.action'` in the `flink-sql.sql` of the 0.12 build and not in the 0.13 build.
+Rows that the 0.12 deployment stored in these tables stay as they are until Flink writes their key again:
+
+- **Tables that used timestamp update:** timestamp update skipped a row whose timestamp was older than that of the stored row, even when Flink had replaced the stored row with it. This happens, for example, for a `DISTINCT` that is not ordered by its timestamp descending, and for an outer join whose `GREATEST` timestamp goes back when the optional side stops matching. Such a table can still hold rows that Flink has replaced. Rebuild it by emptying it and processing its input again from the start.
+- **Tables that used ignore:** ignore kept the first of the rows with the same primary key. These rows differ only when the key does not identify each row, for example for a Kafka source with a changelog format such as `debezium-json`. Such a table now stores the last row of each key. Rebuild it to replace the first rows that are already stored.
+
+The tables that keep timestamp update, and every table when the connector template sets `TIMESTAMP`, set the same options in both builds, so they are not in this list.
+Their sink now handles one case differently: the 0.12 sink reduced the rows of a key in one write batch to the last one before it compared timestamps, so when two rows of a key arrived in the same batch out of timestamp order, it stored the older row and dropped the newer one.
+0.13 keeps the row with the latest timestamp of the batch.
+A row stored that way stays until a newer row of its key arrives.
+If the source of such a table can deliver the rows of a key out of timestamp order, rebuild the table the same way.
+
+After a restore from a checkpoint, Flink writes the rows since the checkpoint again.
+Timestamp update skipped the rows that are older than the stored ones, but update writes each of them, so a query can read an older version of a row until the job catches up.
+For a table that used ignore, these rows are the stored rows, so only the number of writes grows.
+
+The change only removes connector options of the sinks in the compiled Flink plan. The PostgreSQL sink keeps no state, so a savepoint restores as before, and the database schema does not change.
+
 ### Upgrading from 0.11
 
 DataSQRL 0.12.2+ computes the generated `__pk_hash` primary key column with `hash_key` instead of `hash_columns`, which 0.11 used.
