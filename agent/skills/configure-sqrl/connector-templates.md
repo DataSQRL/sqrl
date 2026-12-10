@@ -5,8 +5,6 @@ The connector templates use Flink SQL connector configuration options which are 
 
 The defaults below are the complete set DataSQRL applies. Add or overwrite **individual fields** — a template you declare is merged into the default, not substituted for it, so name only the fields you are changing.
 
-Mutation tables use only the `kafka-mutation` and `iceberg-mutation` templates, never `kafka` or `iceberg`.
-
 ```json
 {
   "connectors": {
@@ -40,17 +38,6 @@ Mutation tables use only the `kafka-mutation` and `iceberg-mutation` templates, 
       "commit.retry.min-wait-ms": "100",
       "commit.retry.max-wait-ms": "5000"
     },
-    "iceberg-mutation": {
-      "connector": "iceberg",
-      "catalog-name": "default_catalog",
-      "catalog-table": "${sqrl:table-name}",
-      "warehouse": "sqrl_iceberg_data",
-      "format-version": 2,
-      "write.distribution-mode": "hash",
-      "commit.retry.num-retries": "20",
-      "commit.retry.min-wait-ms": "100",
-      "commit.retry.max-wait-ms": "5000"
-    },
     "iceberg-maintenance": {
       "compaction.enabled": "true",
       "write.metadata.delete-after-commit.enabled": "true",
@@ -72,6 +59,21 @@ Mutation tables use only the `kafka-mutation` and `iceberg-mutation` templates, 
   }
 }
 ```
+
+## Iceberg mutation tables
+
+An Iceberg mutation table (`/*+engine(iceberg) */ CREATE TABLE ...`) uses the `iceberg` template. If the project declares an `iceberg-mutation` template, its options go on top, and the `WITH` options of the table on top of both. It has no default. Use it for what differs between mutation tables and the tables DataSQRL materializes, such as `catalog-table`:
+
+```json
+{
+  "connectors": {
+    "iceberg": { "catalog-table": "dev_${sqrl:table-id}" },
+    "iceberg-mutation": { "catalog-table": "raw_${sqrl:table-id}" }
+  }
+}
+```
+
+Keep the catalog and `warehouse` in `iceberg`: the DuckDB engine attaches only the catalog of `iceberg`, and the compiler rejects a query on a table in another catalog.
 
 ## Kafka key and value formats
 

@@ -26,9 +26,7 @@ Since Iceberg is not a standalone data system but a data format, the configurati
 }
 ```
 
-Mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`) use the separate `iceberg-mutation` connector instead. This connector is a complete template. It uses the same default settings as `iceberg`.
-
-If you change your catalog or warehouse, you must configure both connectors. See [connector templates](../configuration#connector-templates-connectors). When you upgrade from DataSQRL 0.13, see [Upgrading from 0.13](../compatibility#upgrading-from-013).
+Iceberg mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`) use this connector too, with the options of an optional `iceberg-mutation` connector on top, for example another `catalog-table`. See [connector templates](../configuration#connector-templates-connectors).
 
 ## Usage Notes
 

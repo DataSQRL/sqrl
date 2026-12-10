@@ -20,46 +20,6 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 
 ## Upgrade Notes
 
-### Upgrading from 0.13
-
-DataSQRL 0.14 uses a new [connector template](configuration#connector-templates-connectors) called `iceberg-mutation` instead of `iceberg`. This template is used to write Iceberg mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`). This includes tables that are only the target of an `EXPORT`.
-
-Both templates use the same default settings. However, if a project sets the catalog or `warehouse` (like AWS Glue, a REST catalog, or S3) in the `iceberg` template, it must also set them in `iceberg-mutation`.
-
-If you do not set them in `iceberg-mutation`, its mutation tables will be written to the default local Hadoop catalog in `sqrl_iceberg_data`. The system will not show an error. The compiler only warns that the two templates set a different catalog or warehouse. DataSQRL deletes the `sqrl_iceberg_data` directory on every compile, run and test, so the rows written to these mutation tables are lost.
-
-Snowflake (`external-volume`, `catalog-name`), Trino and Spark SQL read Iceberg tables from their own engine configuration, independent of both templates. For mutation tables to be visible in these engines, their configuration must point at the same catalog as `iceberg-mutation`.
-
-Before:
-
-```json
-{
-  "connectors": {
-    "iceberg": {
-      "warehouse": "s3://my-bucket/iceberg",
-      "catalog-impl": "org.apache.iceberg.aws.glue.GlueCatalog"
-    }
-  }
-}
-```
-
-After:
-
-```json
-{
-  "connectors": {
-    "iceberg": {
-      "warehouse": "s3://my-bucket/iceberg",
-      "catalog-impl": "org.apache.iceberg.aws.glue.GlueCatalog"
-    },
-    "iceberg-mutation": {
-      "warehouse": "s3://my-bucket/iceberg",
-      "catalog-impl": "org.apache.iceberg.aws.glue.GlueCatalog"
-    }
-  }
-}
-```
-
 ### Upgrading from 0.12
 
 DataSQRL 0.13 reads the Iceberg tables of an AWS Glue catalog, and of a REST catalog without authentication, through the catalog: the DuckDB engine attaches it when the server starts. 0.12 read each table with `iceberg_scan` from its directory under `warehouse`. See [Catalogs](configuration-engine/iceberg-query#catalogs) for which catalogs DuckDB attaches.
@@ -72,6 +32,8 @@ After the upgrade, a server that reads one of these catalogs with DuckDB needs:
 - For Glue, `glue:GetCatalog` on the catalog and `glue:GetTable` on the catalog, the database and the tables for the server's role. A database that Lake Formation governs needs more, see [Catalogs](configuration-engine/iceberg-query#catalogs).
 
 Without the extensions, the catalog, the Glue region or `glue:GetCatalog`, the server fails to start. For a Glue catalog the compiler now turns on `use-credential-chain`, and neither catalog needs `use-version-guessing` any more.
+
+An Iceberg mutation table (`/*+engine(iceberg) */ CREATE TABLE ...`) now gets the options of an `iceberg-mutation` [connector template](configuration#connector-templates-connectors) on top of `iceberg`, if the project sets one. 0.12 ignored that template. If your `package.json` sets it, check that its `catalog-table` still names the existing tables, or the deployment writes into new, empty ones.
 
 ### Upgrading from 0.11
 

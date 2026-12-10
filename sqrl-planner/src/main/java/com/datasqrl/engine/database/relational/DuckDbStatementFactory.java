@@ -175,14 +175,14 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
     checkArgument(
         tableCatalog.isEmpty() || tableCatalog.equals(attachedCatalog),
         """
-        Table '%s'%s is in another Iceberg catalog than the '%s' connector configures. The DuckDB\
+        Table '%s' is in another Iceberg catalog than the '%s' connector configures%s. The DuckDB\
          engine attaches the catalog of the connector only.""",
         table.tableName(),
+        IcebergEngineFactory.ENGINE_NAME,
         table.role() == Role.MUTATION
-            ? " (a mutation table, from the '%s-mutation' connector)"
-                .formatted(IcebergEngineFactory.ENGINE_NAME)
-            : "",
-        IcebergEngineFactory.ENGINE_NAME);
+            ? ": the '%s' connector or the table's WITH options set another catalog"
+                .formatted(IcebergEngineFactory.MUTATION_CONNECTOR_NAME)
+            : "");
 
     return tableCatalog;
   }

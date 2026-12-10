@@ -17,11 +17,6 @@
       "warehouse":"/tmp/duckdb",
       "catalog-type":"hadoop",
       "catalog-name": "mydatabase"
-    },
-    "iceberg-mutation" : {
-      "warehouse":"/tmp/duckdb",
-      "catalog-type":"hadoop",
-      "catalog-name": "mydatabase"
     }
   },
   "test-runner": {

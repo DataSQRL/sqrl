@@ -15,13 +15,11 @@
  */
 package com.datasqrl.engine.database.relational;
 
-import static com.datasqrl.config.SqrlConstants.DEFAULT_ICEBERG_WAREHOUSE_DIR;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_IMPL_KEY;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_TABLE_KEY;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_TYPE_KEY;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_GLUE_CATALOG_IMPL;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_UPSERT_ENABLED_KEY;
-import static com.datasqrl.config.SqrlConstants.ICEBERG_WAREHOUSE_KEY;
 
 import com.datasqrl.config.ConnectorConf;
 import com.datasqrl.config.ConnectorConf.Context;
@@ -32,15 +30,12 @@ import com.datasqrl.datatype.DataTypeMapping;
 import com.datasqrl.datatype.flink.iceberg.IcebergDataTypeMapper;
 import com.datasqrl.engine.database.QueryEngine;
 import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
-import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.hint.MaintenanceHint;
 import com.datasqrl.planner.hint.MaintenanceHint.MaintenanceType;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
 import jakarta.inject.Inject;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -50,35 +45,19 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
 
   private static final Pattern GLUE_TABLE_PATTERN = Pattern.compile("^[a-z0-9_]{1,255}$");
 
-  private static final String MUTATION_CONNECTOR_NAME =
-      IcebergEngineFactory.ENGINE_NAME + "-mutation";
-
-  private static final List<String> CATALOG_KEYS =
-      List.of(ICEBERG_WAREHOUSE_KEY, ICEBERG_CATALOG_IMPL_KEY, ICEBERG_CATALOG_TYPE_KEY, "uri");
-
   final Optional<ConnectorConf> maintenanceConnector;
-  final ConnectorConf mutationConnector;
-  private final ErrorCollector errors;
-  private final List<String> catalogKeysThatDiffer;
-  private boolean catalogDifferenceReported = false;
+  final Optional<ConnectorConf> mutationConnector;
 
   @Inject
-  public IcebergEngine(
-      @NonNull PackageJson json, ConnectorFactoryFactory connectorFactory, ErrorCollector errors) {
+  public IcebergEngine(@NonNull PackageJson json, ConnectorFactoryFactory connectorFactory) {
     super(
         IcebergEngineFactory.ENGINE_NAME,
         json.getEngines().getEngineConfigOrEmpty(IcebergEngineFactory.ENGINE_NAME),
         connectorFactory);
-    this.errors = errors;
     maintenanceConnector =
         connectorFactory.getOptionalConfig(IcebergEngineFactory.ENGINE_NAME + "-maintenance");
-    mutationConnector = connectorFactory.getConfig(MUTATION_CONNECTOR_NAME);
-    var icebergTemplate = connector.map(ConnectorConf::toMap).orElse(Map.of());
-    var mutationTemplate = mutationConnector.toMap();
-    catalogKeysThatDiffer =
-        CATALOG_KEYS.stream()
-            .filter(key -> !Objects.equals(icebergTemplate.get(key), mutationTemplate.get(key)))
-            .toList();
+    mutationConnector =
+        connectorFactory.getOptionalConfig(IcebergEngineFactory.MUTATION_CONNECTOR_NAME);
   }
 
   @Override
@@ -116,14 +95,20 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
         && Boolean.parseBoolean(tableBuilder.getConnectorOptions().get(ICEBERG_UPSERT_ENABLED_KEY));
   }
 
+  /**
+   * Returns the options of the {@code iceberg} connector for a table. A mutation table gets the
+   * options of the optional {@code iceberg-mutation} connector on top, so it shares the catalog and
+   * warehouse of the other tables unless that connector sets its own.
+   */
   @Override
   protected Map<String, String> getConnectorOptions(
       Context.ContextBuilder ctxBuilder, TableAnalysis tableAnalysis, Role role) {
-    var connectorOptions =
-        role == Role.MUTATION
-            ? getMutationConnectorOptions(ctxBuilder)
-            : super.getConnectorOptions(ctxBuilder, tableAnalysis);
-    var mutableOptions = new TreeMap<>(connectorOptions);
+    var mutableOptions = new TreeMap<>(super.getConnectorOptions(ctxBuilder, tableAnalysis));
+
+    if (role == Role.MUTATION) {
+      mutationConnector.ifPresent(
+          connConf -> mutableOptions.putAll(connConf.toMapWithSubstitution(ctxBuilder.build())));
+    }
 
     if (isGlueCatalog(mutableOptions)) {
       mutableOptions.compute(
@@ -157,26 +142,6 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
                                         + getName()))));
 
     return mutableOptions;
-  }
-
-  private Map<String, String> getMutationConnectorOptions(Context.ContextBuilder ctxBuilder) {
-    if (!catalogKeysThatDiffer.isEmpty() && !catalogDifferenceReported) {
-      catalogDifferenceReported = true;
-      errors.warn(
-          """
-          The '%s' and '%s' connectors set different %s. Mutation tables use only '%s', so they\
-           are written to another catalog or warehouse than the other Iceberg tables. Set\
-           the same catalog and warehouse in both connectors unless that is intended. The\
-           default warehouse '%s' of '%s' is deleted on every compile, run and test,\
-           together with the rows of the mutation tables in it.""",
-          getName(),
-          MUTATION_CONNECTOR_NAME,
-          catalogKeysThatDiffer,
-          MUTATION_CONNECTOR_NAME,
-          DEFAULT_ICEBERG_WAREHOUSE_DIR,
-          MUTATION_CONNECTOR_NAME);
-    }
-    return mutationConnector.toMapWithSubstitution(ctxBuilder.build());
   }
 
   private boolean isGlueCatalog(Map<String, String> connectorOptions) {

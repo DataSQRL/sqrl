@@ -17,6 +17,6 @@ Since Iceberg is not a standalone data system but a data format, the configurati
 }
 ```
 
-Mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`, including tables that are only the target of an `EXPORT`) use the separate `iceberg-mutation` connector instead of `iceberg`. Set the catalog and warehouse in both connectors.
+Mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`, also those that only an `EXPORT` writes into) use the `iceberg` connector too, with the options of an optional `iceberg-mutation` template on top. See [connector templates](connector-templates.md).
 
 Read [connector templates](connector-templates.md) before adjusting the Iceberg connector templates.

@@ -148,8 +148,10 @@ class DuckDbStatementFactoryTest {
             () ->
                 createQuerySql(HADOOP_CONNECTOR, GLUE_CONNECTOR, Role.MUTATION, scan(relBuilder())))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Table 'orders' (a mutation table, from the 'iceberg-mutation'")
-        .hasMessageContaining("than the 'iceberg' connector configures");
+        .hasMessageContaining(
+            "Table 'orders' is in another Iceberg catalog than the 'iceberg' connector configures:"
+                + " the 'iceberg-mutation' connector or the table's WITH options set another"
+                + " catalog");
   }
 
   @Test

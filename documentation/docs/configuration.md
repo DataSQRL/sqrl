@@ -483,22 +483,18 @@ Connector templates are used to configure how the engines in the pipeline connec
 The [default connector configuration](configuration-default) works for most local use cases without adjustments.
 Refer to the individual engine configuration for connector configuration options related to that engine.
 
-Kafka and Iceberg have a separate template for tables that the API writes to. These are called mutation tables. You create them using `CREATE TABLE` with a `kafka` or `iceberg` engine hint. These templates are `kafka-mutation` and `iceberg-mutation`.
+Mutation tables are the internal tables that you create with `CREATE TABLE` and a `kafka` or `iceberg` engine hint, also when only an `EXPORT` writes into them. The API writes only to Kafka mutation tables, and they use the `kafka-mutation` template instead of `kafka`. An Iceberg mutation table uses the `iceberg` template with the options of an optional `iceberg-mutation` template on top, so it is in the catalog and warehouse of the other Iceberg tables unless `iceberg-mutation` sets other ones. The `WITH (...)` options of a table take precedence over its templates.
 
-A mutation table only uses the mutation template. All other tables use only `kafka` or `iceberg`. This means if you change the `iceberg` template (like its catalog or `warehouse`), the change will not affect mutation tables unless you also make it in `iceberg-mutation`.
-
-When you upgrade from DataSQRL 0.13, see [Upgrading from 0.13](compatibility#upgrading-from-013).
-
-The `WITH (...)` options of a table take precedence over its template:
+For example, to give Iceberg mutation tables other names than the tables that DataSQRL materializes:
 
 ```json
 {
   "connectors": {
     "iceberg": {
-      "catalog-table": "subscriptionlike-${sqrl:table-id}"
+      "catalog-table": "dev_${sqrl:table-id}"
     },
     "iceberg-mutation": {
-      "catalog-table": "mutationLike-${sqrl:table-id}"
+      "catalog-table": "raw_${sqrl:table-id}"
     }
   }
 }
