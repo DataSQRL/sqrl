@@ -15,6 +15,12 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 
 ## Upgrade Notes
 
+### Upgrading from 0.13
+
+`/*+ maintenance(regular) */` now compacts Iceberg tables and expires their snapshots older than one day. In 0.13 it did nothing. After the upgrade, the job deletes the older snapshots of such a table and the files only they reference, so time travel reaches back one day. See [Table Maintenance](https://docs.datasqrl.com/docs/main/configuration-engine/iceberg.md#table-maintenance).
+
+A table that 0.13 or earlier created with the hint keeps `write.metadata.previous-versions-max` at 10, because Iceberg sets it only when it creates the table. On a Hadoop catalog with a checkpoint interval under about 12 seconds, its maintenance then fails with `Metadata file for version N is missing`. Raise the property on the table, for example with Flink SQL `ALTER TABLE ... SET ('write.metadata.previous-versions-max' = '100')` in an Iceberg catalog.
+
 ### Upgrading from 0.12
 
 DataSQRL 0.13 reads the Iceberg tables of an AWS Glue catalog, and of a REST catalog without authentication, through the catalog: the DuckDB engine attaches it when the server starts. 0.12 read each table with `iceberg_scan` from its directory under `warehouse`. See [Catalogs](https://docs.datasqrl.com/docs/main/configuration-engine/iceberg-query.md#catalogs) for which catalogs DuckDB attaches.
