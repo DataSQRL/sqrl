@@ -32,6 +32,7 @@ import com.datasqrl.engine.pipeline.ExecutionStage;
 import com.datasqrl.io.tables.TableType;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.dag.plan.MaterializationStagePlan;
+import com.datasqrl.planner.hint.PlannerHints;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
 import com.datasqrl.server.jdbc.DatabaseType;
 import com.google.common.base.Preconditions;
@@ -105,9 +106,12 @@ public abstract class AbstractJDBCTableFormatEngine extends AbstractJDBCEngine
       FlinkTableBuilder tableBuilder,
       RelDataType relDataType,
       MutationSettings settings) {
+    // The table gets the maintenance hint only: with the other hints of the CREATE TABLE the
+    // statement factory would also partition it and give it a TTL
     var tableAnalysis =
         TableAnalysis.buildPlaceholder()
             .type(tableBuilder.getPrimaryKey().isPresent() ? TableType.STATE : TableType.STREAM)
+            .hints(PlannerHints.of(settings.maintenance().stream().toList()))
             .build();
     return createTable(
         stage,

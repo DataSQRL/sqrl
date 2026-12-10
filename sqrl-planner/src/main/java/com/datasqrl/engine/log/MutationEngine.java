@@ -18,6 +18,7 @@ package com.datasqrl.engine.log;
 import com.datasqrl.engine.ExecutionEngine;
 import com.datasqrl.engine.database.EngineCreateTable;
 import com.datasqrl.engine.pipeline.ExecutionStage;
+import com.datasqrl.planner.hint.MaintenanceHint;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
 import com.datasqrl.planner.tags.TableTags;
 import com.datasqrl.server.MutationInsertType;
@@ -64,9 +65,13 @@ public interface MutationEngine extends ExecutionEngine {
    * The settings of a mutation table that the planner derives from the script.
    *
    * @param ttl how long records are retained, or empty if not limited
+   * @param maintenance the {@code maintenance} hint of the table, or empty if it has none
    * @param standaloneInclude the namespace of the standalone included project that defines the
    *     table and owns it, or empty if the project owns the table
    */
   record MutationSettings(
-      MutationInsertType insertType, Optional<Duration> ttl, Optional<String> standaloneInclude) {}
+      MutationInsertType insertType,
+      Optional<Duration> ttl,
+      Optional<MaintenanceHint> maintenance,
+      Optional<String> standaloneInclude) {}
 }
