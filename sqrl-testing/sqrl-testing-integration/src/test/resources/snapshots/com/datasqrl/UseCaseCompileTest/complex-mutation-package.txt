@@ -161,9 +161,14 @@ WITH (
   'commit.retry.min-wait-ms' = '100',
   'commit.retry.num-retries' = '20',
   'connector' = 'iceberg',
+  'flink-maintenance.expire-snapshots.enabled' = 'true',
+  'flink-maintenance.expire-snapshots.max-snapshot-age-seconds' = '86400',
+  'flink-maintenance.rewrite.enabled' = 'true',
   'format-version' = '2',
   'warehouse' = '/tmp/duckdb',
-  'write.distribution-mode' = 'none'
+  'write.distribution-mode' = 'none',
+  'write.metadata.delete-after-commit.enabled' = 'true',
+  'write.metadata.previous-versions-max' = '100'
 );
 CREATE TABLE `LatestTokens_1` (
   `userid` INTEGER NOT NULL,
@@ -179,14 +184,15 @@ WITH (
   'commit.retry.max-wait-ms' = '5000',
   'commit.retry.min-wait-ms' = '100',
   'commit.retry.num-retries' = '20',
-  'compaction.enabled' = 'true',
   'connector' = 'iceberg',
+  'flink-maintenance.expire-snapshots.enabled' = 'true',
+  'flink-maintenance.expire-snapshots.max-snapshot-age-seconds' = '86400',
+  'flink-maintenance.rewrite.enabled' = 'true',
   'format-version' = '2',
-  'history.expire.max-snapshot-age-ms' = '86400000',
   'warehouse' = '/tmp/duckdb',
   'write.distribution-mode' = 'hash',
   'write.metadata.delete-after-commit.enabled' = 'true',
-  'write.metadata.previous-versions-max' = '10',
+  'write.metadata.previous-versions-max' = '100',
   'write.upsert.enabled' = 'true'
 );
 EXECUTE STATEMENT SET BEGIN

@@ -72,6 +72,7 @@ import com.datasqrl.planner.dag.plan.MutationTable;
 import com.datasqrl.planner.hint.CacheHint;
 import com.datasqrl.planner.hint.EngineHint;
 import com.datasqrl.planner.hint.HintsAndDoc;
+import com.datasqrl.planner.hint.MaintenanceHint;
 import com.datasqrl.planner.hint.MutationInsertHint;
 import com.datasqrl.planner.hint.NoQueryHint;
 import com.datasqrl.planner.hint.PlannerHints;
@@ -1354,6 +1355,7 @@ public class SqlScriptPlanner {
                   new MutationSettings(
                       insertType,
                       hintsAndDoc.hints().getHint(TtlHint.class).flatMap(TtlHint::getTtl),
+                      hintsAndDoc.hints().getHint(MaintenanceHint.class),
                       standaloneInclude)));
           mutationBuilder.name(Name.system(origTableName));
           mutationBuilder.insertType(insertType);

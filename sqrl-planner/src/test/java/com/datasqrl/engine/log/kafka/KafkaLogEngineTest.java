@@ -401,7 +401,8 @@ class KafkaLogEngineTest {
             "Reading",
             tableBuilder,
             null,
-            new MutationSettings(MutationInsertType.SINGLE, Optional.empty(), standaloneInclude));
+            new MutationSettings(
+                MutationInsertType.SINGLE, Optional.empty(), Optional.empty(), standaloneInclude));
   }
 
   private void createMutationWithTopic(String mutationTopicName) {
@@ -430,7 +431,8 @@ class KafkaLogEngineTest {
         mutationTopicName,
         tableBuilder,
         null,
-        new MutationSettings(MutationInsertType.SINGLE, Optional.empty(), standaloneInclude));
+        new MutationSettings(
+            MutationInsertType.SINGLE, Optional.empty(), Optional.empty(), standaloneInclude));
   }
 
   private KafkaLogEngine.Table createIncludedTable(

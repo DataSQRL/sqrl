@@ -47,6 +47,11 @@ public class PlannerHints {
     return new PlannerHints(hints);
   }
 
+  /** The hints of a table that has no comments of its own, e.g. the table of a mutation. */
+  public static PlannerHints of(List<? extends PlannerHint> hints) {
+    return new PlannerHints(List.copyOf(hints));
+  }
+
   public Optional<ColumnNamesHint> getQueryByHint() {
     var queryBy = hints.stream().filter(QueryByHint.class::isInstance).toList();
     if (queryBy.size() > 1) {
