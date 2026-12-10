@@ -1,0 +1,8 @@
+IMPORT ecommerceTs.customer;
+IMPORT functions.DuplicateStringFunction;
+
+-- A query function runs in Postgres, which cannot run a Java table function
+CustomerEmailCopies(id BIGINT NOT NULL) :=
+    SELECT c.customerid, d.email FROM Customer c
+    LEFT JOIN LATERAL TABLE(DuplicateStringFunction(c.email)) AS d(email) ON TRUE
+    WHERE c.customerid = :id;

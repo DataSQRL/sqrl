@@ -1,0 +1,10 @@
+IMPORT sources.events;
+IMPORT functions.EchoFunction;
+IMPORT functions.TestFunction;
+
+/*+primary_key(workflow_id) */
+_Decisions := SELECT * FROM EchoFunction(input => TABLE Events PARTITION BY workflow_id);
+
+-- A test table runs in Postgres, which cannot run a Java function
+/*+test */
+DecisionsTest := SELECT workflow_id, TestFunction(echo) AS checked FROM _Decisions ORDER BY workflow_id;

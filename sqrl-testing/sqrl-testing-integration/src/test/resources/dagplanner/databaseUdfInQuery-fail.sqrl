@@ -1,0 +1,6 @@
+IMPORT ecommerceTs.customer;
+IMPORT functions.TestFunction;
+
+-- A query function runs in Postgres, which cannot run a Java function
+CustomerTested(id BIGINT NOT NULL) :=
+    SELECT customerid, TestFunction(email) AS tested FROM Customer WHERE customerid = :id;

@@ -498,6 +498,7 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
       }
     } else if (call.getOperator() instanceof BridgingSqlFunction function
         && function.getDefinition().getKind() == FunctionKind.PROCESS_TABLE) {
+      capabilityAnalysis.analyzeFunctionCalls(List.of(call));
       // PTFs carry TABLE arguments as relational inputs that form DAG dependencies.
       var inputs = getInputAnalyses(functionScan);
       return setProcessResult(
@@ -507,7 +508,8 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
                       functionScan, inputs.stream().map(RelNodeAnalysis::getRelNode).toList()))
               .build());
     }
-    // Generic table function call
+    // Generic table function call, such as a Java table function in LATERAL TABLE(...)
+    capabilityAnalysis.analyzeFunctionCalls(List.of(call));
     return setProcessResult(RelNodeAnalysis.builder().relNode(functionScan).build());
   }
 

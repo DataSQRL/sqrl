@@ -1,0 +1,7 @@
+IMPORT sources.events;
+IMPORT functions.EchoFunction;
+
+-- A test table runs in Postgres, which cannot run a Java process table function
+/*+test */
+DecisionsTest := SELECT * FROM EchoFunction(input => TABLE Events PARTITION BY workflow_id)
+                 ORDER BY workflow_id;
