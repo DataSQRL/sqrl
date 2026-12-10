@@ -1,0 +1,18 @@
+IMPORT ecommerceTs.customer;
+IMPORT ecommerceTs.orders;
+IMPORT functions.TestFunction;
+IMPORT functions.DuplicateStringFunction;
+
+-- The planner computes this join in Postgres
+OrderCustomer := SELECT o.id, c.name, o.customerid FROM Orders o JOIN Customer c ON o.customerid = c.customerid;
+
+-- Postgres cannot run a Java function, so Flink computes the same join when it calls one
+OrderCustomerTested := SELECT o.id, c.name, TestFunction(c.name) AS tested
+    FROM Orders o JOIN Customer c ON o.customerid = c.customerid;
+
+-- The same holds for a Java table function
+OrderCustomerNames := SELECT o.id, n.name FROM Orders o JOIN Customer c ON o.customerid = c.customerid
+    LEFT JOIN LATERAL TABLE(DuplicateStringFunction(c.name)) AS n(name) ON TRUE;
+
+-- A query function reads the column that Flink computed
+OrderTested(id BIGINT NOT NULL) := SELECT id, tested FROM OrderCustomerTested WHERE id = :id;

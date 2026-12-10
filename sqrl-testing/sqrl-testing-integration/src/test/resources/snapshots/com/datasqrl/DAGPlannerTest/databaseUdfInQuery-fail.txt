@@ -1,0 +1,10 @@
+[NOTICE] This table does not propagate the source row time columns: default_catalog.default_database.Customer[timestamp]
+in script:databaseUdfInQuery-fail.sqrl [5:1]:
+
+-- A query function runs in Postgres, which cannot run a Java function
+CustomerTested(id BIGINT NOT NULL) :=
+^
+
+[FATAL] Could not find execution stage for [function default_catalog.default_database.CustomerTested]. Stage analysis below.
+function default_catalog.default_database.CustomerTested - postgres: Stage [postgres] does not support capabilities: [TestFunction (function)]
+

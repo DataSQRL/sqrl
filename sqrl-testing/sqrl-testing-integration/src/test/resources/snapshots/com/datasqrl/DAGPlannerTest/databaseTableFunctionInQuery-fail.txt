@@ -1,0 +1,10 @@
+[NOTICE] This table does not propagate the source row time columns: default_catalog.default_database.Customer[timestamp]
+in script:databaseTableFunctionInQuery-fail.sqrl [5:1]:
+
+-- A query function runs in Postgres, which cannot run a Java table function
+CustomerEmailCopies(id BIGINT NOT NULL) :=
+^
+
+[FATAL] Could not find execution stage for [function default_catalog.default_database.CustomerEmailCopies]. Stage analysis below.
+function default_catalog.default_database.CustomerEmailCopies - postgres: Stage [postgres] does not support capabilities: [DuplicateStringFunction (function)]
+

@@ -38,6 +38,7 @@ SELECT * FROM Customer
 - Snapshot results must have deterministic order (use `ORDER BY`)
 - Only select predictable columns and exclude non-deterministic ones (e.g. columns computed via `RAND()` or `NOW()`)
 - Table tests do not include relationships
+- A table test runs in Postgres, so it can call only functions that Postgres runs, and no UDF. Call such a function in a table without the `test` hint, and select its result column in the test. Otherwise the `test` command fails with `Could not find execution stage for [table ...]` (see "Where a table runs" in the `/implement-sqrl` skill).
 - Every column in `ORDER BY` must also appear in `SELECT`. To sort by a column without including it in snapshot output, alias it with a `_` prefix: `event_time AS _event_time`. Omitting an ORDER BY column from SELECT causes: `All sort columns must be part of the SELECT clause for table definitions, missing: [col]`.
 
 ## API Tests
