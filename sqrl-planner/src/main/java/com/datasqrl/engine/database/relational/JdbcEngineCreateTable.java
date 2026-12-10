@@ -62,11 +62,6 @@ public record JdbcEngineCreateTable(
     MATERIALIZATION
   }
 
-  public JdbcEngineCreateTable withRole(Role role) {
-    return new JdbcEngineCreateTable(
-        tableName, logicalName, role, table, datatype, tableAnalysis, tags);
-  }
-
   @Override
   public MutationCreateTable withValueType(RelDataType inputValueType) {
     return new JdbcEngineCreateTable(

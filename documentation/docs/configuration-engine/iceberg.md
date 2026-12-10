@@ -26,6 +26,8 @@ Since Iceberg is not a standalone data system but a data format, the configurati
 }
 ```
 
+Iceberg mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`) use this connector too, with the options of an optional `iceberg-mutation` connector on top, for example another `catalog-table`. See [connector templates](../configuration#connector-templates-connectors).
+
 ## Usage Notes
 
 - Iceberg serves as a storage format, not a query engine

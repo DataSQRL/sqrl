@@ -7,6 +7,9 @@
   "connectors": {
     "iceberg": {
       "catalog-table": "dev_${sqrl:table-id}"
+    },
+    "iceberg-mutation": {
+      "catalog-table": "mutation_${sqrl:table-id}"
     }
   }
 }

@@ -60,6 +60,21 @@ The defaults below are the complete set DataSQRL applies. Add or overwrite **ind
 }
 ```
 
+## Iceberg mutation tables
+
+An Iceberg mutation table (`/*+engine(iceberg) */ CREATE TABLE ...`) uses the `iceberg` template. If the project declares an `iceberg-mutation` template, its options go on top, and the `WITH` options of the table on top of both. It has no default. Use it for what differs between mutation tables and the tables DataSQRL materializes, such as `catalog-table`:
+
+```json
+{
+  "connectors": {
+    "iceberg": { "catalog-table": "dev_${sqrl:table-id}" },
+    "iceberg-mutation": { "catalog-table": "raw_${sqrl:table-id}" }
+  }
+}
+```
+
+Keep the catalog and `warehouse` in `iceberg`: the DuckDB engine attaches only the catalog of `iceberg`, and the compiler rejects a query on a table in another catalog.
+
 ## Kafka key and value formats
 
 The `kafka` and `kafka-mutation` templates set one `format` for the message key and value. For separate formats, add `key.format` and/or `value.format` to the template, or to the `WITH` options of an internal table:
