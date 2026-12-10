@@ -108,16 +108,16 @@ Row count:   ~1e8
 Schema:
  - customerid: BIGINT NOT NULL
  - email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
- - dots: INTEGER
+ - quoted_email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
 Inputs:
  - default_catalog.default_database.Customer
 Annotations:
  - stream-root: Customer
 Plan:
-LogicalProject(customerid=[$0], email=[$1], dots=[REGEXP_COUNT($1, '\.')])
+LogicalProject(customerid=[$0], email=[$1], quoted_email=[JSON_QUOTE($1)])
   LogicalTableScan(table=[[default_catalog, default_database, Customer]])
 SQL:
-CREATE VIEW `CustomerEmail` AS  SELECT customerid, email, REGEXP_COUNT(email, '\.') AS dots FROM Customer;
+CREATE VIEW `CustomerEmail` AS  SELECT customerid, email, JSON_QUOTE(email) AS quoted_email FROM Customer;
 --- physical ---
 Table CustomerEmail_2 (postgres):
  - primary key: __pk_hash (generated hash key)
@@ -230,7 +230,7 @@ WITH (
 );
 CREATE VIEW `CustomerEmail`
 AS
-SELECT `customerid`, `email`, `REGEXP_COUNT`(`email`, '\.') AS `dots`
+SELECT `customerid`, `email`, `JSON_QUOTE`(`email`) AS `quoted_email`
 FROM `Customer`;
 CREATE VIEW `CustomerScore`
 AS
@@ -256,7 +256,7 @@ WITH (
 CREATE TABLE `CustomerEmail_2` (
   `customerid` BIGINT NOT NULL,
   `email` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
-  `dots` INTEGER,
+  `quoted_email` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
   PRIMARY KEY (`__pk_hash`) NOT ENFORCED
 )
@@ -291,7 +291,7 @@ SELECT *
 FROM `default_catalog`.`default_database`.`Customer`
 ;
 INSERT INTO `default_catalog`.`default_database`.`CustomerEmail_2`
-SELECT `customerid`, `email`, `dots`, `hash_key`(`customerid`, `email`, `dots`) AS `__pk_hash`
+SELECT `customerid`, `email`, `quoted_email`, `hash_key`(`customerid`, `email`, `quoted_email`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`CustomerEmail`
 ON CONFLICT DO DEDUPLICATE
 ;
@@ -354,7 +354,7 @@ END
     {
       "name" : "CustomerEmail_2",
       "type" : "TABLE",
-      "sql" : "CREATE TABLE IF NOT EXISTS \"CustomerEmail_2\" (\"customerid\" BIGINT NOT NULL, \"email\" TEXT NOT NULL, \"dots\" INTEGER, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"CustomerEmail_2\" (\"customerid\" BIGINT NOT NULL, \"email\" TEXT NOT NULL, \"quoted_email\" TEXT NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
       "fields" : [
         {
           "name" : "customerid",
@@ -367,9 +367,9 @@ END
           "nullable" : false
         },
         {
-          "name" : "dots",
-          "type" : "INTEGER",
-          "nullable" : true
+          "name" : "quoted_email",
+          "type" : "TEXT",
+          "nullable" : false
         },
         {
           "name" : "__pk_hash",
@@ -461,7 +461,7 @@ END
     {
       "name" : "CustomerEmail",
       "type" : "VIEW",
-      "sql" : "CREATE OR REPLACE VIEW \"CustomerEmail\"(\"customerid\", \"email\", \"dots\") AS SELECT \"customerid\", \"email\", \"dots\"\nFROM \"CustomerEmail_2\"",
+      "sql" : "CREATE OR REPLACE VIEW \"CustomerEmail\"(\"customerid\", \"email\", \"quoted_email\") AS SELECT \"customerid\", \"email\", \"quoted_email\"\nFROM \"CustomerEmail_2\"",
       "fields" : [
         {
           "name" : "customerid",
@@ -474,9 +474,9 @@ END
           "nullable" : false
         },
         {
-          "name" : "dots",
-          "type" : "INTEGER",
-          "nullable" : true
+          "name" : "quoted_email",
+          "type" : "TEXT",
+          "nullable" : false
         }
       ],
       "referencedTables" : [
@@ -568,7 +568,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"customerid\", \"email\", \"dots\"\nFROM \"CustomerEmail_2\"",
+              "sql" : "SELECT \"customerid\", \"email\", \"quoted_email\"\nFROM \"CustomerEmail_2\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -692,7 +692,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"customerid\", TRANSLATE(\"email\", '.', '_') AS \"email\"\nFROM (SELECT \"customerid\", \"email\", \"dots\"\n  FROM \"CustomerEmail_2\") AS \"t\"\nWHERE TRANSLATE(\"email\", '.', '_') = $1",
+              "sql" : "SELECT \"customerid\", TRANSLATE(\"email\", '.', '_') AS \"email\"\nFROM (SELECT \"customerid\", \"email\", \"quoted_email\"\n  FROM \"CustomerEmail_2\") AS \"t\"\nWHERE TRANSLATE(\"email\", '.', '_') = $1",
               "parameters" : [
                 {
                   "type" : "arg",
@@ -882,7 +882,7 @@ END
             }
           },
           "apiQuery" : {
-            "query" : "query CustomerEmail($limit: Int = 10, $offset: Int = 0) {\nCustomerEmail(limit: $limit, offset: $offset) {\ncustomerid\nemail\ndots\n}\n\n}",
+            "query" : "query CustomerEmail($limit: Int = 10, $offset: Int = 0) {\nCustomerEmail(limit: $limit, offset: $offset) {\ncustomerid\nemail\nquoted_email\n}\n\n}",
             "queryName" : "CustomerEmail",
             "operationType" : "QUERY"
           },
@@ -901,8 +901,8 @@ END
                 "email" : {
                   "type" : "string"
                 },
-                "dots" : {
-                  "type" : "integer"
+                "quoted_email" : {
+                  "type" : "string"
                 }
               }
             }
@@ -1215,7 +1215,7 @@ END
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerByHex {\n  customerid: Long!\n}\n\ntype CustomerByRoundedScore {\n  customerid: Long!\n}\n\ntype CustomerByTranslatedEmail {\n  customerid: Long!\n  email: String!\n}\n\ntype CustomerEmail {\n  customerid: Long!\n  email: String!\n  dots: Int\n}\n\ntype CustomerGreeting {\n  customerid: Long!\n  greeting: String!\n}\n\ntype CustomerScore {\n  customerid: Long!\n  name: String!\n  score: Float!\n}\n\ntype CustomerScoreAbove {\n  customerid: Long!\n  other: Long!\n}\n\ntype CustomerWithoutHexName {\n  customerid: Long!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerEmail(limit: Int = 10, offset: Int = 0): [CustomerEmail!]\n  CustomerScore(limit: Int = 10, offset: Int = 0): [CustomerScore!]\n  CustomerByHex(hex: String!, limit: Int = 10, offset: Int = 0): [CustomerByHex!]\n  CustomerByRoundedScore(score: Float!, limit: Int = 10, offset: Int = 0): [CustomerByRoundedScore!]\n  CustomerByTranslatedEmail(email: String!, limit: Int = 10, offset: Int = 0): [CustomerByTranslatedEmail!]\n  CustomerGreeting(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerGreeting!]\n  CustomerScoreAbove(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerScoreAbove!]\n  CustomerWithoutHexName(everyone: Boolean!, limit: Int = 10, offset: Int = 0): [CustomerWithoutHexName!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\ntype CustomerByHex {\n  customerid: Long!\n}\n\ntype CustomerByRoundedScore {\n  customerid: Long!\n}\n\ntype CustomerByTranslatedEmail {\n  customerid: Long!\n  email: String!\n}\n\ntype CustomerEmail {\n  customerid: Long!\n  email: String!\n  quoted_email: String!\n}\n\ntype CustomerGreeting {\n  customerid: Long!\n  greeting: String!\n}\n\ntype CustomerScore {\n  customerid: Long!\n  name: String!\n  score: Float!\n}\n\ntype CustomerScoreAbove {\n  customerid: Long!\n  other: Long!\n}\n\ntype CustomerWithoutHexName {\n  customerid: Long!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  CustomerEmail(limit: Int = 10, offset: Int = 0): [CustomerEmail!]\n  CustomerScore(limit: Int = 10, offset: Int = 0): [CustomerScore!]\n  CustomerByHex(hex: String!, limit: Int = 10, offset: Int = 0): [CustomerByHex!]\n  CustomerByRoundedScore(score: Float!, limit: Int = 10, offset: Int = 0): [CustomerByRoundedScore!]\n  CustomerByTranslatedEmail(email: String!, limit: Int = 10, offset: Int = 0): [CustomerByTranslatedEmail!]\n  CustomerGreeting(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerGreeting!]\n  CustomerScoreAbove(id: Long!, limit: Int = 10, offset: Int = 0): [CustomerScoreAbove!]\n  CustomerWithoutHexName(everyone: Boolean!, limit: Int = 10, offset: Int = 0): [CustomerWithoutHexName!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

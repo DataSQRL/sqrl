@@ -81,6 +81,7 @@
       "timestampdiff_month_example" : 3,
       "timestampdiff_quarter_example" : 3,
       "timestampdiff_year_example" : 3,
+      "timestamp_ltz_literal_example" : "2024-01-02T03:04:05.000Z",
       "convert_tz_example" : "2024-01-01 19:04:05",
       "unix_timestamp_now_example" : true,
       "to_timestamp_example" : "2024-01-02T00:00:00.000Z",

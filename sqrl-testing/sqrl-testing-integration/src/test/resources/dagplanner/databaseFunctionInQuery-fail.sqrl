@@ -1,5 +1,5 @@
 IMPORT ecommerceTs.customer;
 
--- A query function runs in Postgres, which has no translation for REGEXP_COUNT
-CustomerByEmailDots(dots BIGINT NOT NULL) :=
-    SELECT customerid, email FROM Customer WHERE REGEXP_COUNT(email, '\.') = :dots;
+-- A query function runs in Postgres, which has no translation for JSON_QUOTE
+CustomerByQuotedEmail(quoted STRING NOT NULL) :=
+    SELECT customerid, email FROM Customer WHERE JSON_QUOTE(email) = :quoted;

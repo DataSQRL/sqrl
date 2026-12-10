@@ -44,7 +44,7 @@ import org.apache.commons.lang3.StringUtils;
 @Slf4j
 public class OsProcessManager {
 
-  private static final String DEFAULT_POSTGRES_VERSION = "17";
+  private static final String DEFAULT_POSTGRES_VERSION = "18";
   private static final int SERVICE_TIMEOUT_IN_SEC = 15;
 
   private static final String POSTGRES_DATA_PATH = "/data/postgres";
