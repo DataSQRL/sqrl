@@ -25,15 +25,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.Test;
 
 /**
- * Compares the Flink and the Postgres results of the function-translation use case, which
- * FullUseCaseIT snapshots. A column that differs, unless it's an accepted difference, means the
- * Postgres translation of a function doesn't compute what Flink does.
+ * Compares the Flink results of the function-translation use case, which FullUseCaseIT snapshots,
+ * with the Postgres and the DuckDB results. A column that differs, unless it's an accepted
+ * difference, means the translation of a function doesn't compute what Flink does.
  */
 class FunctionTranslationConsistencyTest {
 
@@ -50,6 +51,12 @@ class FunctionTranslationConsistencyTest {
           "The stdlib function split reads the delimiter as a Java regular expression, while"
               + " Postgres splits on the delimiter itself");
 
+  /**
+   * The tests whose aliases compute the same expression in the DuckDB script as in the Flink
+   * script. In its other tests the DuckDB script calls the functions with other arguments.
+   */
+  private static final Set<String> DUCKDB_TESTS = Set.of("DecimalDigitsTest");
+
   private final ObjectMapper mapper = new ObjectMapper();
 
   @Test
@@ -57,39 +64,63 @@ class FunctionTranslationConsistencyTest {
     var flinkSnapshots = snapshots(USE_CASE.resolve("flink"));
     var postgresSnapshots = snapshots(USE_CASE.resolve("postgres"));
 
+    var differences = differences(flinkSnapshots, postgresSnapshots, "Postgres");
+
+    assertThat(differences)
+        .as("Columns whose Postgres result differs from Flink's")
+        .containsOnlyKeys(ACCEPTED_DIFFERENCES.keySet());
+  }
+
+  @Test
+  void givenFlinkAndDuckDbSnapshots_whenComparedByColumn_thenNoDifferenceRemains() {
+    var flinkSnapshots = snapshots(USE_CASE.resolve("flink"));
+    var duckDbSnapshots = snapshots(USE_CASE.resolve("duckdb"));
+    duckDbSnapshots.keySet().retainAll(DUCKDB_TESTS);
+    assertThat(duckDbSnapshots).containsOnlyKeys(DUCKDB_TESTS);
+
+    var differences = differences(flinkSnapshots, duckDbSnapshots, "DuckDB");
+
+    assertThat(differences).as("Columns whose DuckDB result differs from Flink's").isEmpty();
+  }
+
+  /**
+   * @return the columns that both engines have and whose values differ, by test and column name
+   */
+  private static Map<String, String> differences(
+      Map<String, List<JsonNode>> flinkSnapshots,
+      Map<String, List<JsonNode>> otherSnapshots,
+      String otherEngine) {
     var differences = new TreeMap<String, String>();
     var comparedColumns = 0;
     for (var test : flinkSnapshots.keySet()) {
-      if (!postgresSnapshots.containsKey(test)) {
+      if (!otherSnapshots.containsKey(test)) {
         continue;
       }
       var flinkRows = flinkSnapshots.get(test);
-      var postgresRows = postgresSnapshots.get(test);
-      assertThat(postgresRows).as("Rows of %s", test).hasSameSizeAs(flinkRows);
+      var otherRows = otherSnapshots.get(test);
+      assertThat(otherRows).as("Rows of %s", test).hasSameSizeAs(flinkRows);
 
       for (var i = 0; i < flinkRows.size(); i++) {
         var flinkRow = flinkRows.get(i);
-        var postgresRow = postgresRows.get(i);
+        var otherRow = otherRows.get(i);
         for (var column : (Iterable<String>) flinkRow::fieldNames) {
-          if (!postgresRow.has(column)) {
+          if (!otherRow.has(column)) {
             continue;
           }
           comparedColumns++;
           var flinkValue = flinkRow.get(column);
-          var postgresValue = postgresRow.get(column);
-          if (!flinkValue.equals(
-              FunctionTranslationConsistencyTest::compareValues, postgresValue)) {
+          var otherValue = otherRow.get(column);
+          if (!flinkValue.equals(FunctionTranslationConsistencyTest::compareValues, otherValue)) {
             differences.put(
-                test + "." + column, "Flink: " + flinkValue + ", Postgres: " + postgresValue);
+                test + "." + column,
+                "Flink: " + flinkValue + ", " + otherEngine + ": " + otherValue);
           }
         }
       }
     }
-
     assertThat(comparedColumns).isPositive();
-    assertThat(differences)
-        .as("Columns whose Postgres result differs from Flink's")
-        .containsOnlyKeys(ACCEPTED_DIFFERENCES.keySet());
+
+    return differences;
   }
 
   /** Compares numbers by value, so 3 equals 3.0. */

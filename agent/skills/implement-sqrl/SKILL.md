@@ -634,6 +634,8 @@ Some functions run in Postgres only with some arguments. With another argument, 
 
 Postgres reads the regex of `REGEXP`, `REGEXP_EXTRACT`, `REGEXP_EXTRACT_ALL` and `REGEXP_REPLACE` as a Postgres regular expression, not as a Java one, and the compiler does not convert it: `\b` is a backspace (Postgres writes a word boundary as `\y`), `\p{L}` is an error, and `a|ab` matches `ab`, not `a`. If the regex relies on Java's behavior, compute the function in a table with `/*+engine(flink) */`. Postgres does not run `REGEXP_COUNT`, `REGEXP_INSTR` and `REGEXP_SUBSTR`.
 
+DuckDB runs `ROUND` and `TRUNCATE` of a `DECIMAL` to digits from a column, but fails the whole query when a rounded value needs more integer digits than the `DECIMAL` type of the value has, also inside a `CAST` to a wider type: `ROUND(amount, 0)` of 9999999.999 in a `DECIMAL(10, 3)` raises `Conversion Error: Casting value "10000000" to type DECIMAL(10,3) failed`. If the data can round up to the next power of ten, cast the value to a `DECIMAL` with one more integer digit before the call, such as `ROUND(CAST(amount AS DECIMAL(11, 3)), digits)`.
+
 A table definition accepts only an enabled engine that can compute a table:
 
 | Engine     | Engine type |

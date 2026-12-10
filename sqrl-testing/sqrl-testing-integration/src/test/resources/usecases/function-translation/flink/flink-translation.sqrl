@@ -197,8 +197,32 @@ ArrayFunctions := SELECT
                     ARRAY_AGG(val)                            AS arrayagg_example
                   FROM _ArrayData;
 
+_DecimalDigitsData := SELECT * FROM (VALUES
+    (1, CAST(1.005 AS DECIMAL(10, 3)),    2),                 -- a tie
+    (2, CAST(-2.675 AS DECIMAL(10, 3)),   2),                 -- a negative tie
+    (3, CAST(1250 AS DECIMAL(10, 3)),     -2),                -- a tie left of the decimal point
+    (4, CAST(1234.567 AS DECIMAL(10, 3)), 0),
+    (5, CAST(1234.567 AS DECIMAL(10, 3)), -2),
+    (6, CAST(1234.567 AS DECIMAL(10, 3)), 5),                 -- more than the scale
+    (7, CAST(1234.567 AS DECIMAL(10, 3)), -8),                -- fewer than the integer digits
+    (8, CAST(1234.567 AS DECIMAL(10, 3)), CAST(NULL AS INT)),
+    (9, CAST(NULL AS DECIMAL(10, 3)),     1)) AS t(id, amount, digits);
+
+-- ROUND and TRUNCATE take the digits from a column. Flink computes the value with the scale of the digits but
+-- declares the scale of amount, so an uncast ROUND(1.005, 2) is read as 0.101 once the row is serialized.
+-- The cast to another type reads the value before that.
+/*+primary_key(id) */
+DecimalDigits := SELECT
+    id,
+    CAST(ROUND(amount, digits) AS DECIMAL(12, 3))    AS round_digits_example,
+    CAST(TRUNCATE(amount, digits) AS DECIMAL(12, 3)) AS truncate_digits_example
+FROM _DecimalDigitsData;
+
 /*+test */
 FunctionCallsTest := SELECT * FROM FunctionCalls;
+
+/*+test */
+DecimalDigitsTest := SELECT * FROM DecimalDigits ORDER BY id ASC;
 
 /*+test */
 ArrayFunctionsTest := SELECT * FROM ArrayFunctions;

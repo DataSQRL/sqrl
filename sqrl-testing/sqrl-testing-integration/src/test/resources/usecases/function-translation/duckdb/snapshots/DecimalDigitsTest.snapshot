@@ -1,0 +1,59 @@
+{
+  "data" : {
+    "DecimalDigitsTest" : [ {
+      "id" : 1,
+      "round_digits_example" : 1.01,
+      "truncate_digits_example" : 1.0,
+      "round_digits_uncast_example" : 1.01,
+      "truncate_digits_uncast_example" : 1.0
+    }, {
+      "id" : 2,
+      "round_digits_example" : -2.68,
+      "truncate_digits_example" : -2.67,
+      "round_digits_uncast_example" : -2.68,
+      "truncate_digits_uncast_example" : -2.67
+    }, {
+      "id" : 3,
+      "round_digits_example" : 1300.0,
+      "truncate_digits_example" : 1200.0,
+      "round_digits_uncast_example" : 1300.0,
+      "truncate_digits_uncast_example" : 1200.0
+    }, {
+      "id" : 4,
+      "round_digits_example" : 1235.0,
+      "truncate_digits_example" : 1234.0,
+      "round_digits_uncast_example" : 1235.0,
+      "truncate_digits_uncast_example" : 1234.0
+    }, {
+      "id" : 5,
+      "round_digits_example" : 1200.0,
+      "truncate_digits_example" : 1200.0,
+      "round_digits_uncast_example" : 1200.0,
+      "truncate_digits_uncast_example" : 1200.0
+    }, {
+      "id" : 6,
+      "round_digits_example" : 1234.567,
+      "truncate_digits_example" : 1234.567,
+      "round_digits_uncast_example" : 1234.567,
+      "truncate_digits_uncast_example" : 1234.567
+    }, {
+      "id" : 7,
+      "round_digits_example" : 0.0,
+      "truncate_digits_example" : 0.0,
+      "round_digits_uncast_example" : 0.0,
+      "truncate_digits_uncast_example" : 0.0
+    }, {
+      "id" : 8,
+      "round_digits_example" : null,
+      "truncate_digits_example" : null,
+      "round_digits_uncast_example" : null,
+      "truncate_digits_uncast_example" : null
+    }, {
+      "id" : 9,
+      "round_digits_example" : null,
+      "truncate_digits_example" : null,
+      "round_digits_uncast_example" : null,
+      "truncate_digits_uncast_example" : null
+    } ]
+  }
+}

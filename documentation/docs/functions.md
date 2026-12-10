@@ -59,6 +59,8 @@ The PostgreSQL translations of `ARRAY_SORT` and `ARRAY_REVERSE` use functions th
 
 The compiler cannot check everything that PostgreSQL rejects, such as an argument type that a PostgreSQL function does not take. The [test command](compiler#test-command) prepares every PostgreSQL query of the API, and fails on a query that PostgreSQL cannot plan.
 
+DuckDB runs `ROUND` and `TRUNCATE` of a `DECIMAL` to a number of digits that comes from a column. The result has the `DECIMAL` type of the value, as in Flink, and DuckDB fails the query when a rounded value needs more integer digits than that type has. For `amount` of type `DECIMAL(10, 3)`, `ROUND(amount, 0)` of 9999999.999 fails with `Conversion Error: Casting value "10000000" to type DECIMAL(10,3) failed`, also inside a `CAST` to a wider `DECIMAL`, while Flink returns 10000000.000. One such row fails the whole query. If the data can round up to the next power of ten, cast the value to a `DECIMAL` with one more integer digit before the call, such as `ROUND(CAST(amount AS DECIMAL(11, 3)), digits)`.
+
 ## User Defined Functions
 
 Extend SQRL with Java implementations of [Flink user-defined functions (UDFs)](https://nightlies.apache.org/flink/flink-docs-release-2.3/docs/dev/table/functions/udfs/), such as scalar, table, aggregate, and asynchronous scalar functions.
