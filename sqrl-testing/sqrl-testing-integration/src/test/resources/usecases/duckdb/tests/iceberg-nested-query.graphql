@@ -1,0 +1,14 @@
+query {
+    MyNested {
+        id
+        customer {
+            customer_id
+            kind
+        }
+        figures {
+            name
+            value
+        }
+        attrs
+    }
+}

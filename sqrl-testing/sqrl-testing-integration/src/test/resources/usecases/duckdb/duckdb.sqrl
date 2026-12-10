@@ -1,7 +1,15 @@
 IMPORT data.applications AS _Applications;
 
+-- The nested columns are written to Iceberg, where DuckDB reads them as STRUCT, STRUCT[] and MAP
 /*+partition_key(id) */
-_MyApplications1 := SELECT * FROM _Applications;
+_MyApplications1 := SELECT *,
+    CAST(ROW(customer_id, 'loan') AS ROW<customer_id BIGINT, kind STRING>) AS customer,
+    ARRAY[
+        CAST(ROW('amount', amount) AS ROW<name STRING, `value` DOUBLE>),
+        CAST(ROW('duration', CAST(duration AS DOUBLE)) AS ROW<name STRING, `value` DOUBLE>)
+    ] AS figures,
+    MAP['duration', duration, 'loan_type', loan_type_id] AS attrs
+FROM _Applications;
 
 /*+partition_key, index(hash, id) */
 _MyApplications2 := SELECT * FROM _Applications WHERE id >= 0;
@@ -25,3 +33,6 @@ MyAmountsByAmounts(amounts ARRAY<DECIMAL(20,2)> NOT NULL) :=
     SELECT * FROM MyAmounts
      WHERE array_contains(CAST(:amounts AS ARRAY<DECIMAL(20,2)>), amount)
      ORDER BY id;
+
+/*+exec(iceberg)*/
+MyNested := SELECT id, customer, figures, attrs FROM _MyApplications1;

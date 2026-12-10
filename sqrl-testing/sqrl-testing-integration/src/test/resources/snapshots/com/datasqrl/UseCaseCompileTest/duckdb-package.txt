@@ -19,6 +19,23 @@ type MyAmounts {
   amount: Float!
 }
 
+type MyNested {
+  id: Long!
+  customer: MyNested_customerOutput!
+  figures: [MyNested_figuresOutput]!
+  attrs: JSON!
+}
+
+type MyNested_customerOutput {
+  customer_id: Long
+  kind: String
+}
+
+type MyNested_figuresOutput {
+  name: String
+  value: Float
+}
+
 type MyTable1 {
   id: Long!
   hello: String!
@@ -36,6 +53,7 @@ type MyTable3 {
 
 type Query {
   MyAmounts(limit: Int = 10, offset: Int = 0): [MyAmounts!]
+  MyNested(limit: Int = 10, offset: Int = 0): [MyNested!]
   MyTable1(limit: Int = 10, offset: Int = 0): [MyTable1!]
   MyTable2(limit: Int = 10, offset: Int = 0): [MyTable2!]
   MyAmountsByAmounts(amounts: [Float]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]
@@ -101,6 +119,24 @@ Annotations:
  - stream-root: _Applications
  - parameters: ids
  - base-table: MyAmounts
+
+=== MyNested
+ID:          default_catalog.default_database.MyNested
+Type:        stream
+Stage:       iceberg
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - id: BIGINT NOT NULL
+ - customer: RecordType:peek_no_expand(BIGINT customer_id, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" kind) NOT NULL
+ - figures: RecordType:peek_no_expand(VARCHAR(2147483647) CHARACTER SET "UTF-16LE" name, DOUBLE value) NOT NULL ARRAY NOT NULL
+ - attrs: (VARCHAR(9) CHARACTER SET "UTF-16LE" NOT NULL, BIGINT NOT NULL) MAP NOT NULL
+Inputs:
+ - default_catalog.default_database._MyApplications1
+Annotations:
+ - stream-root: _Applications
 
 === MyTable1
 ID:          default_catalog.default_database.MyTable1
@@ -187,6 +223,9 @@ Schema:
  - duration: BIGINT NOT NULL
  - application_date: TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL
  - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+ - customer: RecordType:peek_no_expand(BIGINT customer_id, VARCHAR(2147483647) CHARACTER SET "UTF-16LE" kind) NOT NULL
+ - figures: RecordType:peek_no_expand(VARCHAR(2147483647) CHARACTER SET "UTF-16LE" name, DOUBLE value) NOT NULL ARRAY NOT NULL
+ - attrs: (VARCHAR(9) CHARACTER SET "UTF-16LE" NOT NULL, BIGINT NOT NULL) MAP NOT NULL
 Inputs:
  - default_catalog.default_database._Applications
 Annotations:
@@ -243,7 +282,7 @@ WITH (
 LIKE `_Applications__schema`;
 CREATE VIEW `_MyApplications1`
 AS
-SELECT *
+SELECT *, CAST(ROW(`customer_id`, 'loan') AS ROW< `customer_id` BIGINT, `kind` STRING >) AS `customer`, ARRAY[CAST(ROW('amount', `amount`) AS ROW< `name` STRING, `value` DOUBLE >), CAST(ROW('duration', CAST(`duration` AS DOUBLE)) AS ROW< `name` STRING, `value` DOUBLE >)] AS `figures`, MAP['duration', `duration`, 'loan_type', `loan_type_id`] AS `attrs`
 FROM `_Applications`;
 CREATE VIEW `_MyApplications2`
 AS
@@ -266,6 +305,10 @@ CREATE VIEW `MyAmounts`
 AS
 SELECT `id`, CAST(`id` * 1000000 AS DECIMAL(20, 2)) AS `amount`
 FROM `_MyApplications1`;
+CREATE VIEW `MyNested`
+AS
+SELECT `id`, `customer`, `figures`, `attrs`
+FROM `_MyApplications1`;
 CREATE TABLE `_MyApplications1_1` (
   `id` BIGINT NOT NULL,
   `customer_id` BIGINT NOT NULL,
@@ -274,6 +317,9 @@ CREATE TABLE `_MyApplications1_1` (
   `duration` BIGINT NOT NULL,
   `application_date` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
   `updated_at` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `customer` ROW(`customer_id` BIGINT, `kind` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`) NOT NULL,
+  `figures` ROW(`name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`, `value` DOUBLE) NOT NULL ARRAY NOT NULL,
+  `attrs` MAP< VARCHAR(9) CHARACTER SET `UTF-16LE`, BIGINT > NOT NULL,
   PRIMARY KEY (`id`, `updated_at`) NOT ENFORCED
 )
 PARTITIONED BY (`id`)
@@ -345,10 +391,12 @@ FROM `default_catalog`.`default_database`.`_MyApplications2`
 ;
 END
 >>>iceberg-duckdb-schema.sql
-CREATE TABLE IF NOT EXISTS "_MyApplications1" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at"));
+CREATE TABLE IF NOT EXISTS "_MyApplications1" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "customer" ROW("customer_id" BIGINT, "kind" VARCHAR(2147483647) CHARACTER SET "UTF-16LE") NOT NULL, "figures" ROW("name" VARCHAR(2147483647) CHARACTER SET "UTF-16LE", "value" DOUBLE) ARRAY NOT NULL, "attrs" MAP< VARCHAR(9) CHARACTER SET "UTF-16LE", BIGINT > NOT NULL, PRIMARY KEY ("id","updated_at"));
 CREATE TABLE IF NOT EXISTS "_MyApplications2" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at"))
 >>>iceberg-duckdb-views.sql
 CREATE OR REPLACE VIEW "MyAmounts"("id", "amount") AS SELECT "id", CAST("id" * 1000000 AS DECIMAL(19, 2)) AS "amount"
+FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE);
+CREATE OR REPLACE VIEW "MyNested"("id", "customer", "figures", "attrs") AS SELECT "id", "customer", "figures", "attrs"
 FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE);
 CREATE OR REPLACE VIEW "MyTable1"("id", "hello") AS SELECT "id", 'hello world1' AS "hello"
 FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE);
@@ -365,7 +413,7 @@ FROM (SELECT "id", CAST("id" * 1000000 AS DECIMAL(19, 2)) AS "amount"
 WHERE "array_contains"(CAST($1 AS BIGINT ARRAY), "id")
 ORDER BY "id" NULLS FIRST
 >>>iceberg-schema.sql
-CREATE TABLE IF NOT EXISTS "_MyApplications1" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at")) PARTITIONED BY ("id");
+CREATE TABLE IF NOT EXISTS "_MyApplications1" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "customer" JSONB NOT NULL, "figures" JSONB NOT NULL, "attrs" JSONB NOT NULL, PRIMARY KEY ("id","updated_at")) PARTITIONED BY ("id");
 CREATE TABLE IF NOT EXISTS "_MyApplications2" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at"))
 >>>kafka.json
 {
@@ -402,6 +450,31 @@ FROM "_MyApplications2"
             "query" : {
               "type" : "SqlQuery",
               "sql" : "SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(19, 2)) AS \"amount\"\nFROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "MyNested",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"id\", \"customer\", \"figures\", \"attrs\"\nFROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -596,6 +669,69 @@ FROM "_MyApplications2"
                 "amount" : {
                   "type" : "number"
                 }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetMyNested",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query MyNested($limit: Int = 10, $offset: Int = 0) {\nMyNested(limit: $limit, offset: $offset) {\nid\ncustomer {\ncustomer_id\nkind\n}\nfigures {\nname\nvalue\n}\nattrs\n}\n\n}",
+            "queryName" : "MyNested",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/MyNested{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "id" : {
+                  "type" : "integer"
+                },
+                "customer" : {
+                  "type" : "object",
+                  "properties" : {
+                    "customer_id" : {
+                      "type" : "integer"
+                    },
+                    "kind" : {
+                      "type" : "string"
+                    }
+                  }
+                },
+                "figures" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "object",
+                    "properties" : {
+                      "name" : {
+                        "type" : "string"
+                      },
+                      "value" : {
+                        "type" : "number"
+                      }
+                    }
+                  }
+                },
+                "attrs" : { }
               }
             }
           }
@@ -819,7 +955,7 @@ FROM "_MyApplications2"
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype MyAmounts {\n  id: Long!\n  amount: Float!\n}\n\ntype MyTable1 {\n  id: Long!\n  hello: String!\n}\n\ntype MyTable2 {\n  id: Long!\n  hello: String!\n}\n\ntype MyTable3 {\n  id: Long!\n  hello: String!\n}\n\ntype Query {\n  MyAmounts(limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyTable1(limit: Int = 10, offset: Int = 0): [MyTable1!]\n  MyTable2(limit: Int = 10, offset: Int = 0): [MyTable2!]\n  MyAmountsByAmounts(amounts: [Float]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyAmountsByIds(ids: [Long]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyTable3(limit: Int = 10, offset: Int = 0): [MyTable3!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype MyAmounts {\n  id: Long!\n  amount: Float!\n}\n\ntype MyNested {\n  id: Long!\n  customer: MyNested_customerOutput!\n  figures: [MyNested_figuresOutput]!\n  attrs: JSON!\n}\n\ntype MyNested_customerOutput {\n  customer_id: Long\n  kind: String\n}\n\ntype MyNested_figuresOutput {\n  name: String\n  value: Float\n}\n\ntype MyTable1 {\n  id: Long!\n  hello: String!\n}\n\ntype MyTable2 {\n  id: Long!\n  hello: String!\n}\n\ntype MyTable3 {\n  id: Long!\n  hello: String!\n}\n\ntype Query {\n  MyAmounts(limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyNested(limit: Int = 10, offset: Int = 0): [MyNested!]\n  MyTable1(limit: Int = 10, offset: Int = 0): [MyTable1!]\n  MyTable2(limit: Int = 10, offset: Int = 0): [MyTable2!]\n  MyAmountsByAmounts(amounts: [Float]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyAmountsByIds(ids: [Long]!, limit: Int = 10, offset: Int = 0): [MyAmounts!]\n  MyTable3(limit: Int = 10, offset: Int = 0): [MyTable3!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }
