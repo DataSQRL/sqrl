@@ -92,7 +92,7 @@ class PagedQueryIT {
 
   @Container
   private static final PostgreSQLContainer postgresContainer =
-      new PostgreSQLContainer(DockerImageName.parse("postgres:16"))
+      new PostgreSQLContainer(DockerImageName.parse("postgres:18"))
           .withDatabaseName("datasqrl")
           .withUsername("foo")
           .withPassword("secret");

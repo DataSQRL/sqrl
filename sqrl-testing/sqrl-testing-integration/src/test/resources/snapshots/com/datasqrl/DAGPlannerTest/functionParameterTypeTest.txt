@@ -682,7 +682,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"customerid\", SUBSTRING(\"name\", 1, $1) AS \"prefix\"\nFROM \"Customer_1\"",
+              "sql" : "SELECT \"customerid\", CASE WHEN $1 < 0 THEN NULL ELSE SUBSTRING(\"name\", 1, $1) END AS \"prefix\"\nFROM \"Customer_1\"",
               "parameters" : [
                 {
                   "type" : "arg",
@@ -717,7 +717,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"customerid\", CAST($1 AS BIGINT) + 1 AS \"next_len\", SUBSTRING(\"name\", 1, $2) AS \"prefix\"\nFROM \"Customer_1\"",
+              "sql" : "SELECT \"customerid\", CAST($1 AS BIGINT) + 1 AS \"next_len\", CASE WHEN $2 < 0 THEN NULL ELSE SUBSTRING(\"name\", 1, $2) END AS \"prefix\"\nFROM \"Customer_1\"",
               "parameters" : [
                 {
                   "type" : "arg",

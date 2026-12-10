@@ -1,10 +1,10 @@
 [NOTICE] This table does not propagate the source row time columns: default_catalog.default_database.Customer[timestamp]
 in script:databaseFunctionInQuery-fail.sqrl [4:1]:
 
--- A query function runs in Postgres, which has no translation for REGEXP_COUNT
-CustomerByEmailDots(dots BIGINT NOT NULL) :=
+-- A query function runs in Postgres, which has no translation for JSON_QUOTE
+CustomerByQuotedEmail(quoted STRING NOT NULL) :=
 ^
 
-[FATAL] Could not find execution stage for [function default_catalog.default_database.CustomerByEmailDots]. Stage analysis below.
-function default_catalog.default_database.CustomerByEmailDots - postgres: Stage [postgres] does not support capabilities: [REGEXP_COUNT (function)]
+[FATAL] Could not find execution stage for [function default_catalog.default_database.CustomerByQuotedEmail]. Stage analysis below.
+function default_catalog.default_database.CustomerByQuotedEmail - postgres: Stage [postgres] does not support capabilities: [JSON_QUOTE (function)]
 

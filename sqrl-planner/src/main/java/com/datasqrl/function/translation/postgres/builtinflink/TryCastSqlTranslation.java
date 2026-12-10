@@ -23,8 +23,10 @@ import com.datasqrl.calcite.convert.SimpleCallTransform;
 import com.datasqrl.calcite.function.OperatorRuleTransform;
 import com.google.auto.service.AutoService;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexBuilder;
+import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
@@ -127,22 +129,44 @@ public class TryCastSqlTranslation implements OperatorRuleTransform {
             ? value
             : rexBuilder.makeCast(stringType, value, true);
 
-    var matches =
-        rexBuilder.makeCall(regexOperator, valueAsString, rexBuilder.makeLiteral(pattern));
     var casted = rexBuilder.makeCast(returnType, valueAsString, true);
     var nullLiteral = rexBuilder.makeNullLiteral(returnType);
+    if (valueAsString instanceof RexLiteral literal) {
+      // Postgres converts a string literal when it parses the cast, so a CASE can't guard it
+      if (matches(literal, pattern, regexOperator)) {
+        return casted;
+      }
+      return nullLiteral;
+    }
+
+    var matches =
+        rexBuilder.makeCall(regexOperator, valueAsString, rexBuilder.makeLiteral(pattern));
 
     // CASE WHEN <matches> THEN <casted> ELSE NULL END
     return rexBuilder.makeCall(
         returnType, SqlStdOperatorTable.CASE, List.of(matches, casted, nullLiteral));
   }
 
+  private static boolean matches(RexLiteral literal, String pattern, SqlOperator regexOperator) {
+    var value = literal.getValueAs(String.class);
+    if (value == null) {
+      return false;
+    }
+
+    var flags = 0;
+    if (regexOperator == SqlStdOperatorTable.POSIX_REGEX_CASE_INSENSITIVE) {
+      flags = Pattern.CASE_INSENSITIVE;
+    }
+    return Pattern.compile(pattern, flags).matcher(value).find();
+  }
+
   private static String integerPattern() {
     return "^[+-]?[0-9]+$";
   }
 
+  /** The strings that Flink casts to a boolean, all of which Postgres casts the same. */
   private static String booleanPattern() {
-    return "^(true|false)$";
+    return "^(t|true|y|yes|1|f|false|n|no|0)$";
   }
 
   private static String decimalPattern(int precision, int scale) {
