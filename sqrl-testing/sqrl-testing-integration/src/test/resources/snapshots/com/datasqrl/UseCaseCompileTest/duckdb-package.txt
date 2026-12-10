@@ -393,7 +393,7 @@ END
 CREATE TABLE IF NOT EXISTS "_MyApplications1" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "customer" ROW("customer_id" BIGINT, "kind" VARCHAR(2147483647) CHARACTER SET "UTF-16LE") NOT NULL, "figures" ROW("name" VARCHAR(2147483647) CHARACTER SET "UTF-16LE", "value" DOUBLE) ARRAY NOT NULL, "attrs" MAP< VARCHAR(9) CHARACTER SET "UTF-16LE", BIGINT > NOT NULL, PRIMARY KEY ("id","updated_at"));
 CREATE TABLE IF NOT EXISTS "_MyApplications2" ("id" BIGINT NOT NULL, "customer_id" BIGINT NOT NULL, "loan_type_id" BIGINT NOT NULL, "amount" DOUBLE PRECISION NOT NULL, "duration" BIGINT NOT NULL, "application_date" TIMESTAMP WITH TIME ZONE NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","updated_at"))
 >>>iceberg-duckdb-views.sql
-CREATE OR REPLACE VIEW "MyAmounts"("id", "amount") AS SELECT "id", CAST("id" * 1000000 AS DECIMAL(19, 2)) AS "amount"
+CREATE OR REPLACE VIEW "MyAmounts"("id", "amount") AS SELECT "id", CAST("id" * 1000000 AS DECIMAL(20, 2)) AS "amount"
 FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE);
 CREATE OR REPLACE VIEW "MyNested"("id", "customer", "figures", "attrs") AS SELECT "id", "customer", "figures", "attrs"
 FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE);
@@ -402,12 +402,12 @@ FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED
 CREATE OR REPLACE VIEW "MyTable2"("id", "hello") AS SELECT "id", 'hello world2' AS "hello"
 FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications2', ALLOW_MOVED_PATHS = TRUE);
 CREATE OR REPLACE VIEW "MyAmountsByAmounts"("id", "amount") AS SELECT *
-FROM (SELECT "id", CAST("id" * 1000000 AS DECIMAL(19, 2)) AS "amount"
+FROM (SELECT "id", CAST("id" * 1000000 AS DECIMAL(20, 2)) AS "amount"
   FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS "t0"
 WHERE "array_contains"(CAST($1 AS DECIMAL(20, 2) ARRAY), "amount")
 ORDER BY "id" NULLS FIRST;
 CREATE OR REPLACE VIEW "MyAmountsByIds"("id", "amount") AS SELECT *
-FROM (SELECT "id", CAST("id" * 1000000 AS DECIMAL(19, 2)) AS "amount"
+FROM (SELECT "id", CAST("id" * 1000000 AS DECIMAL(20, 2)) AS "amount"
   FROM "iceberg_scan"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS "t0"
 WHERE "array_contains"(CAST($1 AS BIGINT ARRAY), "id")
 ORDER BY "id" NULLS FIRST
@@ -448,7 +448,7 @@ FROM "_MyApplications2"
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(19, 2)) AS \"amount\"\nFROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)",
+              "sql" : "SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(20, 2)) AS \"amount\"\nFROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -552,7 +552,7 @@ FROM "_MyApplications2"
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT *\nFROM (SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(19, 2)) AS \"amount\"\n  FROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS \"t0\"\nWHERE \"array_contains\"(CAST($1 AS DECIMAL(20, 2) ARRAY), \"amount\")\nORDER BY \"id\" NULLS FIRST",
+              "sql" : "SELECT *\nFROM (SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(20, 2)) AS \"amount\"\n  FROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS \"t0\"\nWHERE \"array_contains\"(CAST($1 AS DECIMAL(20, 2) ARRAY), \"amount\")\nORDER BY \"id\" NULLS FIRST",
               "parameters" : [
                 {
                   "type" : "arg",
@@ -588,7 +588,7 @@ FROM "_MyApplications2"
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT *\nFROM (SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(19, 2)) AS \"amount\"\n  FROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS \"t0\"\nWHERE \"array_contains\"(CAST($1 AS BIGINT ARRAY), \"id\")\nORDER BY \"id\" NULLS FIRST",
+              "sql" : "SELECT *\nFROM (SELECT \"id\", CAST(\"id\" * 1000000 AS DECIMAL(20, 2)) AS \"amount\"\n  FROM \"iceberg_scan\"('/tmp/duckdb/default_database/_MyApplications1', ALLOW_MOVED_PATHS = TRUE)) AS \"t0\"\nWHERE \"array_contains\"(CAST($1 AS BIGINT ARRAY), \"id\")\nORDER BY \"id\" NULLS FIRST",
               "parameters" : [
                 {
                   "type" : "arg",

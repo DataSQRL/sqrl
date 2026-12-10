@@ -1,5 +1,26 @@
 CREATE TABLE _InputData (
-    dummy INT
+    dummy INT,
+    -- One case per row for ROUND and TRUNCATE to the digits of a column
+    amount AS CAST(CASE dummy
+        WHEN 1 THEN 1.005      -- a tie
+        WHEN 2 THEN -2.675     -- a negative tie
+        WHEN 3 THEN 1250       -- a tie left of the decimal point
+        WHEN 4 THEN 1234.567
+        WHEN 5 THEN 1234.567
+        WHEN 6 THEN 1234.567
+        WHEN 7 THEN 1234.567
+        WHEN 8 THEN 1234.567
+    END AS DECIMAL(10, 3)),
+    digits AS CASE dummy
+        WHEN 1 THEN 2
+        WHEN 2 THEN 2
+        WHEN 3 THEN -2
+        WHEN 4 THEN 0
+        WHEN 5 THEN -2
+        WHEN 6 THEN 5          -- more than the scale
+        WHEN 7 THEN -8         -- fewer than the integer digits
+        WHEN 9 THEN 1          -- of a NULL amount
+    END
 ) WITH (
     'connector' = 'datagen',
     'number-of-rows' = '20',
@@ -265,8 +286,21 @@ ArrayFunctions := SELECT
                       ARRAY_AGG(str_char)        AS arrayagg_example
                   FROM _ArrayData;
 
+-- ROUND and TRUNCATE take the digits from a column. The casts are there for Flink, see flink-translation.sqrl.
+/*+engine(iceberg)*/
+DecimalDigits := SELECT
+    dummy                                            AS id,
+    CAST(ROUND(amount, digits) AS DECIMAL(12, 3))    AS round_digits_example,
+    CAST(TRUNCATE(amount, digits) AS DECIMAL(12, 3)) AS truncate_digits_example,
+    ROUND(amount, digits)                            AS round_digits_uncast_example,
+    TRUNCATE(amount, digits)                         AS truncate_digits_uncast_example
+FROM _InputData WHERE dummy <= 9;
+
 /*+test */
 FunctionCallsTest := SELECT * FROM FunctionCalls LIMIT 1;
+
+/*+test */
+DecimalDigitsTest := SELECT * FROM DecimalDigits ORDER BY id ASC;
 
 /*+test */
 ArrayFunctionsTest :=
