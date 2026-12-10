@@ -24,6 +24,9 @@ public class IcebergEngineFactory implements DatabaseEngineFactory {
 
   public static final String ENGINE_NAME = "iceberg";
 
+  /** The optional connector template whose options mutation tables get on top of the engine's. */
+  public static final String MUTATION_CONNECTOR_NAME = ENGINE_NAME + "-mutation";
+
   @Override
   public String getEngineName() {
     return ENGINE_NAME;

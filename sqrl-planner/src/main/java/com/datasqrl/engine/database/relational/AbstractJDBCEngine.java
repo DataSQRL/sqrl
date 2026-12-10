@@ -98,6 +98,22 @@ public abstract class AbstractJDBCEngine extends ExecutionEngine.Base implements
       FlinkTableBuilder tableBuilder,
       RelDataType relDataType,
       TableAnalysis tableAnalysis) {
+    return createTable(
+        stage,
+        originalTableName,
+        tableBuilder,
+        relDataType,
+        tableAnalysis,
+        JdbcEngineCreateTable.Role.MATERIALIZATION);
+  }
+
+  protected JdbcEngineCreateTable createTable(
+      ExecutionStage stage,
+      String originalTableName,
+      FlinkTableBuilder tableBuilder,
+      RelDataType relDataType,
+      TableAnalysis tableAnalysis,
+      JdbcEngineCreateTable.Role role) {
 
     if (!supports(EngineFeature.ACCESS_WITHOUT_PARTITION)) {
       var pk = tableBuilder.getPrimaryKey();
@@ -120,7 +136,7 @@ public abstract class AbstractJDBCEngine extends ExecutionEngine.Base implements
 
     var connCtxBuilder =
         Context.builder().tableName(originalTableName).tableId(tableBuilder.getTableName());
-    var connectorOptions = getConnectorOptions(connCtxBuilder, tableAnalysis);
+    var connectorOptions = getConnectorOptions(connCtxBuilder, tableAnalysis, role);
     // preserve any existing connector options
     connectorOptions.putAll(tableBuilder.getConnectorOptions());
     tableBuilder.setConnectorOptions(connectorOptions);
@@ -128,7 +144,7 @@ public abstract class AbstractJDBCEngine extends ExecutionEngine.Base implements
     return new JdbcEngineCreateTable(
         getConnectorTableName(tableBuilder),
         originalTableName,
-        JdbcEngineCreateTable.Role.MATERIALIZATION,
+        role,
         tableBuilder,
         relDataType,
         tableAnalysis);
@@ -213,6 +229,13 @@ public abstract class AbstractJDBCEngine extends ExecutionEngine.Base implements
               });
     }
     return planBuilder.build();
+  }
+
+  protected Map<String, String> getConnectorOptions(
+      Context.ContextBuilder ctxBuilder,
+      TableAnalysis tableAnalysis,
+      JdbcEngineCreateTable.Role role) {
+    return getConnectorOptions(ctxBuilder, tableAnalysis);
   }
 
   protected Map<String, String> getConnectorOptions(

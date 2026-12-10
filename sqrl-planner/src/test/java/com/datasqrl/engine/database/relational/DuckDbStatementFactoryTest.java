@@ -143,6 +143,18 @@ class DuckDbStatementFactoryTest {
   }
 
   @Test
+  void givenMutationTableInAnotherCatalogThanTheConnector_whenCreateQuery_thenRejectedNamingBoth() {
+    assertThatThrownBy(
+            () ->
+                createQuerySql(HADOOP_CONNECTOR, GLUE_CONNECTOR, Role.MUTATION, scan(relBuilder())))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(
+            "Table 'orders' is in another Iceberg catalog than the 'iceberg' connector configures:"
+                + " the 'iceberg-mutation' connector or the table's WITH options set another"
+                + " catalog");
+  }
+
+  @Test
   void givenGlueConnectorAndTableOnHadoopCatalog_whenCreateQuery_thenScansTableDirectory() {
     var sql = createQuerySql(GLUE_CONNECTOR, HADOOP_CONNECTOR, scan(relBuilder()));
 
@@ -152,11 +164,19 @@ class DuckDbStatementFactoryTest {
   /** Compiles a query on a table with the given options in a project with the given connector. */
   private String createQuerySql(
       Map<String, String> icebergConnector, Map<String, String> tableOptions, RelNode relNode) {
+    return createQuerySql(icebergConnector, tableOptions, Role.MATERIALIZATION, relNode);
+  }
+
+  private String createQuerySql(
+      Map<String, String> icebergConnector,
+      Map<String, String> tableOptions,
+      Role role,
+      RelNode relNode) {
     var table =
         new JdbcEngineCreateTable(
             "orders",
             "Orders",
-            Role.MATERIALIZATION,
+            role,
             new FlinkTableBuilder().setName("orders").setConnectorOptions(tableOptions),
             null,
             TableAnalysis.buildPlaceholder()

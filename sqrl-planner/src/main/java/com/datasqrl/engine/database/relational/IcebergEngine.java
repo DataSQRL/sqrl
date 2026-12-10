@@ -29,6 +29,7 @@ import com.datasqrl.config.PackageJson;
 import com.datasqrl.datatype.DataTypeMapping;
 import com.datasqrl.datatype.flink.iceberg.IcebergDataTypeMapper;
 import com.datasqrl.engine.database.QueryEngine;
+import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.hint.MaintenanceHint;
 import com.datasqrl.planner.hint.MaintenanceHint.MaintenanceType;
@@ -45,6 +46,7 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
   private static final Pattern GLUE_TABLE_PATTERN = Pattern.compile("^[a-z0-9_]{1,255}$");
 
   final Optional<ConnectorConf> maintenanceConnector;
+  final Optional<ConnectorConf> mutationConnector;
 
   @Inject
   public IcebergEngine(@NonNull PackageJson json, ConnectorFactoryFactory connectorFactory) {
@@ -54,6 +56,8 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
         connectorFactory);
     maintenanceConnector =
         connectorFactory.getOptionalConfig(IcebergEngineFactory.ENGINE_NAME + "-maintenance");
+    mutationConnector =
+        connectorFactory.getOptionalConfig(IcebergEngineFactory.MUTATION_CONNECTOR_NAME);
   }
 
   @Override
@@ -91,11 +95,20 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
         && Boolean.parseBoolean(tableBuilder.getConnectorOptions().get(ICEBERG_UPSERT_ENABLED_KEY));
   }
 
+  /**
+   * Returns the options of the {@code iceberg} connector for a table. A mutation table gets the
+   * options of the optional {@code iceberg-mutation} connector on top, so it shares the catalog and
+   * warehouse of the other tables unless that connector sets its own.
+   */
   @Override
   protected Map<String, String> getConnectorOptions(
-      Context.ContextBuilder ctxBuilder, TableAnalysis tableAnalysis) {
-    var connectorOptions = super.getConnectorOptions(ctxBuilder, tableAnalysis);
-    var mutableOptions = new TreeMap<>(connectorOptions);
+      Context.ContextBuilder ctxBuilder, TableAnalysis tableAnalysis, Role role) {
+    var mutableOptions = new TreeMap<>(super.getConnectorOptions(ctxBuilder, tableAnalysis));
+
+    if (role == Role.MUTATION) {
+      mutationConnector.ifPresent(
+          connConf -> mutableOptions.putAll(connConf.toMapWithSubstitution(ctxBuilder.build())));
+    }
 
     if (isGlueCatalog(mutableOptions)) {
       mutableOptions.compute(

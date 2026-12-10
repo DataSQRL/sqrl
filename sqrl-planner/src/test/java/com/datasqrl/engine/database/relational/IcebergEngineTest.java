@@ -17,13 +17,17 @@ package com.datasqrl.engine.database.relational;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.datasqrl.config.ConnectorConf;
 import com.datasqrl.config.ConnectorFactoryFactory;
 import com.datasqrl.config.PackageJson;
+import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
 import com.datasqrl.io.tables.TableType;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.hint.PlannerHints;
@@ -46,6 +50,8 @@ class IcebergEngineTest {
 
   @Mock private ConnectorConf mockConnectorConf;
 
+  @Mock private ConnectorConf mockMutationConnectorConf;
+
   @Mock private TableAnalysis tableAnalysisStream;
 
   private IcebergEngine icebergEngine;
@@ -66,9 +72,17 @@ class IcebergEngineTest {
     icebergEngine = new IcebergEngine(mockPackageJson, mockConnectorFactory);
   }
 
+  /** Creates an engine whose project also sets the {@code iceberg-mutation} connector. */
+  private IcebergEngine engineWithMutationConnector() {
+    // lenient: the engine looks up iceberg-maintenance first, which strict stubs would reject
+    lenient()
+        .when(mockConnectorFactory.getOptionalConfig("iceberg-mutation"))
+        .thenReturn(Optional.of(mockMutationConnectorConf));
+    return new IcebergEngine(mockPackageJson, mockConnectorFactory);
+  }
+
   private void setupConnectorOptions(Map<String, String> options) {
-    when(mockConnectorConf.toMapWithSubstitution(
-            org.mockito.ArgumentMatchers.any(ConnectorConf.Context.class)))
+    when(mockConnectorConf.toMapWithSubstitution(any(ConnectorConf.Context.class)))
         .thenReturn(new TreeMap<>(options));
   }
 
@@ -82,7 +96,8 @@ class IcebergEngineTest {
     var result =
         icebergEngine.getConnectorOptions(
             ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-            tableAnalysisStream);
+            tableAnalysisStream,
+            Role.MATERIALIZATION);
 
     assertThat(result.get("catalog-table")).isEqualTo("my_test_table");
   }
@@ -94,7 +109,8 @@ class IcebergEngineTest {
     var result =
         icebergEngine.getConnectorOptions(
             ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-            tableAnalysisStream);
+            tableAnalysisStream,
+            Role.MATERIALIZATION);
 
     assertThat(result.get("catalog-table")).isEqualTo("my_test_table");
   }
@@ -109,7 +125,8 @@ class IcebergEngineTest {
     var result =
         icebergEngine.getConnectorOptions(
             ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-            tableAnalysisStream);
+            tableAnalysisStream,
+            Role.MATERIALIZATION);
 
     assertThat(result.get("catalog-table")).isEqualTo("valid_table_123");
   }
@@ -124,7 +141,8 @@ class IcebergEngineTest {
     var result =
         icebergEngine.getConnectorOptions(
             ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-            tableAnalysisStream);
+            tableAnalysisStream,
+            Role.MATERIALIZATION);
 
     assertThat(result.get("catalog-table")).isEqualTo("mytable_123");
   }
@@ -140,7 +158,8 @@ class IcebergEngineTest {
             () ->
                 icebergEngine.getConnectorOptions(
                     ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-                    tableAnalysisStream))
+                    tableAnalysisStream,
+                    Role.MATERIALIZATION))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Invalid AWS Glue table name: 'my-table-name'")
         .hasMessageContaining("Name has to match: ^[a-z0-9_]{1,255}$");
@@ -158,7 +177,8 @@ class IcebergEngineTest {
             () ->
                 icebergEngine.getConnectorOptions(
                     ConnectorConf.Context.builder().tableName("test").tableId("test_id"),
-                    tableAnalysisStream))
+                    tableAnalysisStream,
+                    Role.MATERIALIZATION))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Invalid AWS Glue table name: 'table@name!'")
         .hasMessageContaining("Name has to match: ^[a-z0-9_]{1,255}$");
@@ -172,5 +192,102 @@ class IcebergEngineTest {
     var result = icebergEngine.getConnectorTableName(tableBuilder);
 
     assertThat(result).isEqualTo("simple_table");
+  }
+
+  @Test
+  void givenNoMutationConnector_whenCreateMutation_thenUsesIcebergConnector() {
+    setupConnectorOptions(
+        Map.of(
+            "catalog-table", "dev_Readings",
+            "catalog-type", "hadoop",
+            "warehouse", "s3://bucket/iceberg"));
+    var tableBuilder = new FlinkTableBuilder().setName("Readings");
+
+    var mutationTable = icebergEngine.createMutation(null, "Readings", tableBuilder, null, null);
+
+    assertThat(mutationTable.tableName()).isEqualTo("dev_Readings");
+    assertThat(mutationTable.role()).isEqualTo(Role.MUTATION);
+    assertThat(tableBuilder.getConnectorOptions())
+        .containsOnly(
+            entry("catalog-table", "dev_Readings"),
+            entry("catalog-type", "hadoop"),
+            entry("warehouse", "s3://bucket/iceberg"));
+  }
+
+  @Test
+  void givenMutationConnector_whenCreateMutation_thenMergesItOverIcebergConnector() {
+    var engine = engineWithMutationConnector();
+    setupConnectorOptions(
+        Map.of(
+            "catalog-table", "subscriptionlike-Readings",
+            "warehouse", "s3://bucket/iceberg",
+            "write.distribution-mode", "hash"));
+    setupMutationConnectorOptions(Map.of("catalog-table", "mutationLike-Readings"));
+    var tableBuilder = new FlinkTableBuilder().setName("Readings");
+
+    var mutationTable = engine.createMutation(null, "Readings", tableBuilder, null, null);
+
+    assertThat(mutationTable.tableName()).isEqualTo("mutationLike-Readings");
+    assertThat(tableBuilder.getConnectorOptions())
+        .containsOnly(
+            entry("catalog-table", "mutationLike-Readings"),
+            entry("warehouse", "s3://bucket/iceberg"),
+            entry("write.distribution-mode", "hash"),
+            entry("catalog-type", "hadoop"));
+  }
+
+  @Test
+  void givenMutationConnector_whenCreateTable_thenMaterializationIgnoresIt() {
+    var engine = engineWithMutationConnector();
+    setupConnectorOptions(Map.of("catalog-table", "subscriptionlike-Readings"));
+
+    var materializedTable =
+        engine.createTable(
+            null,
+            "Readings",
+            new FlinkTableBuilder().setName("Readings"),
+            null,
+            tableAnalysisStream);
+
+    assertThat(materializedTable.tableName()).isEqualTo("subscriptionlike-Readings");
+    assertThat(materializedTable.role()).isEqualTo(Role.MATERIALIZATION);
+    verifyNoInteractions(mockMutationConnectorConf);
+  }
+
+  @Test
+  void
+      givenCatalogTableInTableAndMutationConnectorOptions_whenCreateMutation_thenUsesTableCatalogTable() {
+    var engine = engineWithMutationConnector();
+    setupConnectorOptions(Map.of("catalog-table", "subscriptionlike-Readings"));
+    setupMutationConnectorOptions(Map.of("catalog-table", "mutationLike-Readings"));
+    var tableBuilder =
+        new FlinkTableBuilder()
+            .setName("Readings")
+            .setConnectorOptions(Map.of("catalog-table", "own_readings"));
+
+    var mutationTable = engine.createMutation(null, "Readings", tableBuilder, null, null);
+
+    assertThat(mutationTable.tableName()).isEqualTo("own_readings");
+  }
+
+  @Test
+  void
+      givenGlueCatalogAndHyphenatedMutationTableName_whenCreateMutation_thenThrowsIllegalArgumentException() {
+    var engine = engineWithMutationConnector();
+    setupConnectorOptions(
+        Map.of(
+            "catalog-table", "readings",
+            "catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog"));
+    setupMutationConnectorOptions(Map.of("catalog-table", "mutation-readings"));
+    var tableBuilder = new FlinkTableBuilder().setName("Readings");
+
+    assertThatThrownBy(() -> engine.createMutation(null, "Readings", tableBuilder, null, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Invalid AWS Glue table name: 'mutation-readings'");
+  }
+
+  private void setupMutationConnectorOptions(Map<String, String> options) {
+    when(mockMutationConnectorConf.toMapWithSubstitution(any(ConnectorConf.Context.class)))
+        .thenReturn(new TreeMap<>(options));
   }
 }
