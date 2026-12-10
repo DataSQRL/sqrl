@@ -15,14 +15,18 @@
  */
 package com.datasqrl.server;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.datasqrl.server.config.ServerConfig;
 import io.vertx.core.Promise;
+import io.vertx.core.Vertx;
+import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +50,32 @@ class HttpServerVerticleTest {
     assertThatThrownBy(() -> stopPromise.future().toCompletionStage().toCompletableFuture().get())
         .hasCause(closeFailure);
     assertThat(secondResourceClosed).isTrue();
+  }
+
+  @Test
+  void start_closesResourcesWhenTheStartFails() throws Exception {
+    var vertx = Vertx.vertx();
+    try (var takenPort = new ServerSocket(0)) {
+      var config = new ServerConfig();
+      config.getHttpServerOptions().setPort(takenPort.getLocalPort());
+      var verticle = new HttpServerVerticle(Path.of("."), config, Map.of());
+      var resourceClosed = new AtomicBoolean();
+      closeablesOf(verticle).add(() -> resourceClosed.set(true));
+
+      // Vert.x does not call stop() on a verticle that did not start
+      assertThatThrownBy(
+              () ->
+                  vertx
+                      .deployVerticle(verticle)
+                      .toCompletionStage()
+                      .toCompletableFuture()
+                      .get(10, SECONDS))
+          .isInstanceOf(ExecutionException.class);
+
+      assertThat(resourceClosed).isTrue();
+    } finally {
+      vertx.close().toCompletionStage().toCompletableFuture().get(10, SECONDS);
+    }
   }
 
   @SuppressWarnings("unchecked")

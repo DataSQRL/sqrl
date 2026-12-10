@@ -93,8 +93,8 @@ class DuckDbDataSourceTest {
   @Test
   void givenFileUrl_whenSecondDataSourceRunsTheSameAttach_thenBothSeeTheCatalog(@TempDir Path tmp)
       throws Exception {
-    // The server opens a data source per API version. With a file url they open one database, so
-    // the init SQL runs on it again and its ATTACH must not fail on the alias the first run added
+    // Two data sources on one file url open one database, so the init SQL runs on it again and its
+    // ATTACH must not fail on the alias the first run added
     var url = "jdbc:duckdb:" + tmp.resolve("sqrl.duckdb");
 
     try (var first = new DuckDbDataSource(url, ATTACH_CATALOG);
@@ -108,10 +108,10 @@ class DuckDbDataSourceTest {
   @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   void givenFileUrl_whenEightDataSourcesRunTheSameAttachAtOnce_thenAllSeeTheCatalog(
       @TempDir Path tmp) throws Exception {
-    // The server opens the data sources of its API versions at the same time, each on its own
-    // thread. Two ATTACH IF NOT EXISTS that overlap on one database both find the alias missing,
-    // and the second one fails. Eight unguarded threads overlap in about one round of three, hence
-    // the rounds, each on a new database file
+    // Data sources on one file url can open at the same time, each on its own thread. Two ATTACH
+    // IF NOT EXISTS that overlap on one database both find the alias missing, and the second one
+    // fails. Eight unguarded threads overlap in about one round of three, hence the rounds, each
+    // on a new database file
     var executor = Executors.newFixedThreadPool(8);
     try {
       for (var round = 0; round < 25; round++) {

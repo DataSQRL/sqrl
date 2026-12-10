@@ -161,7 +161,10 @@ public class HttpServerVerticle extends AbstractVerticle {
         .onFailure(
             err -> {
               log.error("Failed to start application", err);
-              startPromise.fail(err);
+              // Vert.x does not call stop() on a verticle that did not start
+              closeResources()
+                  .onFailure(e -> log.warn("Could not close resources after failed start", e))
+                  .onComplete(ignored -> startPromise.fail(err));
             });
   }
 

@@ -49,15 +49,17 @@ public class JdbcClientsConfig {
   private final Vertx vertx;
   private final ServerConfig config;
 
-  /** Creates a map of database clients for all configured database types. */
-  public Map<DatabaseType, SqlClient> createClients() {
+  /**
+   * Creates a map of database clients for all configured database types. The DuckDB client belongs
+   * to the server, which passes the same one to every API version.
+   */
+  public Map<DatabaseType, SqlClient> createClients(Optional<SqlClient> duckDbClient) {
     var clientsMapBuilder = ImmutableMap.<DatabaseType, SqlClient>builder();
 
     // PostgreSQL is always required and initializes synchronously
     clientsMapBuilder.put(DatabaseType.POSTGRES, initPostgresSqlClient());
 
-    // DuckDB initializes synchronously
-    initDuckdbSqlClient().ifPresent(client -> clientsMapBuilder.put(DatabaseType.DUCKDB, client));
+    duckDbClient.ifPresent(client -> clientsMapBuilder.put(DatabaseType.DUCKDB, client));
 
     // Snowflake initializes synchronously
     initSnowflakeClient()
@@ -85,26 +87,23 @@ public class JdbcClientsConfig {
             new PoolOptions(this.config.getPoolOptions()).setName("snowflake-pool")));
   }
 
-  @SneakyThrows
-  private Optional<SqlClient> initDuckdbSqlClient() {
-    var duckDbConf = config.getDuckDbConfig();
-    if (duckDbConf == null) {
-      return Optional.empty();
-    }
-
-    return Optional.of(createDuckDbPool(vertx, duckDbConf, this.config.getPoolOptions()));
-  }
-
-  /**
-   * Creates a pool of {@code pool-size} duplicated connections to one DuckDB database, so queries
-   * run concurrently and share the database's settings and {@code memory_limit}.
-   */
-  static Pool createDuckDbPool(Vertx vertx, JdbcConfig.DuckDbConfig conf, PoolOptions base)
+  /** Opens the DuckDB database of the server and runs the init SQL on it. */
+  public static DuckDbDataSource createDuckDbDataSource(JdbcConfig.DuckDbConfig conf)
       throws SQLException {
     // No need for Class.forName() - DuckDB JDBC driver auto-registers via JDBC 4.0+ ServiceLoader
     var initSql = new DuckDbInitializer(conf).buildInitSql();
     log.debug("DuckDB init SQL: {}", initSql);
 
+    return new DuckDbDataSource(conf.getUrl(), initSql);
+  }
+
+  /**
+   * Creates a pool of {@code pool-size} duplicated connections to the DuckDB database of {@code
+   * dataSource}, so queries run concurrently and share the database's settings and {@code
+   * memory_limit}.
+   */
+  public static Pool createDuckDbPool(
+      Vertx vertx, DuckDbDataSource dataSource, JdbcConfig.DuckDbConfig conf, PoolOptions base) {
     var poolOptions =
         new PoolOptions(base)
             .setName("duckdb-pool")
@@ -112,7 +111,7 @@ public class JdbcClientsConfig {
             .setMaxLifetime(0)
             .setIdleTimeout(0);
 
-    return duckDbPool(vertx, new DuckDbDataSource(conf.getUrl(), initSql), poolOptions);
+    return duckDbPool(vertx, dataSource, poolOptions);
   }
 
   /**
