@@ -28,6 +28,8 @@ After the upgrade, a server that reads one of these catalogs with DuckDB needs:
 
 Without the extensions, the catalog, the Glue region or `glue:GetCatalog`, the server fails to start. For a Glue catalog the compiler now turns on `use-credential-chain`, and neither catalog needs `use-version-guessing` any more.
 
+0.13 adds `pool-size` to the DuckDB engine (default 1) and opens one DuckDB database per server. 0.12 opened one per API version, each running one query at a time with its own `memory-limit`. After the upgrade a server with several API versions runs one DuckDB query at a time, and `memory-limit` caps all versions together. Set `pool-size` to the number of API versions to run as many queries at once as before, unless the server uses `use-credential-chain`, which the compiler turns on for a Glue catalog: see the `pool-size` note in [Usage Notes](https://docs.datasqrl.com/docs/main/configuration-engine/iceberg-query.md#usage-notes).
+
 An Iceberg mutation table (`/*+engine(iceberg) */ CREATE TABLE ...`) now gets the options of an `iceberg-mutation` [connector template](https://docs.datasqrl.com/docs/main/configuration.md#connector-templates-connectors) on top of `iceberg`, if the project sets one. 0.12 ignored that template. If your `package.json` sets it, check that its `catalog-table` still names the existing tables, or the deployment writes into new, empty ones.
 
 ### Upgrading from 0.11
