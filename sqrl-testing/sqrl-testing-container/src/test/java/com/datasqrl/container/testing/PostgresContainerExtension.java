@@ -63,7 +63,7 @@ public class PostgresContainerExtension implements AfterEachCallback {
                 + "so that the shared Docker network is initialized before Postgres starts.");
       }
       postgresql =
-          new PostgreSQLContainer(DockerImageName.parse("postgres:17"))
+          new PostgreSQLContainer(DockerImageName.parse("postgres:18"))
               .withDatabaseName("datasqrl")
               .withUsername("datasqrl")
               .withPassword("password")

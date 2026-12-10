@@ -56,7 +56,7 @@ class OsProcessManagerTest {
   @BeforeEach
   void setUp() {
     env = new HashMap<>();
-    env.put("POSTGRES_VERSION", "17");
+    env.put("POSTGRES_VERSION", "18");
     serviceManager = new OsProcessManager(env);
   }
 
