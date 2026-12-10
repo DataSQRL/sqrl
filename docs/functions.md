@@ -27,6 +27,33 @@ Imports a single function `hypot` from the `math` library under the name `hypote
 
 Check out the [full list of function libraries](https://docs.datasqrl.com/docs/functions-library-generated.md).
 
+## Functions in the Database
+
+The compiler computes a table in the database only if the database can run every function that the table calls. PostgreSQL runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for PostgreSQL, such as `TRANSLATE`. It cannot run other functions, such as user-defined functions (scalar, aggregate, table and process table functions) or `JSON_QUOTE`, so the compiler computes a table that calls one in Flink. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
+
+Query functions, relationships and test tables always run in the database, and so does a table with `/*+ engine(postgres) */`. If one of them calls a function that the database cannot run, the compile fails with `Could not find execution stage for [...]`, and the stage analysis below the error names the function:
+
+```
+Stage [postgres] does not support capabilities: [JSON_QUOTE (function)]
+```
+
+Call the function in a table that Flink computes, and read its result column in the query function or test table.
+
+Some functions that PostgreSQL runs take only some arguments there. With another argument, the compile fails with an error that names the function, such as `Postgres can only run DATE_FORMAT with a literal pattern`:
+
+- `DATE_FORMAT` needs a `TIMESTAMP` or `TIMESTAMP_LTZ` value and a literal pattern that uses only the fields `y`, `u`, `M`, `L`, `d`, `D`, `Q`, `q`, `E`, `a`, `H`, `h`, `m`, `s` and `S`, so no week-based fields, eras or time zones.
+- `SHA2` needs a hash length of 224, 256, 384 or 512.
+- `TIMESTAMPDIFF` counts months and years only between `TIMESTAMP`, `TIMESTAMP_LTZ` or `DATE` values.
+- `PRINTF` needs a literal format.
+
+Compute such a call in a table with `/*+ engine(flink) */`.
+
+PostgreSQL reads the pattern of `REGEXP`, `REGEXP_EXTRACT`, `REGEXP_EXTRACT_ALL` and `REGEXP_REPLACE` as a PostgreSQL regular expression, not as the Java regular expression that Flink reads. The compiler does not convert the pattern, and many patterns match the same text in both, but not all of them: `\b` is a word boundary in Java and a backspace in PostgreSQL, which writes a word boundary as `\y`, PostgreSQL rejects `\p{L}`, and for `a|ab`, Java takes the first alternative that matches, `a`, while PostgreSQL takes the longest match, `ab`. If the pattern relies on Java's behavior, compute the function in a table with `/*+ engine(flink) */`. PostgreSQL does not run `REGEXP_COUNT`, `REGEXP_INSTR` and `REGEXP_SUBSTR`, for the same reason.
+
+The PostgreSQL translations of `ARRAY_SORT` and `ARRAY_REVERSE` use functions that PostgreSQL 18 added (see [Version Compatibility](https://docs.datasqrl.com/docs/compatibility.md)).
+
+The compiler cannot check everything that PostgreSQL rejects, such as an argument type that a PostgreSQL function does not take. The [test command](https://docs.datasqrl.com/docs/compiler.md#test-command) prepares every PostgreSQL query of the API, and fails on a query that PostgreSQL cannot plan.
+
 ## User Defined Functions
 
 Extend SQRL with Java implementations of [Flink user-defined functions (UDFs)](https://nightlies.apache.org/flink/flink-docs-release-2.3/docs/dev/table/functions/udfs/), such as scalar, table, aggregate, and asynchronous scalar functions.
@@ -70,7 +97,7 @@ For example, create `usrlib/MyScalarFunction.java`:
 
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//DEPS org.apache.flink:flink-table-common:2.3.0
+//DEPS org.apache.flink:flink-table-common:2.3.1
 
 import org.apache.flink.table.functions.ScalarFunction;
 
@@ -97,7 +124,7 @@ Use the Flink version supported by the DataSQRL release:
 
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//DEPS org.apache.flink:flink-table-common:2.3.0
+//DEPS org.apache.flink:flink-table-common:2.3.1
 //DEPS org.apache.commons:commons-text:1.12.0
 
 import org.apache.commons.text.WordUtils;
@@ -111,7 +138,7 @@ public class TitleCase extends ScalarFunction {
 }
 ```
 
-JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
+JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, and the Iceberg Flink runtime, `iceberg-flink-runtime-<Flink minor>`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. The runtime's versions of them, listed in the [compatibility table](https://docs.datasqrl.com/docs/compatibility.md), are what run. To use Iceberg classes in a UDF, declare `iceberg-flink-runtime-<Flink minor>` and not `iceberg-core` or `iceberg-api`, which the JAR would bundle. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
 
 DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. Delete `jbang-udfs.jar` to force a rebuild. An [included project](https://docs.datasqrl.com/docs/configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
 

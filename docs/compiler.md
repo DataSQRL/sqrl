@@ -432,6 +432,8 @@ Next, mutations are executed in alphabetical order. This controlled ordering all
 
 Queries are executed after all mutations have been applied. This step retrieves the system state resulting from the preceding operations.
 
+Before the queries run, the test command prepares every PostgreSQL query of the API in PostgreSQL, including the queries that no test calls. A query that PostgreSQL cannot plan, for example because a function does not take the type of an argument, fails the test with `Postgres cannot prepare the query of Query.<field>` and the PostgreSQL error. An argument whose type PostgreSQL cannot infer does not fail the test, because the server prepares such a query again with the types of the values.
+
 Once all queries complete, the subscriptions are terminated and the data collected during their active phase is assembled into snapshots.
 
 > **Warning**

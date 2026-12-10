@@ -690,6 +690,12 @@ Arguments are referenced with `:name` in the `SELECT` query. Argument definition
 CustomerByEmail(email STRING) := SELECT * FROM Customer WHERE email = :email;
 ```
 
+Declare an argument with the type of the column that it is compared with, also an argument that reads a JWT claim. Flink does not compare a number with a string, so for a BIGINT column `customerId`, `CustomerById(id STRING NOT NULL) := SELECT * FROM Customer WHERE customerId = :id;` fails the compile with `INCOMPARABLE_TYPES`:
+
+```
+Cannot compare parameter `id` of type STRING with BIGINT in `customerId = :id`. Declare the parameter as BIGINT
+```
+
 #### Accessing JWT Payload
 
 To access the JWT payload included in the Authorization HTTP header, you can use the `METADATA` expression within the function definition. The text after `auth.` is the name of a claim in the JWT payload:
@@ -701,6 +707,7 @@ To access the JWT payload included in the Authorization HTTP header, you can use
 * Array indexing does not work. For example, `'auth.realm_access.roles.0'` does not read the first role. The server treats it as a missing claim. To check for one item, read the full array and use `array_contains` in the query.
 * Each segment of the path must have a name. A key with an empty segment, such as `'auth.org.'` or `'auth.org..id'`, stops the compile.
 * When the token has no claim at the path, a request fails with `403 Forbidden` for a `NOT NULL` argument. A nullable argument gets `null`.
+* The server converts the claim to the type of the argument. A string converts like Flink's `CAST`: a BOOLEAN takes `true`, `t`, `yes`, `y` or `1` and `false`, `f`, `no`, `n` or `0` in any case, and an integer type takes a whole number or drops the fraction, as in `"1.9"` to 1. A number converts to a STRING as its text, and to an integer type without its fraction. A claim that does not convert, such as `"maybe"` for a BOOLEAN or a number out of the range of an INT, fails the query with `Value [maybe] can not be converted to BOOLEAN`.
 
 In the example below, the JWT payload contains a val field, which is an integer.
 
@@ -999,6 +1006,7 @@ InvalidCustomers := SELECT * FROM Customer WHERE name = '' OR email IS NULL ORDE
 ```
 
 Test-annotated tables are only executed when running the [`test` command](https://docs.datasqrl.com/docs/compiler.md#test-command) and otherwise ignored.
+A test table runs in the database, so it can call only the functions that the database runs (see [Functions in the Database](https://docs.datasqrl.com/docs/functions.md#functions-in-the-database)). Call any other function, such as a user-defined function, in a table without the hint, and select its result column in the test table.
 DataSQRL queries all test tables at the end of the test and snapshots the results in the [configured](https://docs.datasqrl.com/docs/configuration.md) `snapshot-folder`.
 
 Use `/*+ test(no_rows) */` to assert that a test table returns no rows. These tests will succeed without generating snapshots.
@@ -1084,6 +1092,8 @@ The following produce compile time errors:
 * Duplicate identifiers (tables, functions, relationships).
 * Overloaded functions (same name, different arg list) are **not** allowed.
 * Argument list problems (missing type, unused arg, unknown type).
+* A comparison of a number with a string, such as `customerid = '1'` (`INCOMPARABLE_TYPES`). Flink does not convert one into the other. Write `customerid = 1`, or declare an argument with the type of the column (see [Function Definition](#function-definition)).
+* A query function, relationship or `/*+ engine(postgres) */` table that calls a function the database cannot run (see [Functions in the Database](https://docs.datasqrl.com/docs/functions.md#functions-in-the-database)).
 * `DISTINCT` must reference existing columns; `ORDER BY` column(s) must be monotonically increasing.
 * Basetable inference failure for relationships (see [base tables](https://docs.datasqrl.com/docs/interface.md#base-tables)).
 * Malformed or invalid hints (wrong delimiter, other text in the hint block that is not a hint, invalid arguments to a known hint such as `ttl`, or more than one `query_by_*` or `no_query` hint on a table).
@@ -1459,9 +1469,26 @@ Hidden columns, i.e. columns where the name starts with an underscore `_`, are n
 If no GraphQL schema is configured, the compiler infers one from the SQRL script and writes it to `build/inferred_schema.graphqls`.
 
 To provide and customize a schema for the default `v1` API, configure its path as `script.graphql` in [`package.json`](https://docs.datasqrl.com/docs/configuration.md#source-files-script).
-To serve multiple API versions, configure each version under `script.api`. Each version must define a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. When a version does not define a schema, the compiler infers its GraphQL schema from the SQRL script. See [API Versioning](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
+To serve multiple API versions, configure each version under `script.api`. Each version must define at least one of a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, an `mcp-apps` directory, a `name`, or a `description`. When a version does not define a schema, the compiler infers its GraphQL schema from the SQRL script. See [API Versioning](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
 
 A useful customization workflow is to compile without a configured schema, copy `build/inferred_schema.graphqls` into the project (for example, `api/schema.v1.graphqls`), then configure that file as the API schema.
+
+#### Schema Description
+
+The description of the `schema` block describes the API version to its clients. The compiler also uses it as the OpenAPI `info.description` and the MCP server `instructions` of the version, so that every API of the version has the same description:
+
+```graphql
+"""
+Bookings API. A User is a customer account; a Booking links one User to
+one Listing for a date range. All times are UTC.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}
+```
+
+For an inferred schema, set `script.api.<version>.description` instead, and the compiler adds the `schema` block with the description to the schema it serves for that version. `build/inferred_schema.graphqls` is shared by all API versions and has no description. When you configure a schema file, put the description in its `schema` block: the compiler warns about a `description` in `package.json` and does not use it. See [API Name and Description](https://docs.datasqrl.com/docs/configuration.md#api-name-and-description).
 
 #### Schema Customization
 
@@ -1586,6 +1613,8 @@ DataSQRL exposes MCP and REST endpoints by converting GraphQL operations. With t
 * Generated queries are mapped to GET REST endpoints under `rest/queries`; generated mutations are mapped to POST REST endpoints under `rest/mutations`. For generated result sets, DataSQRL follows relationship fields up to the configured `max-result-depth` without loops.
 * When `add-prefix` is enabled (the default), generated query and mutation operations are named with `Get` and `Add` prefixes respectively. MCP exposes generated operations as tools. Nested input types, such as mutation inputs with nested rows or lists of rows, are passed to MCP tools as nested JSON objects and arrays. Add `@api(mcp: NONE)` to a query or mutation field in the GraphQL schema to omit its generated operation from MCP.
 
+The MCP server of an API version is named by `script.api.<version>.name`, or `datasqrl-mcp-server` without one, and its version is the API version name, such as `v1`. The description of the API version is the `instructions` of the server, which MCP clients read before they call tools. Use it to explain the domain, what the ids mean, and the order of calls, not the individual tools, which have their own descriptions. See [Schema Description](#schema-description).
+
 For complete control over the exposed MCP tools and REST endpoints, define named GraphQL queries or mutations in one or more `.graphql` files configured under `script.api.<version>.operations` (or under the deprecated top-level `script.operations`) in [`package.json`](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
 
 The GraphQL file defining the operations contains named queries or mutations.
@@ -1677,7 +1706,9 @@ The document describes the REST endpoints only, including their paths, parameter
 The generated specification is packaged as `build/deploy/plan/vertx-<version>-openapi.json`.
 With the default Vert.x server configuration and at least one REST operation, it is served at `/v1/openapi` and Swagger UI is served at `/v1/swagger-ui`.
 Set `engines.vertx.config.openApiConfig.enabled` to `false` to disable those runtime documentation endpoints.
-The same configuration can customize the documentation endpoints and metadata, including `endpoint`, `uiEndpoint`, `title`, `description`, `version`, contact details, and license details.
+The same configuration can customize the documentation endpoints and metadata, including `endpoint`, `uiEndpoint`, `title`, `description`, contact details, and license details.
+The `name` and `description` of the API version in `script.api` take precedence over `title` and `description` (see [API Name and Description](https://docs.datasqrl.com/docs/configuration.md#api-name-and-description)).
+The `info.version` of the document is always the API version name, such as `v1`. `openApiConfig` has no `version` setting, and a `version` in an older configuration is ignored.
 Compilation still generates the specification artifact.
 
 ### GraphQL and OpenAPI Configuration
@@ -1837,7 +1868,7 @@ MyTable :=
 The top-level `script.graphql` and `script.operations` fields configure a single API at version `v1`.
 The top-level `script.operations` field is deprecated: configure the API under `script.api` instead.
 To serve multiple API versions concurrently, configure them under `script.api`.
-API version names must start with `v` followed by a number, such as `v1` or `v2`. Each version must define a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. When a version does not define a schema, DataSQRL infers its GraphQL schema from the SQRL script.
+API version names must start with `v` followed by a number, such as `v1` or `v2`. Each version must define at least one of a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, an `mcp-apps` directory, a `name`, or a `description`. When a version does not define a schema, DataSQRL infers its GraphQL schema from the SQRL script.
 
 DataSQRL serves each API version with its version as an endpoint prefix. With the default server configuration, the `v1` endpoints include `/v1/graphql`, `/v1/rest`, and `/v1/mcp`.
 
@@ -1855,8 +1886,12 @@ Use either the top-level fields or `script.api`. When `script.api` is configured
         "mcp-apps": "api/apps-v1"
       },
       "v2": {
-        "schema": "api/schema.v2.graphqls",
-        "operations": ["api/operations-v2/myop1.graphql"]
+        "operations": ["api/operations-v2/myop1.graphql"],
+        "name": "bookings",
+        "description": [
+          "Bookings API. A User is a customer account; a Booking links one User to",
+          "one Listing for a date range. All times are UTC."
+        ]
       }
     }
   }
@@ -1867,6 +1902,35 @@ DataSQRL generates an OpenAPI specification for every API version. Set the optio
 Compilation fails if the generated specification contains backward-incompatible changes.
 
 Set the optional `mcp-apps` field to a directory of MCP apps, interactive HTML UIs that MCP hosts render for the MCP tools of the API version. See [MCP Apps](https://docs.datasqrl.com/docs/interface.md#mcp-apps). Without `mcp-apps`, the API version has no MCP Apps support. There is no top-level `script.mcp-apps`.
+
+#### API Name and Description
+
+Set the optional `name` and `description` fields to describe an API version to its clients, such as the agents that call its MCP tools. DataSQRL adds them to every API it generates for the version, and uses the API version name as the version of the API:
+
+| Protocol | `name`            | `description`                           | API version (`v1`)   |
+|----------|-------------------|-----------------------------------------|----------------------|
+| GraphQL  | -                 | the description of the `schema` block   | -                    |
+| OpenAPI  | `info.title`      | `info.description`                      | `info.version`       |
+| MCP      | `serverInfo.name` | `instructions`                          | `serverInfo.version` |
+
+`description` is a string or an array of strings. DataSQRL joins the strings of an array with newlines, so that a long description is easier to edit.
+
+`description` only applies to an API version whose GraphQL schema DataSQRL infers. When the version configures a `schema` file, that file is the only source of the description: put the description in front of the `schema` block of the file. DataSQRL warns when a version configures both a `schema` and a `description`.
+
+```graphql
+"""
+Bookings API. A User is a customer account; a Booking links one User to
+one Listing for a date range. All times are UTC.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}
+```
+
+GraphQL has no name for a schema, so `name` only applies to OpenAPI and MCP, whether the schema is inferred or configured. `name` and `description` take precedence over the `title` and `description` of `engines.vertx.config.openApiConfig`, which still apply to an API version without them. See [OpenAPI](https://docs.datasqrl.com/docs/interface.md#openapi).
+
+Without a `name`, the MCP server is named `datasqrl-mcp-server`, and without a description, it has no `instructions`. The top-level `script.graphql` setup has no `name`, and its description is the one in front of the `schema` block of its schema file.
 
 ### Include Other Sources
 
@@ -2175,6 +2239,23 @@ Connector templates are used to configure how the engines in the pipeline connec
 The [default connector configuration](https://docs.datasqrl.com/docs/configuration-default.md) works for most local use cases without adjustments.
 Refer to the individual engine configuration for connector configuration options related to that engine.
 
+Mutation tables are the internal tables that you create with `CREATE TABLE` and a `kafka` or `iceberg` engine hint, also when only an `EXPORT` writes into them. The API writes only to Kafka mutation tables, and they use the `kafka-mutation` template instead of `kafka`. An Iceberg mutation table uses the `iceberg` template with the options of an optional `iceberg-mutation` template on top, so it is in the catalog and warehouse of the other Iceberg tables unless `iceberg-mutation` sets other ones. The `WITH (...)` options of a table take precedence over its templates.
+
+For example, to give Iceberg mutation tables other names than the tables that DataSQRL materializes:
+
+```json
+{
+  "connectors": {
+    "iceberg": {
+      "catalog-table": "dev_${sqrl:table-id}"
+    },
+    "iceberg-mutation": {
+      "catalog-table": "raw_${sqrl:table-id}"
+    }
+  }
+}
+```
+
 ## Environment Variables (`${VAR}`)
 
 Environment variables can be referenced with two placeholder types:
@@ -2209,7 +2290,7 @@ Apache Flink is a streaming and batch data processor that serves as the core dat
 Frequently configured options include:
 
 * `execution.runtime-mode`: `BATCH` or `STREAMING`
-* `table.exec.source.idle-timeout`: Timeout for idle sources so watermark can advance.
+* `table.exec.source.idle-timeout`: Timeout for idle sources so a formula watermark can advance. A table that declares `WATERMARK FOR <timestamp-column> AS SOURCE_WATERMARK()` ignores it and uses the table option `scan.watermark.idle-timeout`.
 * `table.exec.mini-batch.*`: For more efficient execution in STREAMING mode by processing in small batches.
 
 Refer to the [Flink Documentation](https://nightlies.apache.org/flink/flink-docs-release-2.3/docs/dev/table/config/) for all Flink configuration options.
@@ -2275,14 +2356,13 @@ Apache Kafka is a streaming data platform that serves as the log engine in DataS
 
 - Kafka topics are automatically created based on your SQRL table definitions
 - Topic configurations are generated during the compilation process
+- The topics of mutation tables use `message.timestamp.type=LogAppendTime` in DataSQRL Cloud and in the local `run` and `test` commands. The broker then sets the record timestamp when it stores the record, so a `timestamp` metadata column of a mutation table holds that time, also for a row that an `EXPORT` statement writes into the table. All other topics keep the broker default, usually `CreateTime`, where the writer sets the timestamp. `run` and `test` do not change a topic that already exists. `kafka.json` does not list this setting, so set it on the mutation topics of a deployment that you run yourself
 - `kafka.json` lists the topics that a [standalone included project](https://docs.datasqrl.com/docs/configuration.md#standalone-includes) writes and the current project uses under `includedTopics`, with only their names, because that project owns them and decides their settings: the topics of its internal Kafka tables and of the subscriptions that its deployment exposes. Flink does not write those subscription topics, and the include's `EXPORT` and `INSERT` statements into the log, its internal Kafka tables and external tables don't run, because the included project's deployment runs them
 - Only the mutation table writes its Kafka topic. Another writer mixes its rows into the mutation, and a writer that reads the mutation reads its own output in an endless loop. When the `kafka` connector template gives a Kafka table that the compiler creates for Flink the topic of a mutation table, the compiler puts `<table-name>-subscription` in place of `${sqrl:table-name}` in the template's `topic` instead, so `acme-${sqrl:table-name}` gives `acme-Events-subscription`. If the template gives a mutation topic again, for example with a fixed `topic` without `${sqrl:table-name}`, the compile fails with an error. For example, a script defines the mutation table `Events` with `CREATE TABLE` and the `engine(kafka)` hint, and a `SUBSCRIBE` function reads `Events` directly. Flink then copies `Events` into a Kafka table for the subscription. With the default templates, the mutation topic is `Events` and the copy gets the topic `Events-subscription`. An `EXPORT` statement to `log.<name>` or `logger.<name>` that gets the topic of a mutation table fails with an error, for example `EXPORT Orders TO log.Events` when `Events` is a mutation table. Use a different name in the `EXPORT` statement. All other topics keep the name from the template. The compiler does not check an `EXPORT` statement that writes directly into a mutation table, such as `EXPORT _Echo TO Events`. When the exported query reads that mutation table, the export loops
 - Retention settings control how long data is stored in Kafka topics
 - Ensure `replication-factor` does not exceed the number of brokers in the target Kafka cluster
 - Watermarks are used for handling late-arriving events in stream processing
-- Source watermarks apply only to mutation tables with a `timestamp` metadata column. When enabled,
-  they generate `WATERMARK FOR <timestamp-column> AS SOURCE_WATERMARK()` instead of using the
-  corresponding watermark delay. It is only supported by our `kafka-safe` and `upsert-kafka-safe` connectors.
+- A source watermark lets the Kafka connector generate the watermark from the Kafka record timestamps. A table declares it with `WATERMARK FOR <timestamp-column> AS SOURCE_WATERMARK()`. Only our `kafka-safe` and `upsert-kafka-safe` connectors support it: on the plain `kafka` or `upsert-kafka` connector the compile fails. An external table writes this `WATERMARK` line itself. For a mutation table with a `timestamp` metadata column, set `use-source-watermark` (or `use-transaction-source-watermark` for transactional tables), and DataSQRL generates this line in place of the `watermark` delay.
 - Kafka serves as the messaging backbone between different engines in the pipeline
 
 ## Key and Value Formats
@@ -2898,6 +2978,8 @@ Source: https://docs.datasqrl.com/docs/configuration-engine/postgres
 
 PostgreSQL is a realtime database that stores the materialized views and tables generated by your DataSQRL pipeline for low-latency querying.
 
+The DataSQRL Docker image runs PostgreSQL 18, and the compiler generates SQL for it: the translations of `ARRAY_SORT` and `ARRAY_REVERSE` use `array_sort` and `array_reverse`, which PostgreSQL 18 added.
+
 ## Configuration Options
 
 No mandatory configuration keys are required. Physical DDL (tables, indexes, views) is produced automatically by the DataSQRL compiler.
@@ -2992,18 +3074,22 @@ DataSQRL chooses one of the following conflict handling strategies:
 | Timestamp update | `ON CONFLICT (...) DO UPDATE SET ... WHERE incoming timestamp >= existing timestamp` | The existing row is overwritten only when the incoming timestamp is not older than the existing one. Otherwise, the conflicting insert is silently skipped, which prevents out-of-order events from rolling back newer state. |
 | Ignore           | `ON CONFLICT (...) DO NOTHING`                                                      | The existing row is kept, and the conflicting insert is silently skipped.                                                                                                                                                        |
 
-DataSQRL applies these strategies automatically based on the generated [table type](https://docs.datasqrl.com/docs/sqrl-language.md#type-system):
-
-- `STATE` tables use timestamp update with the appropriate timestamp column.
-- `STREAM` tables use ignore.
-- Other PostgreSQL tables use update.
+DataSQRL writes every PostgreSQL table with update, so that the table stores the rows that Flink computes for it.
+The exception is a [`DISTINCT`](https://docs.datasqrl.com/docs/sqrl-language.md#distinct-operator) table that PostgreSQL deduplicates instead of Flink, which DataSQRL writes with timestamp update on the timestamp column.
+PostgreSQL deduplicates a `DISTINCT` on a `STREAM` table whose first `ORDER BY` column is the timestamp of the stream, descending, when no other table computed in Flink and no `EXPORT` reads it.
+Flink then writes the rows of the stream, and PostgreSQL keeps the row with the latest timestamp of each key.
+PostgreSQL compares only the timestamp: of rows with the same timestamp it keeps the one written last, and it ignores any further `ORDER BY` column.
+With the timestamp as the only `ORDER BY` column, that is the row the `DISTINCT` selects. With more columns, such as `ORDER BY ts DESC, version ASC`, PostgreSQL can store a different row than the `DISTINCT` selects when two rows of a key have the same timestamp.
+The sink of such a table sets `'sink.on-conflict.action' = 'TIMESTAMP'` in `flink-sql.sql`.
 
 To override the automatic choice, set `sink.on-conflict.action` to `UPDATE`, `TIMESTAMP`, or `IGNORE` in the `postgres` [connector template](https://docs.datasqrl.com/docs/configuration.md#connector-templates-connectors).
 The template applies to every PostgreSQL table, and `TIMESTAMP` also requires `sink.on-conflict.timestamp-column` to name a timestamp column that exists in each table.
 
 The primary key of a `STREAM` table is expected to identify each row, and a `STREAM` table without a primary key is keyed on a hash of all its columns.
 DataSQRL does not enforce this. When it holds, a conflict is a replay of a row that was already written, for example after the pipeline restarts from a checkpoint, and every strategy stores the same row.
-When rows with the same key differ, those in one write batch are first reduced to the last one, and the strategy then decides between that row and the stored one. Ignore keeps the stored row.
+When rows with the same key differ, as they do for a `DISTINCT` table that PostgreSQL deduplicates, those in one write batch are first reduced to one row, and the strategy then decides between that row and the stored one.
+Update stores the last row of the batch, and ignore keeps the stored row.
+Timestamp update reduces the batch to the row with the latest timestamp, and of rows with the same timestamp to the last one, so the stored row does not depend on how the rows are split into batches.
 
 ## Usage Notes
 
@@ -3056,6 +3142,40 @@ Since Iceberg is not a standalone data system but a data format, the configurati
 }
 ```
 
+Iceberg mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`) use this connector too, with the options of an optional `iceberg-mutation` connector on top, for example another `catalog-table`. See [connector templates](https://docs.datasqrl.com/docs/configuration.md#connector-templates-connectors).
+
+## Table Maintenance
+
+Flink commits to an Iceberg table on every checkpoint, so each checkpoint adds at least one data file. A table whose rows are updated by primary key also gets an equality-delete file and a position-delete file per checkpoint, and every query has to apply all of them. Without maintenance, reads get slower with each commit.
+
+Add the `maintenance(regular)` hint to a table to let the Flink job maintain it after its commits:
+
+```sql
+/*+ maintenance(regular) */
+CustomerTotals := SELECT customer_id, COUNT(*) AS orders FROM Orders GROUP BY customer_id;
+```
+
+The hint also works on a `CREATE TABLE` with the `engine(iceberg)` hint, such as the [target of an export](https://docs.datasqrl.com/docs/sqrl-language.md#export-statement).
+
+The hint adds the options of the `iceberg-maintenance` connector to the table:
+
+| Key                                                           | Default | Description                                                                                                                                          |
+|---------------------------------------------------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `flink-maintenance.rewrite.enabled`                           | `true`  | Compacts data files and drops the delete files it applied. Iceberg runs it after 10 commits or 10 minutes, whichever comes first                     |
+| `flink-maintenance.expire-snapshots.enabled`                  | `true`  | Removes old snapshots and the files only they reference. Without it, compacted files stay in the table. Iceberg runs it after 10 commits or one hour |
+| `flink-maintenance.expire-snapshots.max-snapshot-age-seconds` | `86400` | Snapshots younger than this (one day) are kept, so time travel reaches back that far                                                                 |
+| `write.metadata.delete-after-commit.enabled`                  | `true`  | Deletes old `metadata.json` files after a commit                                                                                                     |
+| `write.metadata.previous-versions-max`                        | `100`   | Number of old `metadata.json` files to keep. See the note on Hadoop catalogs below                                                                   |
+
+Override any of them, or add other [Iceberg maintenance options](https://iceberg.apache.org/docs/latest/flink-maintenance/) such as `flink-maintenance.rewrite.schedule.commit-count`, in the `iceberg-maintenance` connector of `package.json`.
+
+The job reads the `flink-maintenance.*` options, so a changed value applies when the job is deployed again. The `write.metadata.*` options are table properties, which Iceberg sets only when it creates the table: a changed value, or the hint added to an existing table, does not reach a table that exists already. Change them on the table instead, for example with Flink SQL `ALTER TABLE ... SET ('write.metadata.previous-versions-max' = '100')` in an Iceberg catalog.
+
+- The maintenance tasks are operators of the Flink job that writes the table. They use its task slots and memory. One task runs at a time per table, and a new one starts at most once a minute (`flink-maintenance.rate-limit-seconds`)
+- On a Hadoop catalog a maintenance task fails with `Metadata file for version N is missing` once the `metadata.json` it read last has been deleted, and it fails on every run after that. Each task runs about every two minutes, so keep `write.metadata.previous-versions-max` above the number of checkpoints in two minutes. The default of 100 covers checkpoint intervals down to about 2 seconds
+- In a test with 500 keys updated 2,000 times a second and a checkpoint every 5 seconds, a table without the hint held 633 files after 211 commits and a lookup of one row took 64 ms. With the hint the table stayed under 20 data files and the lookup under 4 ms
+- Iceberg can also convert equality deletes into deletion vectors on tables with `format-version` 3 (`flink-maintenance.convert-equality-deletes.enabled`). It is not part of `maintenance(regular)`: the task converts the deletes of one commit per run, and in tests with a checkpoint every 5 seconds it fell behind, both with the default of one run a minute (3 of 33 commits converted) and with `flink-maintenance.rate-limit-seconds` set to 2 (9 of 46). Compaction removes equality deletes on its own
+
 ## Usage Notes
 
 - Iceberg serves as a storage format, not a query engine
@@ -3084,14 +3204,15 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 | Key                            | Type        | Default          | Description                                                                                                                                                                                                                                                                                                                                            |
 |--------------------------------|-------------|------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `url`                          | **string**  | `"jdbc:duckdb:"` | Full JDBC URL for the database connection                                                                                                                                                                                                                                                                                                              |
-| `pool-size`                    | **integer** | `1`              | Number of queries the server runs on DuckDB at the same time, per API version; other queries wait. Each API version has its own DuckDB database with its own `memory-limit`, so a server with two API versions can run twice as many queries and use twice the memory. With `use-credential-chain`, a value above 1 makes queries fail when the credentials expire, see the usage notes |
-| `memory-limit`                 | **string**  | -                | Sets DuckDB's `memory_limit`, for example `"8GB"`                                                                                                                                                                                                                                                                                                      |
+| `pool-size`                    | **integer** | `1`              | Number of queries the server runs on DuckDB at the same time; other queries wait. All API versions of a server share one DuckDB database and this one pool of connections, so the number counts the queries of every version together. With `use-credential-chain`, a value above 1 makes queries fail when the credentials expire, see the usage notes |
+| `memory-limit`                 | **string**  | -                | Sets DuckDB's `memory_limit`, for example `"8GB"`. The server has one DuckDB database, so the limit holds for the queries of all API versions together |
 | `temp-directory`               | **string**  | `sqrl-duckdb` in the JVM temp directory | Directory DuckDB writes spill files to when a query needs more than `memory-limit`. Must be writable. The server image default is `/tmp/sqrl-duckdb`                                                                                                                                                                                                   |
 | `max-temp-directory-size`      | **string**  | `"4GB"`          | Disk space DuckDB may use for spill files. A query that needs more fails with an Out of Memory error                                                                                                                                                                                                                                                   |
-| `use-disk-cache`               | **boolean** | `false`          | Loads the `cache_httpfs` extension (requires `DUCKDB_EXTENSIONS_DIR`, see below). New Iceberg commits then reach the server late, see the usage notes                                                                                                                                                                                                  |
-| `use-version-guessing`         | **boolean** | `false`          | Sets `unsafe_enable_version_guessing` flag to be able to read uncommitted data (requires `DUCKDB_EXTENSIONS_DIR`, see below)                                                                                                                                                                                                                           |
-| `use-credential-chain`         | **boolean** | `false`          | Loads the `aws` extension and creates an S3 secret from the AWS credential provider chain: environment variables, profiles, or the EKS IRSA web-identity token. DuckDB refreshes the credentials when S3 rejects them as expired and retries the request (with `pool-size` above 1, see the usage notes). Requires `DUCKDB_EXTENSIONS_DIR`             |
+| `use-disk-cache`               | **boolean** | `false`          | Loads the `cache_httpfs` extension (requires `DUCKDB_EXTENSIONS_DIR`, see below). New Iceberg commits to tables that are read with `iceberg_scan` then reach the server late, see the usage notes                                                                                                                                                                                                  |
+| `use-version-guessing`         | **boolean** | `false`          | Sets `unsafe_enable_version_guessing`, so `iceberg_scan` picks the metadata file with the highest version in a table directory without a `version-hint.text`. That file can be one the catalog did not commit. Only for catalogs DuckDB cannot attach, see Catalogs below (requires `DUCKDB_EXTENSIONS_DIR`, see below)   |
+| `use-credential-chain`         | **boolean** | `false`          | Loads the `aws` extension and creates an S3 secret from the AWS credential provider chain: environment variables, profiles, or the EKS IRSA web-identity token. DuckDB refreshes the credentials when S3 rejects them as expired and retries the request (with `pool-size` above 1, see the usage notes). The compiler turns it on for an AWS Glue catalog. Requires `DUCKDB_EXTENSIONS_DIR`             |
 | `s3-endpoint`                  | **string**  | -                | URL of an S3-compatible store such as S3Mock, for example `"http://localhost:9090"`. The `use-credential-chain` secret then uses this endpoint with path-style URLs, and with SSL for `https` URLs. Requires `use-credential-chain`                                                                                                                    |
+| `max-table-staleness`          | **string**  | -                | How long DuckDB reuses the table metadata it got from an attached Iceberg catalog, as a DuckDB interval such as `"5 seconds"`. Unset, DuckDB asks the catalog on every query. See Catalogs below   |
 | `scan-cte-cardinality-divisor` | **integer** | `1`              | Controls when a query that scans the same Iceberg table multiple times reads it once into a shared CTE. The scan is shared when the number of scans exceeds `max((log2(row count) - 20) / divisor, 1)`; a larger divisor shares scans more eagerly. Requires a known row count (estimated or set via the `row_count` hint). Must be a positive integer |
 
 #### Example Configuration
@@ -3111,7 +3232,39 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 
 > **Note**
 >
-> The DataSQRL server only loads DuckDB extensions (`iceberg`, `httpfs`, `aws`, and `cache_httpfs`) and applies `use-version-guessing` and `use-credential-chain` when the `DUCKDB_EXTENSIONS_DIR` environment variable points to a directory with the preinstalled extensions. The official `datasqrl/cmd` and `datasqrl/sqrl-server` Docker images set it. When running the server elsewhere without it, the server logs a warning and silently skips these settings.
+> The DataSQRL server only loads DuckDB extensions (`iceberg`, `httpfs`, `aws`, and `cache_httpfs`) and applies `use-version-guessing` and `use-credential-chain` when the `DUCKDB_EXTENSIONS_DIR` environment variable points to a directory with the preinstalled extensions. The official `datasqrl/cmd` and `datasqrl/sqrl-server` Docker images set it. When running the server elsewhere without it, the server logs a warning and silently skips these settings. A server that has to attach an Iceberg catalog fails to start instead.
+
+#### Catalogs
+
+How DuckDB reads an Iceberg table depends on the catalog of the `iceberg` connector:
+
+| Catalog                     | Connector options                                                                                                                                       | Read                                                                                              |
+|-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| AWS Glue                    | `catalog-impl` is `org.apache.iceberg.aws.glue.GlueCatalog`                                                                                             | Through the attached catalog, as `<catalog-name>.<catalog-database>.<catalog-table>`              |
+| REST without authentication | `catalog-type` is `rest` or `catalog-impl` is `org.apache.iceberg.rest.RESTCatalog`, with a `uri` and none of the authentication options listed below   | Through the attached catalog, as `<catalog-name>.<catalog-database>.<catalog-table>`              |
+| Hadoop                      | `catalog-type` is `hadoop`, `catalog-impl` is `org.apache.iceberg.hadoop.HadoopCatalog`, or neither `catalog-type` nor `catalog-impl` is set            | `iceberg_scan('<warehouse>/<catalog-database>/<catalog-table>')`, the catalog's `version-hint.text` names the metadata file |
+| Any other                   | For example `catalog-type: hive`, a JDBC or Nessie `catalog-impl`, or a REST catalog with authentication                                               | `iceberg_scan('<warehouse>/<catalog-database>/<catalog-table>')` with `use-version-guessing`. The compiler prints a warning |
+
+For a Glue or REST catalog the server runs an `ATTACH` when it starts, under the connector's `catalog-name` (`default_catalog` unless set). DuckDB then asks the catalog for the table's current metadata file on each query, so a commit shows up on the next query and the table can be at any location. These catalogs need no `use-version-guessing`. DuckDB reads the data files with the credentials of the server, not with credentials the catalog hands out.
+
+A REST catalog counts as authenticated when the connector sets `credential`, `token`, `oauth2-server-uri` or a `header.*` option, sets `rest.sigv4-enabled` to anything but `false`, or sets `rest.auth.type` to anything but `none`.
+
+Glue:
+
+- The compiler turns on `use-credential-chain`, because the `ATTACH` signs its requests with that secret. The `pool-size` note below applies
+- DuckDB renews the credentials for Glue requests every 300 seconds, not when Glue rejects them. Credentials that expire before the next renewal make queries fail with a 403 until then
+- The catalog is the one of the AWS account in `glue.id`, or of the server's own account when the connector does not set it. The region is `client.region`, or else `AWS_REGION` or `AWS_DEFAULT_REGION` of the server
+- DuckDB calls the Glue Iceberg REST endpoint, `glue.<region>.amazonaws.com/iceberg`. It does not use the connector's `glue.endpoint`
+- The server's role needs `glue:GetCatalog` on the catalog, `glue:GetTable` on the catalog, the database and the tables, and `s3:GetObject` on the table files
+- A database that Lake Formation governs also needs `lakeformation:GetDataAccess` for the server's role, Lake Formation grants on the tables, the account setting `AllowFullTableExternalDataAccess`, and the table location registered with an IAM role instead of the service-linked role
+
+Both:
+
+- The server fails to start when the `ATTACH` fails: the catalog does not answer, the server has no region for Glue, or its role lacks `glue:GetCatalog` (`Forbidden_403` on `/iceberg/v1/config`)
+- When the catalog stops answering later, the server keeps running. In a test with a catalog that answered 503, each query waited about 66 seconds before it failed, and with `pool-size` 1 the other queries waited behind it. Queries worked again once the catalog answered, without a restart
+- `catalog-name` must not be `memory`, `system`, `temp` or `main`, which DuckDB keeps for its own catalogs. With a file `url` it must also differ from the file's base name, `lake` for `jdbc:duckdb:/data/lake.duckdb`, or the server fails to start
+- A REST catalog can treat names as case-sensitive. DuckDB sends `catalog-database` and `catalog-table` as the connector has them
+- `max-table-staleness` lets DuckDB reuse what the catalog returned for a table for that long, which saves one catalog request per table and query. A commit then shows up after up to that time
 
 #### Usage Notes
 
@@ -3121,9 +3274,9 @@ DuckDB is a vectorized database query engine that excels at analytical queries a
 - Supports both in-memory and persistent database modes
 - Perfect for prototyping before deploying to cloud query engines like Snowflake
 - Lightweight alternative to larger analytical databases
-- With `use-disk-cache`, the server does not see new Iceberg commits right away. With `use-version-guessing`, a commit shows up when the cached folder listing expires, after up to 30 minutes. A table with a `version-hint.text` on S3 stays on the snapshot the server read first for as long as the hint file is in the extension's cache directory, `/tmp/duckdb_cache_httpfs_cache`
+- With `use-disk-cache`, the server does not see new Iceberg commits to tables that it reads with `iceberg_scan` right away. Tables of an attached catalog are not affected: a commit shows up on the next query. With `use-version-guessing`, a commit shows up when the cached folder listing expires, after up to 30 minutes. A table with a `version-hint.text` on S3 stays on the snapshot the server read first for as long as the hint file is in the extension's cache directory, `/tmp/duckdb_cache_httpfs_cache`
 - With `use-credential-chain`, the server fails to start if the chain finds no credentials
-- `pool-size` is 1 by default because of a DuckDB bug, [duckdb-httpfs#462](https://github.com/duckdb/duckdb-httpfs/issues/462): with `use-credential-chain` and a `pool-size` above 1, queries can fail when the AWS credentials expire, which happens once per credential lifetime (an hour by default with EKS IRSA). Every query that gets the expiry error from S3 refreshes the secret, but only one refresh can win: the others fail with `Exception thrown while trying to refresh secret "sqrl_s3_credential_chain"` and `Catalog write-write conflict on alter with "sqrl_s3_credential_chain"`. In a test with four simultaneous queries, three failed at each expiry. The winning query stores the new credentials when it finishes, so requests that start after that work, and a request retried before then fails again. If you raise `pool-size` with `use-credential-chain`, retry failed requests after a delay. Without `use-credential-chain`, DuckDB does not refresh credentials and a higher `pool-size` does not hit this bug. [duckdb#24804](https://github.com/duckdb/duckdb/pull/24804) proposes a fix
+- `pool-size` is 1 by default because of a DuckDB bug, [duckdb-httpfs#462](https://github.com/duckdb/duckdb-httpfs/issues/462): with `use-credential-chain` and a `pool-size` above 1, queries can fail when the AWS credentials expire, which happens once per credential lifetime (an hour by default with EKS IRSA). Every query that gets the expiry error from S3 refreshes the secret, but only one refresh can win: the others fail with `Exception thrown while trying to refresh secret "sqrl_s3_credential_chain"` and `Catalog write-write conflict on alter with "sqrl_s3_credential_chain"`. In a test with four simultaneous queries, three failed at each expiry. The winning query stores the new credentials when it finishes, so requests that start after that work, and a request retried before then fails again. If you raise `pool-size` with `use-credential-chain`, retry failed requests after a delay. The API versions of a server share the pool, so at `pool-size` 1 a server with several API versions runs one DuckDB query at a time for all of them. Without `use-credential-chain`, DuckDB does not refresh credentials and a higher `pool-size` does not hit this bug. [duckdb#24804](https://github.com/duckdb/duckdb/pull/24804) proposes a fix
 - Without `use-credential-chain`, DuckDB 2.0 still signs S3 requests with AWS credentials it finds in the environment, but never refreshes them
 - For S3Mock (`adobe/s3mock`), set `"use-credential-chain": true` and `"s3-endpoint": "http://s3mock:9090"`, and give the server any keys in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. S3Mock does not check them, but without keys the credential chain finds nothing and the server fails to start. `AWS_REGION` is optional
 
@@ -3310,10 +3463,11 @@ The following is the [default configuration file](https://raw.githubusercontent.
       "commit.retry.max-wait-ms": "5000"
     },
     "iceberg-maintenance": {
-      "compaction.enabled": "true",
+      "flink-maintenance.rewrite.enabled": "true",
+      "flink-maintenance.expire-snapshots.enabled": "true",
+      "flink-maintenance.expire-snapshots.max-snapshot-age-seconds": "86400",
       "write.metadata.delete-after-commit.enabled": "true",
-      "write.metadata.previous-versions-max": "10",
-      "history.expire.max-snapshot-age-ms": "86400000"
+      "write.metadata.previous-versions-max": "100"
     },
     "postgres": {
       "connector": "jdbc-sqrl",
@@ -3813,14 +3967,14 @@ Controls whether PostgreSQL data-page checksums are enabled for the database. De
 |:-----------|:-----------------|:--------|
 | PostgreSQL | `data-checksums` | `true`  |
 
-This is an initdb-time setting applied when the database is first created — it is **immutable** and cannot be changed on later deployments or upgrades. Set it to `false` only when the write-throughput cost of checksums matters more than corruption detection, and only for a database that will keep that setting for its lifetime.
+Set it to `false` only in a catch-up profile. At the upgrade to a profile with `true`, DataSQRL Cloud stops the database, turns the checksums on with `pg_checksums --enable` and starts the database again, which takes longer for a larger database. An upgrade from `true` to `false` does not turn the checksums off.
 
 ```json
 {
   "engines": {
     "postgres": {
       "deployment": {
-        "data-checksums": false   // disable data-page checksums; applied at initial bootstrap only, immutable afterwards
+        "data-checksums": false   // catch-up profile only; the upgrade to true turns the checksums on
       }
     }
   }
@@ -3835,7 +3989,9 @@ Extra PostgreSQL server parameters, merged into the database's `postgresql.param
 |:-----------|:-------------|:--------|
 | PostgreSQL | `parameters` | `{}`    |
 
-Typically used in a catch-up profile that trades durability for ingest throughput while reprocessing a large backlog — for example a larger `shared_buffers`/`max_wal_size` together with `synchronous_commit: off`. Set these only in the catch-up profile: on the steady-state upgrade any parameter not listed here reverts to its default.
+Typically used in a catch-up profile that makes the writes faster while it processes a large backlog, for example a larger `shared_buffers`/`max_wal_size`. Set these only in the catch-up profile: on the steady-state upgrade any parameter not listed here reverts to its default.
+
+Keep `synchronous_commit` at its default `on`. With `off`, Postgres confirms a write before the write is on disk. A Postgres crash can then lose rows that Flink already counted in a checkpoint. Flink does not write these rows again, so the job continues without an error, and the rows are missing.
 
 ```json
 {
@@ -3844,8 +4000,7 @@ Typically used in a catch-up profile that trades durability for ingest throughpu
       "deployment": {
         "parameters": {
           "shared_buffers": "8GB",        // override the default (256MB)
-          "max_wal_size": "32GB",
-          "synchronous_commit": "off"     // faster backfill, durability trade-off
+          "max_wal_size": "32GB"
         }
       }
     }
@@ -3924,6 +4079,33 @@ Imports a single function `hypot` from the `math` library under the name `hypote
 
 Check out the [full list of function libraries](https://docs.datasqrl.com/docs/functions-library-generated.md).
 
+## Functions in the Database
+
+The compiler computes a table in the database only if the database can run every function that the table calls. PostgreSQL runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for PostgreSQL, such as `TRANSLATE`. It cannot run other functions, such as user-defined functions (scalar, aggregate, table and process table functions) or `JSON_QUOTE`, so the compiler computes a table that calls one in Flink. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
+
+Query functions, relationships and test tables always run in the database, and so does a table with `/*+ engine(postgres) */`. If one of them calls a function that the database cannot run, the compile fails with `Could not find execution stage for [...]`, and the stage analysis below the error names the function:
+
+```
+Stage [postgres] does not support capabilities: [JSON_QUOTE (function)]
+```
+
+Call the function in a table that Flink computes, and read its result column in the query function or test table.
+
+Some functions that PostgreSQL runs take only some arguments there. With another argument, the compile fails with an error that names the function, such as `Postgres can only run DATE_FORMAT with a literal pattern`:
+
+- `DATE_FORMAT` needs a `TIMESTAMP` or `TIMESTAMP_LTZ` value and a literal pattern that uses only the fields `y`, `u`, `M`, `L`, `d`, `D`, `Q`, `q`, `E`, `a`, `H`, `h`, `m`, `s` and `S`, so no week-based fields, eras or time zones.
+- `SHA2` needs a hash length of 224, 256, 384 or 512.
+- `TIMESTAMPDIFF` counts months and years only between `TIMESTAMP`, `TIMESTAMP_LTZ` or `DATE` values.
+- `PRINTF` needs a literal format.
+
+Compute such a call in a table with `/*+ engine(flink) */`.
+
+PostgreSQL reads the pattern of `REGEXP`, `REGEXP_EXTRACT`, `REGEXP_EXTRACT_ALL` and `REGEXP_REPLACE` as a PostgreSQL regular expression, not as the Java regular expression that Flink reads. The compiler does not convert the pattern, and many patterns match the same text in both, but not all of them: `\b` is a word boundary in Java and a backspace in PostgreSQL, which writes a word boundary as `\y`, PostgreSQL rejects `\p{L}`, and for `a|ab`, Java takes the first alternative that matches, `a`, while PostgreSQL takes the longest match, `ab`. If the pattern relies on Java's behavior, compute the function in a table with `/*+ engine(flink) */`. PostgreSQL does not run `REGEXP_COUNT`, `REGEXP_INSTR` and `REGEXP_SUBSTR`, for the same reason.
+
+The PostgreSQL translations of `ARRAY_SORT` and `ARRAY_REVERSE` use functions that PostgreSQL 18 added (see [Version Compatibility](https://docs.datasqrl.com/docs/compatibility.md)).
+
+The compiler cannot check everything that PostgreSQL rejects, such as an argument type that a PostgreSQL function does not take. The [test command](https://docs.datasqrl.com/docs/compiler.md#test-command) prepares every PostgreSQL query of the API, and fails on a query that PostgreSQL cannot plan.
+
 ## User Defined Functions
 
 Extend SQRL with Java implementations of [Flink user-defined functions (UDFs)](https://nightlies.apache.org/flink/flink-docs-release-2.3/docs/dev/table/functions/udfs/), such as scalar, table, aggregate, and asynchronous scalar functions.
@@ -3967,7 +4149,7 @@ For example, create `usrlib/MyScalarFunction.java`:
 
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//DEPS org.apache.flink:flink-table-common:2.3.0
+//DEPS org.apache.flink:flink-table-common:2.3.1
 
 import org.apache.flink.table.functions.ScalarFunction;
 
@@ -3994,7 +4176,7 @@ Use the Flink version supported by the DataSQRL release:
 
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//DEPS org.apache.flink:flink-table-common:2.3.0
+//DEPS org.apache.flink:flink-table-common:2.3.1
 //DEPS org.apache.commons:commons-text:1.12.0
 
 import org.apache.commons.text.WordUtils;
@@ -4008,7 +4190,7 @@ public class TitleCase extends ScalarFunction {
 }
 ```
 
-JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
+JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, and the Iceberg Flink runtime, `iceberg-flink-runtime-<Flink minor>`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. The runtime's versions of them, listed in the [compatibility table](https://docs.datasqrl.com/docs/compatibility.md), are what run. To use Iceberg classes in a UDF, declare `iceberg-flink-runtime-<Flink minor>` and not `iceberg-core` or `iceberg-api`, which the JAR would bundle. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
 
 DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. Delete `jbang-udfs.jar` to force a rebuild. An [included project](https://docs.datasqrl.com/docs/configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
 
@@ -4610,6 +4792,8 @@ Next, mutations are executed in alphabetical order. This controlled ordering all
 
 Queries are executed after all mutations have been applied. This step retrieves the system state resulting from the preceding operations.
 
+Before the queries run, the test command prepares every PostgreSQL query of the API in PostgreSQL, including the queries that no test calls. A query that PostgreSQL cannot plan, for example because a function does not take the type of an argument, fails the test with `Postgres cannot prepare the query of Query.<field>` and the PostgreSQL error. An argument whose type PostgreSQL cannot infer does not fail the test, because the server prepares such a query again with the types of the values.
+
 Once all queries complete, the subscriptions are terminated and the data collected during their active phase is assembled into snapshots.
 
 > **Warning**
@@ -4842,6 +5026,11 @@ Run the check again after each change to the script or to the package files.
 Flink matches the state of an operator by its id and its kind. The check marks a line with `[unclaimed state]` when no operator of the new plan claims the old state of that line: a removed operator with state, an operator with state whose kind changes at the same id, or a removed `state` entry. A source or a sink counts as an operator with state, because it can hold state that the plan does not show. To accept the marked lines, restore once with `execution.state-recovery.ignore-unclaimed-state: true` in the Flink configuration (`job.allowNonRestoredState: true` with the Flink Kubernetes Operator). Flink then drops that state, so check what that state held before upgrading. The check marks a line with `[incompatible state]` when the operator of the new plan claims the old state but cannot read it, for example after a new column on a joined table. The option does not help for these lines: change the script back, or start the new job without the savepoint. A line without a mark belongs to an operator without state, for example a `calc` or an `exchange`. Such a line can still change the state of the next operator. Example: a changed key on an `exchange` sends each row to the state of another key. When the old and the new key have the same type, Flink restores without an error, but the results are wrong. Remove the option after the restore, so it cannot hide an unexpected state mismatch in a later upgrade.
 
 For example, plans compiled by earlier DataSQRL versions write `STREAM` tables to databases through `WatermarkTimestampAssigner` and `SinkMaterializer` operators, which current plans no longer have. Their state holds rows that were not yet written to the database, and these rows are not written after the restore.
+
+DataSQRL 0.12 also used these two operators for a table that [`pipeline_explain.txt`](#compilation-outputs) lists with the type `relation` or `lookup`, when the upsert key of its query is not part of its primary key. It wrote such a table with `ON CONFLICT DO NOTHING` in `flink-sql.sql`, which keeps the first of the rows that conflict on a primary key. Starting with DataSQRL 0.13.0, such a table is written with `ON CONFLICT DO DEDUPLICATE`, which keeps the latest row, so the stored row can differ after the upgrade. What happens to the state depends on the query of the table:
+
+- **The query only inserts rows:** the new plan has neither operator, and the check marks the sink with `[unclaimed state]`.
+- **The query updates rows:** the new plan keeps a `SinkMaterializer` with the same `state` entry, so the check passes. The new operator does not read the state of the old one, so rows that the old operator had not yet written to the database are not written after the restore.
 
 
 ---
@@ -5348,9 +5537,56 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 | 0.10.x   | 2.2.x     | 2.2+ <br /> 2.2.1 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.10+ <br /> 1.11.0 tested | 3+ <br /> 4.2.0 tested |
 | 0.11.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.11+ <br /> 1.11.0 tested | 3+ <br /> 4.2.0 tested |
 | 0.12.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 17+ <br /> 18 tested | 0.8.0    | 1.12+ <br /> 1.12.0 tested | 3+ <br /> 4.2.0 tested |
-| 0.13.x   | 2.3.x     | 2.3+ <br /> 2.3.0 tested     | 18+ <br /> 18 tested | 0.8.0    | 1.12+ <br /> 1.12.0 tested | 4+ <br /> 4.2.0 tested |
+| 0.13.x   | 2.3.x     | 2.3+ <br /> 2.3.1 tested     | 18+ <br /> 18 tested | 0.8.0    | 1.12+ <br /> 1.12.0 tested | 4+ <br /> 4.2.0 tested |
 
 ## Upgrade Notes
+
+### Upgrading from 0.13
+
+`/*+ maintenance(regular) */` now compacts Iceberg tables and expires their snapshots older than one day. In 0.13 it did nothing. After the upgrade, the job deletes the older snapshots of such a table and the files only they reference, so time travel reaches back one day. See [Table Maintenance](https://docs.datasqrl.com/docs/configuration-engine/iceberg.md#table-maintenance).
+
+A table that 0.13 or earlier created with the hint keeps `write.metadata.previous-versions-max` at 10, because Iceberg sets it only when it creates the table. On a Hadoop catalog with a checkpoint interval under about 12 seconds, its maintenance then fails with `Metadata file for version N is missing`. Raise the property on the table, for example with Flink SQL `ALTER TABLE ... SET ('write.metadata.previous-versions-max' = '100')` in an Iceberg catalog.
+
+### Upgrading from 0.12
+
+DataSQRL 0.13 reads the Iceberg tables of an AWS Glue catalog, and of a REST catalog without authentication, through the catalog: the DuckDB engine attaches it when the server starts. 0.12 read each table with `iceberg_scan` from its directory under `warehouse`. See [Catalogs](https://docs.datasqrl.com/docs/configuration-engine/iceberg-query.md#catalogs) for which catalogs DuckDB attaches.
+
+After the upgrade, a server that reads one of these catalogs with DuckDB needs:
+
+- `DUCKDB_EXTENSIONS_DIR` pointing to the DuckDB extensions, as in the official images. Without it, 0.12 logged a warning and started.
+- A connection to the catalog: the connector's `uri` for REST, `glue.<region>.amazonaws.com/iceberg` for Glue.
+- For Glue, a region: the connector's `client.region`, or `AWS_REGION` or `AWS_DEFAULT_REGION` of the server.
+- For Glue, `glue:GetCatalog` on the catalog and `glue:GetTable` on the catalog, the database and the tables for the server's role. A database that Lake Formation governs needs more, see [Catalogs](https://docs.datasqrl.com/docs/configuration-engine/iceberg-query.md#catalogs).
+
+Without the extensions, the catalog, the Glue region or `glue:GetCatalog`, the server fails to start. For a Glue catalog the compiler now turns on `use-credential-chain`, and neither catalog needs `use-version-guessing` any more.
+
+0.13 adds `pool-size` to the DuckDB engine (default 1) and opens one DuckDB database per server. 0.12 opened one per API version, each running one query at a time with its own `memory-limit`. After the upgrade a server with several API versions runs one DuckDB query at a time, and `memory-limit` caps all versions together. Set `pool-size` to the number of API versions to run as many queries at once as before, unless the server uses `use-credential-chain`, which the compiler turns on for a Glue catalog: see the `pool-size` note in [Usage Notes](https://docs.datasqrl.com/docs/configuration-engine/iceberg-query.md#usage-notes).
+
+An Iceberg mutation table (`/*+engine(iceberg) */ CREATE TABLE ...`) now gets the options of an `iceberg-mutation` [connector template](https://docs.datasqrl.com/docs/configuration.md#connector-templates-connectors) on top of `iceberg`, if the project sets one. 0.12 ignored that template. If your `package.json` sets it, check that its `catalog-table` still names the existing tables, or the deployment writes into new, empty ones.
+
+DataSQRL 0.13 no longer chooses the [conflict handling](https://docs.datasqrl.com/docs/configuration-engine/postgres.md#conflict-handling) of a PostgreSQL table from its table type.
+0.12 wrote `STREAM` tables with ignore and `STATE` tables with timestamp update.
+0.13 writes every table with update, so that it stores the rows that Flink computes.
+Only a `DISTINCT` table that PostgreSQL deduplicates instead of Flink keeps timestamp update: a `DISTINCT` on a `STREAM` table that is ordered by the timestamp of the stream descending, and that no other table computed in Flink and no `EXPORT` reads.
+A `sink.on-conflict.action` in the `postgres` connector template still applies to every table.
+
+The affected tables are the sinks that set `'sink.on-conflict.action'` in the `flink-sql.sql` of the 0.12 build and not in the 0.13 build.
+Rows that the 0.12 deployment stored in these tables stay as they are until Flink writes their key again:
+
+- **Tables that used timestamp update:** timestamp update skipped a row whose timestamp was older than that of the stored row, even when Flink had replaced the stored row with it. This happens, for example, for a `DISTINCT` that is not ordered by its timestamp descending, and for an outer join whose `GREATEST` timestamp goes back when the optional side stops matching. Such a table can still hold rows that Flink has replaced. Rebuild it by emptying it and processing its input again from the start.
+- **Tables that used ignore:** ignore kept the first of the rows with the same primary key. These rows differ only when the key does not identify each row, for example for a Kafka source with a changelog format such as `debezium-json`. Such a table now stores the last row of each key. Rebuild it to replace the first rows that are already stored.
+
+The tables that keep timestamp update, and every table when the connector template sets `TIMESTAMP`, set the same options in both builds, so they are not in this list.
+Their sink now handles one case differently: the 0.12 sink reduced the rows of a key in one write batch to the last one before it compared timestamps, so when two rows of a key arrived in the same batch out of timestamp order, it stored the older row and dropped the newer one.
+0.13 keeps the row with the latest timestamp of the batch.
+A row stored that way stays until a newer row of its key arrives.
+If the source of such a table can deliver the rows of a key out of timestamp order, rebuild the table the same way.
+
+After a restore from a checkpoint, Flink writes the rows since the checkpoint again.
+Timestamp update skipped the rows that are older than the stored ones, but update writes each of them, so a query can read an older version of a row until the job catches up.
+For a table that used ignore, these rows are the stored rows, so only the number of writes grows.
+
+The change only removes connector options of the sinks in the compiled Flink plan. The PostgreSQL sink keeps no state, so a savepoint restores as before, and the database schema does not change.
 
 ### Upgrading from 0.11
 

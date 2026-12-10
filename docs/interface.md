@@ -237,9 +237,26 @@ Hidden columns, i.e. columns where the name starts with an underscore `_`, are n
 If no GraphQL schema is configured, the compiler infers one from the SQRL script and writes it to `build/inferred_schema.graphqls`.
 
 To provide and customize a schema for the default `v1` API, configure its path as `script.graphql` in [`package.json`](https://docs.datasqrl.com/docs/configuration.md#source-files-script).
-To serve multiple API versions, configure each version under `script.api`. Each version must define a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, or an `mcp-apps` directory. When a version does not define a schema, the compiler infers its GraphQL schema from the SQRL script. See [API Versioning](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
+To serve multiple API versions, configure each version under `script.api`. Each version must define at least one of a GraphQL `schema`, GraphQL `operations`, an `openapi` compatibility specification, an `mcp-apps` directory, a `name`, or a `description`. When a version does not define a schema, the compiler infers its GraphQL schema from the SQRL script. See [API Versioning](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
 
 A useful customization workflow is to compile without a configured schema, copy `build/inferred_schema.graphqls` into the project (for example, `api/schema.v1.graphqls`), then configure that file as the API schema.
+
+#### Schema Description
+
+The description of the `schema` block describes the API version to its clients. The compiler also uses it as the OpenAPI `info.description` and the MCP server `instructions` of the version, so that every API of the version has the same description:
+
+```graphql
+"""
+Bookings API. A User is a customer account; a Booking links one User to
+one Listing for a date range. All times are UTC.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}
+```
+
+For an inferred schema, set `script.api.<version>.description` instead, and the compiler adds the `schema` block with the description to the schema it serves for that version. `build/inferred_schema.graphqls` is shared by all API versions and has no description. When you configure a schema file, put the description in its `schema` block: the compiler warns about a `description` in `package.json` and does not use it. See [API Name and Description](https://docs.datasqrl.com/docs/configuration.md#api-name-and-description).
 
 #### Schema Customization
 
@@ -364,6 +381,8 @@ DataSQRL exposes MCP and REST endpoints by converting GraphQL operations. With t
 * Generated queries are mapped to GET REST endpoints under `rest/queries`; generated mutations are mapped to POST REST endpoints under `rest/mutations`. For generated result sets, DataSQRL follows relationship fields up to the configured `max-result-depth` without loops.
 * When `add-prefix` is enabled (the default), generated query and mutation operations are named with `Get` and `Add` prefixes respectively. MCP exposes generated operations as tools. Nested input types, such as mutation inputs with nested rows or lists of rows, are passed to MCP tools as nested JSON objects and arrays. Add `@api(mcp: NONE)` to a query or mutation field in the GraphQL schema to omit its generated operation from MCP.
 
+The MCP server of an API version is named by `script.api.<version>.name`, or `datasqrl-mcp-server` without one, and its version is the API version name, such as `v1`. The description of the API version is the `instructions` of the server, which MCP clients read before they call tools. Use it to explain the domain, what the ids mean, and the order of calls, not the individual tools, which have their own descriptions. See [Schema Description](#schema-description).
+
 For complete control over the exposed MCP tools and REST endpoints, define named GraphQL queries or mutations in one or more `.graphql` files configured under `script.api.<version>.operations` (or under the deprecated top-level `script.operations`) in [`package.json`](https://docs.datasqrl.com/docs/configuration.md#api-versioning).
 
 The GraphQL file defining the operations contains named queries or mutations.
@@ -455,7 +474,9 @@ The document describes the REST endpoints only, including their paths, parameter
 The generated specification is packaged as `build/deploy/plan/vertx-<version>-openapi.json`.
 With the default Vert.x server configuration and at least one REST operation, it is served at `/v1/openapi` and Swagger UI is served at `/v1/swagger-ui`.
 Set `engines.vertx.config.openApiConfig.enabled` to `false` to disable those runtime documentation endpoints.
-The same configuration can customize the documentation endpoints and metadata, including `endpoint`, `uiEndpoint`, `title`, `description`, `version`, contact details, and license details.
+The same configuration can customize the documentation endpoints and metadata, including `endpoint`, `uiEndpoint`, `title`, `description`, contact details, and license details.
+The `name` and `description` of the API version in `script.api` take precedence over `title` and `description` (see [API Name and Description](https://docs.datasqrl.com/docs/configuration.md#api-name-and-description)).
+The `info.version` of the document is always the API version name, such as `v1`. `openApiConfig` has no `version` setting, and a `version` in an older configuration is ignored.
 Compilation still generates the specification artifact.
 
 ### GraphQL and OpenAPI Configuration
