@@ -39,9 +39,10 @@ The defaults below are the complete set DataSQRL applies. Add or overwrite **ind
       "commit.retry.max-wait-ms": "5000"
     },
     "iceberg-maintenance": {
-      "compaction.enabled": "true",
+      "flink-maintenance.rewrite.enabled": "true",
+      "flink-maintenance.expire-snapshots.enabled": "true",
       "write.metadata.delete-after-commit.enabled": "true",
-      "write.metadata.previous-versions-max": "10",
+      "write.metadata.previous-versions-max": "100",
       "history.expire.max-snapshot-age-ms": "86400000"
     },
     "postgres": {
