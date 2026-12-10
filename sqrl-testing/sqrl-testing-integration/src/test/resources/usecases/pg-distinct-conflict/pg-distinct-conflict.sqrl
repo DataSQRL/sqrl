@@ -1,0 +1,15 @@
+IMPORT data.events;
+
+-- Flink computes this DISTINCT, because it is not ordered by the timestamp, and PostgreSQL stores
+-- the row that Flink writes, also when that row has an older timestamp than the stored one
+TopVersion := DISTINCT Events ON id ORDER BY version DESC;
+
+-- PostgreSQL computes this DISTINCT from the rows of Events: it keeps the row with the latest
+-- timestamp, also when that row arrives first
+LatestEvent := DISTINCT Events ON id ORDER BY ts DESC;
+
+/*+test */
+TopVersionTest := SELECT id, version, label FROM TopVersion ORDER BY id ASC;
+
+/*+test */
+LatestEventTest := SELECT id, version, label FROM LatestEvent ORDER BY id ASC;

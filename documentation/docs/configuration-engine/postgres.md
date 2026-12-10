@@ -105,8 +105,10 @@ DataSQRL chooses one of the following conflict handling strategies:
 
 DataSQRL writes every PostgreSQL table with update, so that the table stores the rows that Flink computes for it.
 The exception is a [`DISTINCT`](../sqrl-language#distinct-operator) table that PostgreSQL deduplicates instead of Flink, which DataSQRL writes with timestamp update on the timestamp column.
-PostgreSQL deduplicates a `DISTINCT` on a `STREAM` table that is ordered by the timestamp of the stream descending, when no other table computed in Flink and no `EXPORT` reads it.
-Flink then writes the rows of the stream, and PostgreSQL keeps the row with the latest timestamp of each key, as the `DISTINCT` does.
+PostgreSQL deduplicates a `DISTINCT` on a `STREAM` table whose first `ORDER BY` column is the timestamp of the stream, descending, when no other table computed in Flink and no `EXPORT` reads it.
+Flink then writes the rows of the stream, and PostgreSQL keeps the row with the latest timestamp of each key.
+PostgreSQL compares only the timestamp: of rows with the same timestamp it keeps the one written last, and it ignores any further `ORDER BY` column.
+With the timestamp as the only `ORDER BY` column, that is the row the `DISTINCT` selects. With more columns, such as `ORDER BY ts DESC, version ASC`, PostgreSQL can store a different row than the `DISTINCT` selects when two rows of a key have the same timestamp.
 The sink of such a table sets `'sink.on-conflict.action' = 'TIMESTAMP'` in `flink-sql.sql`.
 
 To override the automatic choice, set `sink.on-conflict.action` to `UPDATE`, `TIMESTAMP`, or `IGNORE` in the `postgres` [connector template](../configuration#connector-templates-connectors).
