@@ -247,7 +247,7 @@ class TrustedIssuerAuthTest {
         ServerConfig config,
         RootGraphQLModel model,
         List<AuthenticationProvider> authProviders) {
-      super(router, config, "v1", model, authProviders, Optional.empty());
+      super(router, config, "v1", model, authProviders, Optional.empty(), Optional.empty());
     }
 
     @Override

@@ -32,13 +32,16 @@ import org.duckdb.DuckDBConnection;
  * database with its own settings, secrets and {@code memory_limit}. The constructor opens the root
  * connection and runs the init SQL on it, so a failing init SQL fails server start. Duplicates
  * share the root's database and can run queries concurrently.
+ *
+ * <p>The server opens one data source for all its API versions, so they read through one database
+ * and one {@code memory_limit}.
  */
 public final class DuckDbDataSource implements DataSource, AutoCloseable {
 
   /**
-   * Data sources with the same file url open one database, and the server creates them at the same
-   * time. Their init SQL must not overlap: of two {@code ATTACH IF NOT EXISTS} or two {@code CREATE
-   * OR REPLACE SECRET} of one name that run at once, one fails.
+   * Data sources with the same file url open one database, and their init SQL must not overlap: of
+   * two {@code ATTACH IF NOT EXISTS} or two {@code CREATE OR REPLACE SECRET} of one name that run
+   * at once, one fails.
    */
   private static final Object INIT_LOCK = new Object();
 
