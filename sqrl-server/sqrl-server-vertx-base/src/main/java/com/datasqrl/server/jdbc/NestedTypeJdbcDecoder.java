@@ -39,8 +39,8 @@ import org.duckdb.DuckDBStruct;
  * struct becomes a {@link JsonObject} keyed by field name and a map a {@link JsonObject} keyed by
  * the map keys, at any depth: inside lists, structs and maps.
  *
- * <p>Vert.x loads this class through {@code META-INF/services}, so it decodes for every JDBC pool
- * of the server. Values of other databases are decoded as before.
+ * <p>Only the DuckDB pool uses this decoder: {@code JdbcClientsConfig.duckDbPool} sets it as the
+ * pool's {@code decoderCls}. The other JDBC pools keep the Vert.x decoder.
  */
 public class NestedTypeJdbcDecoder extends JDBCDecoderImpl {
 
@@ -63,17 +63,6 @@ public class NestedTypeJdbcDecoder extends JDBCDecoderImpl {
     }
 
     return super.decodeUnhandledType(cls -> value, descriptor);
-  }
-
-  @Override
-  protected Object decodeSpecificVendorType(
-      SQLValueProvider valueProvider, JDBCColumnDescriptor descriptor) throws SQLException {
-    var value = valueProvider.apply(null);
-    if (isNested(value)) {
-      return toJson(value);
-    }
-
-    return super.decodeSpecificVendorType(cls -> value, descriptor);
   }
 
   private static boolean isNested(Object value) {

@@ -42,7 +42,7 @@ class NestedTypeJdbcDecoderTest {
   void setUp() throws Exception {
     vertx = Vertx.vertx();
     dataSource = new DuckDbDataSource("jdbc:duckdb:", "SET GLOBAL TimeZone='Europe/Budapest'");
-    pool = JDBCPool.pool(vertx, dataSource, new PoolOptions().setMaxSize(1));
+    pool = JdbcClientsConfig.duckDbPool(vertx, dataSource, new PoolOptions().setMaxSize(1));
   }
 
   @AfterEach
@@ -104,7 +104,19 @@ class NestedTypeJdbcDecoderTest {
         .isEqualTo("{\"missing\":null,\"plain\":[1,2],\"s\":\"x\"}");
   }
 
+  @Test
+  void givenPlainJdbcPool_whenReadStruct_thenNotDecodedAsJson() throws Exception {
+    var plainPool = JDBCPool.pool(vertx, dataSource, new PoolOptions().setMaxSize(1));
+
+    assertThat(read(plainPool, "SELECT {'city': 'Paris'} AS addr").getValue("addr"))
+        .isNotInstanceOf(JsonObject.class);
+  }
+
   private JsonObject read(String sql) throws Exception {
+    return read(pool, sql);
+  }
+
+  private static JsonObject read(Pool pool, String sql) throws Exception {
     return await(pool.preparedQuery(sql).execute()).iterator().next().toJson();
   }
 

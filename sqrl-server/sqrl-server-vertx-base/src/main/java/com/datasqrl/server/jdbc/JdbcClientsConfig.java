@@ -19,15 +19,21 @@ import com.datasqrl.server.config.JdbcConfig;
 import com.datasqrl.server.config.ServerConfig;
 import com.datasqrl.util.DuckDbInitializer;
 import com.google.common.collect.ImmutableMap;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.json.JsonObject;
+import io.vertx.core.net.NetClientOptions;
 import io.vertx.jdbcclient.JDBCConnectOptions;
 import io.vertx.jdbcclient.JDBCPool;
+import io.vertx.jdbcclient.impl.FakeDriver;
+import io.vertx.jdbcclient.impl.FakeSqlConnectOptions;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
 import io.vertx.sqlclient.SqlClient;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.Optional;
+import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -106,7 +112,27 @@ public class JdbcClientsConfig {
             .setMaxLifetime(0)
             .setIdleTimeout(0);
 
-    return JDBCPool.pool(vertx, new DuckDbDataSource(conf.getUrl(), initSql), poolOptions);
+    return duckDbPool(vertx, new DuckDbDataSource(conf.getUrl(), initSql), poolOptions);
+  }
+
+  /**
+   * Creates a pool on a DuckDB data source that decodes with {@link NestedTypeJdbcDecoder}, as no
+   * other pool does. {@link JDBCPool#pool(Vertx, DataSource, PoolOptions)} cannot set a decoder, so
+   * this builds the pool the way that method does, with the decoder in the connect options.
+   */
+  static Pool duckDbPool(Vertx vertx, DataSource dataSource, PoolOptions poolOptions) {
+    var connectOptions =
+        new JDBCConnectOptions()
+            .setExtraConfig(
+                new JsonObject().put("decoderCls", NestedTypeJdbcDecoder.class.getName()));
+
+    return new FakeDriver(dataSource::getConnection)
+        .createPool(
+            vertx,
+            () -> Future.succeededFuture(new FakeSqlConnectOptions(connectOptions)),
+            poolOptions,
+            new NetClientOptions(),
+            null);
   }
 
   private SqlClient initPostgresSqlClient() {
