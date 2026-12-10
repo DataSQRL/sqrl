@@ -1,0 +1,12 @@
+IMPORT sources.events;
+IMPORT functions.EchoFunction;
+IMPORT functions.TestFunction;
+
+/*+primary_key(workflow_id) */
+_Decisions := SELECT * FROM EchoFunction(input => TABLE Events PARTITION BY workflow_id);
+
+-- Flink computes the Java function, and the test table selects its column
+_CheckedDecisions := SELECT workflow_id, TestFunction(echo) AS checked FROM _Decisions;
+
+/*+test */
+DecisionsTest := SELECT workflow_id, checked FROM _CheckedDecisions ORDER BY workflow_id;

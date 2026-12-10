@@ -66,8 +66,8 @@ public class CapabilityAnalysis extends RexVisitorImpl<Void> {
 
   /**
    * Records the functions that the expressions call, but no features. {@code NOW()} is skipped: in
-   * a projection, unlike a filter or join condition, it doesn't make the query depend on query
-   * time.
+   * a projection or a table function call, unlike a filter or join condition, it doesn't make the
+   * query depend on query time.
    */
   public void analyzeFunctionCalls(Iterable<RexNode> rexNodes) {
     var functionCalls =
