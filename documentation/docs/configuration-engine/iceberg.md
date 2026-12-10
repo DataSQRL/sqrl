@@ -43,15 +43,17 @@ The hint also works on a `CREATE TABLE` with the `engine(iceberg)` hint, such as
 
 The hint adds the options of the `iceberg-maintenance` connector to the table:
 
-| Key                                          | Default    | Description                                                                                                                                           |
-|----------------------------------------------|------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `flink-maintenance.rewrite.enabled`          | `true`     | Compacts data files and drops the delete files it applied. Iceberg runs it after 10 commits or 10 minutes, whichever comes first                       |
-| `flink-maintenance.expire-snapshots.enabled` | `true`     | Removes old snapshots and the files only they reference. Without it, compacted files stay in the table. Iceberg runs it after 10 commits or one hour   |
-| `history.expire.max-snapshot-age-ms`         | `86400000` | Snapshots younger than this (one day) are kept, so time travel reaches back that far                                                                  |
-| `write.metadata.delete-after-commit.enabled` | `true`     | Deletes old `metadata.json` files after a commit                                                                                                       |
-| `write.metadata.previous-versions-max`       | `100`      | Number of old `metadata.json` files to keep. See the note on Hadoop catalogs below                                                                    |
+| Key                                                           | Default | Description                                                                                                                                          |
+|---------------------------------------------------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `flink-maintenance.rewrite.enabled`                           | `true`  | Compacts data files and drops the delete files it applied. Iceberg runs it after 10 commits or 10 minutes, whichever comes first                     |
+| `flink-maintenance.expire-snapshots.enabled`                  | `true`  | Removes old snapshots and the files only they reference. Without it, compacted files stay in the table. Iceberg runs it after 10 commits or one hour |
+| `flink-maintenance.expire-snapshots.max-snapshot-age-seconds` | `86400` | Snapshots younger than this (one day) are kept, so time travel reaches back that far                                                                 |
+| `write.metadata.delete-after-commit.enabled`                  | `true`  | Deletes old `metadata.json` files after a commit                                                                                                     |
+| `write.metadata.previous-versions-max`                        | `100`   | Number of old `metadata.json` files to keep. See the note on Hadoop catalogs below                                                                   |
 
 Override any of them, or add other [Iceberg maintenance options](https://iceberg.apache.org/docs/latest/flink-maintenance/) such as `flink-maintenance.rewrite.schedule.commit-count`, in the `iceberg-maintenance` connector of `package.json`.
+
+The job reads the `flink-maintenance.*` options, so a changed value applies when the job is deployed again. The `write.metadata.*` options are table properties, which Iceberg sets only when it creates the table: a changed value, or the hint added to an existing table, does not reach a table that exists already. Change them on the table instead, for example with Flink SQL `ALTER TABLE ... SET ('write.metadata.previous-versions-max' = '100')` in an Iceberg catalog.
 
 - The maintenance tasks are operators of the Flink job that writes the table. They use its task slots and memory. One task runs at a time per table, and a new one starts at most once a minute (`flink-maintenance.rate-limit-seconds`)
 - On a Hadoop catalog a maintenance task fails with `Metadata file for version N is missing` once the `metadata.json` it read last has been deleted, and it fails on every run after that. Each task runs about every two minutes, so keep `write.metadata.previous-versions-max` above the number of checkpoints in two minutes. The default of 100 covers checkpoint intervals down to about 2 seconds

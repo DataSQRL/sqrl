@@ -100,9 +100,9 @@ The following is the [default configuration file](https://raw.githubusercontent.
     "iceberg-maintenance": {
       "flink-maintenance.rewrite.enabled": "true",
       "flink-maintenance.expire-snapshots.enabled": "true",
+      "flink-maintenance.expire-snapshots.max-snapshot-age-seconds": "86400",
       "write.metadata.delete-after-commit.enabled": "true",
-      "write.metadata.previous-versions-max": "100",
-      "history.expire.max-snapshot-age-ms": "86400000"
+      "write.metadata.previous-versions-max": "100"
     },
     "postgres": {
       "connector": "jdbc-sqrl",

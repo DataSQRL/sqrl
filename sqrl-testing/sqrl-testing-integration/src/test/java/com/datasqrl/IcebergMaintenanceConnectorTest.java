@@ -17,14 +17,17 @@ package com.datasqrl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.iceberg.TableProperties;
 import org.apache.iceberg.flink.FlinkWriteOptions;
+import org.apache.iceberg.flink.maintenance.api.ExpireSnapshotsConfig;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -37,35 +40,34 @@ class IcebergMaintenanceConnectorTest {
   @Test
   void givenDefaultMaintenanceConnector_whenChecked_thenIcebergKnowsEveryKey() throws Exception {
     var known = new HashSet<String>();
-    known.addAll(flinkWriteOptionKeys());
+    known.addAll(configOptionKeys(FlinkWriteOptions.class));
+    known.addAll(configOptionKeys(ExpireSnapshotsConfig.class));
     known.addAll(tablePropertyKeys());
 
-    assertThat(defaultMaintenanceConnector()).isNotEmpty().isSubsetOf(known);
+    assertThat(defaultMaintenanceConnector().keySet()).isNotEmpty().isSubsetOf(known);
   }
 
   @Test
   void givenDefaultMaintenanceConnector_whenChecked_thenCompactionAndSnapshotExpiryAreOn()
       throws Exception {
     assertThat(defaultMaintenanceConnector())
-        .contains(
-            FlinkWriteOptions.COMPACTION_ENABLE.key(),
-            "flink-maintenance.expire-snapshots.enabled",
-            TableProperties.MAX_SNAPSHOT_AGE_MS);
+        .containsEntry(FlinkWriteOptions.COMPACTION_ENABLE.key(), "true")
+        .containsEntry(FlinkWriteOptions.EXPIRE_SNAPSHOTS_ENABLE.key(), "true")
+        .containsKey(ExpireSnapshotsConfig.MAX_SNAPSHOT_AGE_SECONDS);
   }
 
-  private static Set<String> defaultMaintenanceConnector() throws Exception {
+  private static Map<String, String> defaultMaintenanceConnector() throws Exception {
     try (var in =
         IcebergMaintenanceConnectorTest.class.getResourceAsStream("/default-package.json")) {
-      var connector = new ObjectMapper().readTree(in).at("/connectors/iceberg-maintenance");
-      var keys = new HashSet<String>();
-      connector.fieldNames().forEachRemaining(keys::add);
-      return keys;
+      var mapper = new ObjectMapper();
+      return mapper.convertValue(
+          mapper.readTree(in).at("/connectors/iceberg-maintenance"), new TypeReference<>() {});
     }
   }
 
-  private static Set<String> flinkWriteOptionKeys() throws Exception {
+  private static Set<String> configOptionKeys(Class<?> options) throws Exception {
     var keys = new HashSet<String>();
-    for (var field : FlinkWriteOptions.class.getFields()) {
+    for (var field : options.getFields()) {
       if (Modifier.isStatic(field.getModifiers()) && field.get(null) instanceof ConfigOption<?> o) {
         keys.add(o.key());
       }
