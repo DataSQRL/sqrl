@@ -1,0 +1,13 @@
+{
+  "data" : {
+    "TopVersionTest" : [ {
+      "id" : 1,
+      "version" : 2,
+      "label" : "id1-v2-older-ts-arrives-second"
+    }, {
+      "id" : 2,
+      "version" : 1,
+      "label" : "id2-only-row"
+    } ]
+  }
+}

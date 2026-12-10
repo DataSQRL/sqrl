@@ -1,0 +1,468 @@
+>>>inferred_schema.graphqls
+"An RFC-3339 compliant Full Date Scalar"
+scalar Date
+
+"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats"
+scalar DateTime
+
+type Events {
+  id: Long!
+  version: Long!
+  label: String!
+  ts: DateTime!
+}
+
+"A JSON scalar"
+scalar JSON
+
+type LatestEvent {
+  id: Long!
+  version: Long!
+  label: String!
+  ts: DateTime!
+}
+
+"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`."
+scalar LocalTime
+
+"A 64-bit signed integer"
+scalar Long
+
+type Query {
+  Events(limit: Int = 10, offset: Int = 0): [Events!]
+  LatestEvent(limit: Int = 10, offset: Int = 0): [LatestEvent!]
+  TopVersion(limit: Int = 10, offset: Int = 0): [TopVersion!]
+}
+
+type TopVersion {
+  id: Long!
+  version: Long!
+  label: String!
+  ts: DateTime!
+}
+
+enum _McpMethodType {
+  NONE
+  TOOL
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
+}
+
+enum _RestMethodType {
+  NONE
+  GET
+  POST
+}
+
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
+
+>>>pipeline_explain.txt
+=== Events
+ID:          default_catalog.default_database.Events
+Type:        stream
+Stage:       flink
+Primary key: id, version
+Timestamp:   ts
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - id: BIGINT NOT NULL
+ - version: BIGINT NOT NULL
+ - label: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - ts: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Events__base
+Annotations:
+ - stream-root: Events
+--- physical ---
+Table Events (postgres):
+ - primary key: id, version
+
+=== LatestEvent
+ID:          default_catalog.default_database.LatestEvent
+Type:        state
+Stage:       flink
+Primary key: id
+Timestamp:   ts
+Row count:   ~2e7
+--- definition ---
+Schema:
+ - id: BIGINT NOT NULL
+ - version: BIGINT NOT NULL
+ - label: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - ts: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Events
+Annotations:
+ - mostRecentDistinct: true
+ - stream-root: Events
+--- physical ---
+Table LatestEvent (postgres):
+ - primary key: id
+
+=== TopVersion
+ID:          default_catalog.default_database.TopVersion
+Type:        state
+Stage:       flink
+Primary key: id
+Timestamp:   ts
+Row count:   ~2e7
+--- definition ---
+Schema:
+ - id: BIGINT NOT NULL
+ - version: BIGINT NOT NULL
+ - label: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - ts: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Events
+Annotations:
+ - stream-root: Events
+--- physical ---
+Table TopVersion (postgres):
+ - primary key: id
+
+>>>flink-sql-no-functions.sql
+CREATE TEMPORARY TABLE `Events__schema` (
+  `id` BIGINT NOT NULL,
+  `version` BIGINT NOT NULL,
+  `label` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `ts` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL
+)
+WITH (
+  'connector' = 'filesystem',
+  'flexible-json.timestamp-format.standard' = 'ISO-8601',
+  'format' = 'flexible-json',
+  'path' = '${DATA_PATH}/events.jsonl'
+);
+CREATE TABLE `Events` (
+  PRIMARY KEY (`id`, `version`) NOT ENFORCED,
+  WATERMARK FOR `ts` AS `ts` - INTERVAL '0.001' SECOND
+)
+WITH (
+  'flexible-json.timestamp-format.standard' = 'ISO-8601',
+  'source.monitor-interval' = '1 sec'
+)
+LIKE `Events__schema`;
+CREATE VIEW `TopVersion`
+AS
+SELECT `id`, `version`, `label`, `ts`
+FROM (SELECT `id`, `version`, `label`, `ts`, ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `version` DESC NULLS LAST) AS `__sqrlinternal_rownum`
+  FROM `default_catalog`.`default_database`.`Events`) AS `t`
+WHERE `__sqrlinternal_rownum` = 1;
+CREATE VIEW `LatestEvent`
+AS
+SELECT `id`, `version`, `label`, `ts`
+FROM (SELECT `id`, `version`, `label`, `ts`, ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `ts` DESC NULLS LAST) AS `__sqrlinternal_rownum`
+  FROM `default_catalog`.`default_database`.`Events`) AS `t`
+WHERE `__sqrlinternal_rownum` = 1;
+CREATE TABLE `Events_1` (
+  `id` BIGINT NOT NULL,
+  `version` BIGINT NOT NULL,
+  `label` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `ts` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  PRIMARY KEY (`id`, `version`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.buffer-flush.max-rows' = '1',
+  'table-name' = 'Events',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `LatestEvent_2` (
+  `id` BIGINT NOT NULL,
+  `version` BIGINT NOT NULL,
+  `label` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `ts` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  PRIMARY KEY (`id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.buffer-flush.max-rows' = '1',
+  'sink.on-conflict.action' = 'TIMESTAMP',
+  'sink.on-conflict.timestamp-column' = 'ts',
+  'table-name' = 'LatestEvent',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `TopVersion_3` (
+  `id` BIGINT NOT NULL,
+  `version` BIGINT NOT NULL,
+  `label` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `ts` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  PRIMARY KEY (`id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.buffer-flush.max-rows' = '1',
+  'table-name' = 'TopVersion',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`Events_1`
+SELECT *
+FROM `default_catalog`.`default_database`.`Events`
+;
+INSERT INTO `default_catalog`.`default_database`.`LatestEvent_2`
+SELECT *
+FROM `default_catalog`.`default_database`.`Events`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`TopVersion_3`
+SELECT *
+FROM `default_catalog`.`default_database`.`TopVersion`
+ON CONFLICT DO DEDUPLICATE
+;
+END
+>>>kafka.json
+{
+  "topics" : [ ],
+  "testRunnerTopics" : [ ]
+}
+>>>postgres-schema.sql
+CREATE TABLE IF NOT EXISTS "Events" ("id" BIGINT NOT NULL, "version" BIGINT NOT NULL, "label" TEXT NOT NULL, "ts" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id","version"));
+CREATE TABLE IF NOT EXISTS "LatestEvent" ("id" BIGINT NOT NULL, "version" BIGINT NOT NULL, "label" TEXT NOT NULL, "ts" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id"));
+CREATE TABLE IF NOT EXISTS "TopVersion" ("id" BIGINT NOT NULL, "version" BIGINT NOT NULL, "label" TEXT NOT NULL, "ts" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("id"))
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Events",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"Events\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "LatestEvent",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"LatestEvent\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "TopVersion",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"TopVersion\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        }
+      ],
+      "mutations" : [ ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetEvents",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Events($limit: Int = 10, $offset: Int = 0) {\nEvents(limit: $limit, offset: $offset) {\nid\nversion\nlabel\nts\n}\n\n}",
+            "queryName" : "Events",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Events{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "id" : {
+                  "type" : "integer"
+                },
+                "version" : {
+                  "type" : "integer"
+                },
+                "label" : {
+                  "type" : "string"
+                },
+                "ts" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetLatestEvent",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query LatestEvent($limit: Int = 10, $offset: Int = 0) {\nLatestEvent(limit: $limit, offset: $offset) {\nid\nversion\nlabel\nts\n}\n\n}",
+            "queryName" : "LatestEvent",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/LatestEvent{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "id" : {
+                  "type" : "integer"
+                },
+                "version" : {
+                  "type" : "integer"
+                },
+                "label" : {
+                  "type" : "string"
+                },
+                "ts" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetTopVersion",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query TopVersion($limit: Int = 10, $offset: Int = 0) {\nTopVersion(limit: $limit, offset: $offset) {\nid\nversion\nlabel\nts\n}\n\n}",
+            "queryName" : "TopVersion",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/TopVersion{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "id" : {
+                  "type" : "integer"
+                },
+                "version" : {
+                  "type" : "integer"
+                },
+                "label" : {
+                  "type" : "string"
+                },
+                "ts" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\ntype Events {\n  id: Long!\n  version: Long!\n  label: String!\n  ts: DateTime!\n}\n\n\"A JSON scalar\"\nscalar JSON\n\ntype LatestEvent {\n  id: Long!\n  version: Long!\n  label: String!\n  ts: DateTime!\n}\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Events(limit: Int = 10, offset: Int = 0): [Events!]\n  LatestEvent(limit: Int = 10, offset: Int = 0): [LatestEvent!]\n  TopVersion(limit: Int = 10, offset: Int = 0): [TopVersion!]\n}\n\ntype TopVersion {\n  id: Long!\n  version: Long!\n  label: String!\n  ts: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}

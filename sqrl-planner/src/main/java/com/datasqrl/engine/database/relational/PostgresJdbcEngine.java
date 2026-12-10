@@ -18,19 +18,21 @@ package com.datasqrl.engine.database.relational;
 import static com.datasqrl.flinkrunner.connector.postgresql.jdbc.SqrlPostgresOptions.SINK_ON_CONFLICT;
 import static com.datasqrl.flinkrunner.connector.postgresql.jdbc.SqrlPostgresOptions.SINK_ON_CONFLICT_COLUMN;
 
-import com.datasqrl.config.ConnectorConf;
 import com.datasqrl.config.ConnectorFactoryFactory;
 import com.datasqrl.config.JdbcDialect;
 import com.datasqrl.config.PackageJson;
 import com.datasqrl.datatype.DataTypeMapping;
 import com.datasqrl.datatype.flink.jdbc.FlinkSqrlPostgresDataTypeMapper;
+import com.datasqrl.engine.pipeline.ExecutionStage;
 import com.datasqrl.flinkrunner.connector.postgresql.jdbc.SqrlPostgresOptions.OnConflictAction;
 import com.datasqrl.planner.analyzer.TableAnalysis;
+import com.datasqrl.planner.tables.FlinkTableBuilder;
 import com.datasqrl.server.jdbc.DatabaseType;
 import jakarta.inject.Inject;
 import java.util.Map;
 import java.util.TreeMap;
 import lombok.NonNull;
+import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeField;
 
 public class PostgresJdbcEngine extends AbstractJDBCDatabaseEngine {
@@ -63,33 +65,40 @@ public class PostgresJdbcEngine extends AbstractJDBCDatabaseEngine {
     return new PostgresStatementFactory(engineConfig);
   }
 
+  /**
+   * Creates the table like {@link #createTable} and sets the {@code TIMESTAMP} conflict action on
+   * the row time column, so that Postgres keeps the most recent row of each primary key, unless the
+   * connector options already set a conflict action.
+   */
   @Override
-  protected Map<String, String> getConnectorOptions(
-      ConnectorConf.Context.ContextBuilder ctxBuilder, TableAnalysis tableAnalysis) {
+  public JdbcEngineCreateTable createMostRecentDistinctTable(
+      ExecutionStage stage,
+      String originalTableName,
+      FlinkTableBuilder tableBuilder,
+      RelDataType relDataType,
+      TableAnalysis tableAnalysis) {
 
-    var connectorOptions = super.getConnectorOptions(ctxBuilder, tableAnalysis);
-    var mutableOptions = new TreeMap<>(connectorOptions);
+    var createdTable =
+        createTable(stage, originalTableName, tableBuilder, relDataType, tableAnalysis);
+    tableBuilder.setConnectorOptions(
+        withTimestampConflict(tableBuilder.getConnectorOptions(), tableAnalysis));
 
-    var tableType = tableAnalysis.getType();
-    if (tableType.isStream()) {
-      mutableOptions.putIfAbsent(SINK_ON_CONFLICT.key(), OnConflictAction.IGNORE.name());
+    return createdTable;
+  }
 
-      return mutableOptions;
+  private static Map<String, String> withTimestampConflict(
+      Map<String, String> connectorOptions, TableAnalysis tableAnalysis) {
+
+    var rowTimeColumn =
+        tableAnalysis.getRowTime().map(tableAnalysis::getField).map(RelDataTypeField::getName);
+    if (rowTimeColumn.isEmpty() || connectorOptions.containsKey(SINK_ON_CONFLICT.key())) {
+      return connectorOptions;
     }
 
-    if (tableType.isState()) {
-      var tsCol =
-          tableAnalysis.getRowTime().map(tableAnalysis::getField).map(RelDataTypeField::getName);
+    var options = new TreeMap<>(connectorOptions);
+    options.put(SINK_ON_CONFLICT.key(), OnConflictAction.TIMESTAMP.name());
+    options.put(SINK_ON_CONFLICT_COLUMN.key(), rowTimeColumn.get());
 
-      if (tsCol.isPresent() && !mutableOptions.containsKey(SINK_ON_CONFLICT.key())) {
-        mutableOptions.put(SINK_ON_CONFLICT.key(), OnConflictAction.TIMESTAMP.name());
-        mutableOptions.put(SINK_ON_CONFLICT_COLUMN.key(), tsCol.get());
-
-        return mutableOptions;
-      }
-    }
-
-    // No PG-specific change, return as is
-    return connectorOptions;
+    return options;
   }
 }

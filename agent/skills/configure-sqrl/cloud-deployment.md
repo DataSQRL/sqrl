@@ -159,6 +159,19 @@ Dedicated-node names are hard scheduling requirements: the workload remains Pend
 }
 ```
 
+## Upgrading an existing deployment from 0.12
+
+DataSQRL 0.12 wrote `STREAM` tables to Postgres with `ON CONFLICT (...) DO NOTHING` and `STATE` tables with `DO UPDATE` guarded by their timestamp column. DataSQRL 0.13 writes every table with `DO UPDATE`, except a `DISTINCT` table that Postgres deduplicates instead of Flink, which keeps the guard: a `DISTINCT` on a `STREAM` table ordered by the timestamp of the stream descending, that no other table computed in Flink and no `EXPORT` reads (see `postgres.md`). A `sink.on-conflict.action` in the `postgres` connector template still applies to every table.
+
+Find the affected tables: the sinks in the `flink-sql.sql` of the deployed build that set `'sink.on-conflict.action'`, and in the new `flink-sql.sql` do not. Their `'table-name'` is the Postgres table. Tell the user that rows stored before the upgrade stay as they are until Flink writes their key again:
+
+- Tables that used the guard (`TIMESTAMP`): the guard skipped a row with an older timestamp than the stored row, even when Flink had replaced the stored row with it, for example for a `DISTINCT` not ordered by its timestamp descending, or an outer join whose `GREATEST` timestamp goes back. Such a table can still hold rows that Flink has replaced. Rebuild it by emptying it and processing its input again from the start.
+- Tables that used `IGNORE`: the stored row is the first of the rows with the same primary key, and the new job stores the last one. They differ only when the key does not identify each row, for example a Kafka source with `debezium-json`. Rebuild such a table to replace the first rows.
+
+The tables that keep the guard, and every table when the template sets `TIMESTAMP`, set the same options in both builds, so they are not in that list. Their sink still changed: the 0.12 sink reduced the rows of a key in one write batch to the last one before the guard, so when two rows of a key arrived in one batch out of timestamp order, it stored the older row and dropped the newer one; 0.13 keeps the row with the latest timestamp. Such a row stays until a newer row of its key arrives. Ask the user whether the sources of these tables can deliver the rows of a key out of timestamp order, and if so, rebuild the tables the same way.
+
+After a restore from a checkpoint, `DO UPDATE` writes the rows since the checkpoint again, so a query can read an older version of a row until the job catches up. The change only removes sink options from the compiled Flink plan: the Postgres sink keeps no state, so the savepoint restores as before, and the database schema does not change.
+
 ## Upgrading an existing deployment from 0.11
 
 DataSQRL 0.12.2+ computes the generated `__pk_hash` primary key column with `hash_key` instead of `hash_columns`, which 0.11 used, so the same row gets a different key than before.

@@ -287,11 +287,13 @@ public class DAGPlanner {
                                 output != downstream
                                     && (output instanceof ExportNode
                                         || output.getChosenStage().equals(streamStage)));
-                if (exportEngine.supports(EngineFeature.MATERIALIZE_ON_KEY)
-                    && node.getTableAnalysis().isMostRecentDistinct()
-                    && !hasStreamConsumer) {
-                  // A most-recent-distinct node with no other stream consumers can be replaced
-                  // by materializing its input on the primary key in the datastore.
+                // A most-recent-distinct node with no other stream consumers can be replaced by
+                // materializing its input on the primary key in the datastore.
+                var materializeOnKey =
+                    exportEngine.supports(EngineFeature.MATERIALIZE_ON_KEY)
+                        && node.getTableAnalysis().isMostRecentDistinct()
+                        && !hasStreamConsumer;
+                if (materializeOnKey) {
                   errors.checkFatal(
                       node.getTableAnalysis().getPrimaryKey().isDefined(),
                       "Expected primary key: %s",
@@ -361,6 +363,10 @@ public class DAGPlanner {
                           datatype,
                           originalNodeTable,
                           includedBy.get());
+                } else if (materializeOnKey) {
+                  createdTable =
+                      exportEngine.createMostRecentDistinctTable(
+                          exportStage, originalTableName, tblBuilder, datatype, originalNodeTable);
                 } else if (downstream instanceof ExportNode) {
                   createdTable =
                       exportEngine.createTableForExportStatement(

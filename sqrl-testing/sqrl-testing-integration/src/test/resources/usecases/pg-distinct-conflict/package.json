@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "script": {
+    "main": "pg-distinct-conflict.sqrl"
+  },
+  "connectors": {
+    "postgres": {
+      "sink.buffer-flush.max-rows": "1"
+    }
+  },
+  "test-runner": {
+    "delay-sec": -1
+  }
+}

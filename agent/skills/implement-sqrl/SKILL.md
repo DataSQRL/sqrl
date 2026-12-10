@@ -220,10 +220,6 @@ For every join, decide the timestamp of the result: the time when the result row
 
 A regular join emits a new version of a result row each time either side changes. A row that keeps the timestamp of one side only looks out of date when the other side changes. API clients that sort or filter by that timestamp then get wrong results.
 
-The Postgres sink writes a new version of a `STATE` row only when this timestamp is not older than the stored one. `GREATEST` goes back to an older timestamp when the optional side of an outer join stops matching, for example because its row is deleted or filtered out. The sink then keeps the old joined values. For such a join, use only the timestamp of the preserved side, such as `l.ts` in a `LEFT JOIN`. It does not show changes of the optional side, but it never goes back.
-
-A `FULL JOIN` has no preserved side. If its sides can stop matching, `CAST` the result timestamp to its type, for example `CAST(GREATEST(...) AS TIMESTAMP_LTZ(3))`, to remove the row-time marker. The sink then writes every version without comparing timestamps.
-
 ### DISTINCT operator
 
 ```
