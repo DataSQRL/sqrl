@@ -506,6 +506,7 @@ InvalidCustomers := SELECT * FROM Customer WHERE name = '' OR email IS NULL ORDE
 ```
 
 Test-annotated tables are only executed when running the [`test` command](https://docs.datasqrl.com/docs/main/compiler.md#test-command) and otherwise ignored.
+A test table runs in the database, so it can call only the functions that the database runs (see [Functions in the Database](https://docs.datasqrl.com/docs/main/functions.md#functions-in-the-database)). Call any other function, such as a user-defined function, in a table without the hint, and select its result column in the test table.
 DataSQRL queries all test tables at the end of the test and snapshots the results in the [configured](https://docs.datasqrl.com/docs/main/configuration.md) `snapshot-folder`.
 
 Use `/*+ test(no_rows) */` to assert that a test table returns no rows. These tests will succeed without generating snapshots.

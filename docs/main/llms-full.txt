@@ -1006,6 +1006,7 @@ InvalidCustomers := SELECT * FROM Customer WHERE name = '' OR email IS NULL ORDE
 ```
 
 Test-annotated tables are only executed when running the [`test` command](https://docs.datasqrl.com/docs/main/compiler.md#test-command) and otherwise ignored.
+A test table runs in the database, so it can call only the functions that the database runs (see [Functions in the Database](https://docs.datasqrl.com/docs/main/functions.md#functions-in-the-database)). Call any other function, such as a user-defined function, in a table without the hint, and select its result column in the test table.
 DataSQRL queries all test tables at the end of the test and snapshots the results in the [configured](https://docs.datasqrl.com/docs/main/configuration.md) `snapshot-folder`.
 
 Use `/*+ test(no_rows) */` to assert that a test table returns no rows. These tests will succeed without generating snapshots.
@@ -4043,15 +4044,15 @@ Check out the [full list of function libraries](https://docs.datasqrl.com/docs/m
 
 ## Functions in the Database
 
-The compiler computes a table in the database only if the database can run every function that the table calls. PostgreSQL runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for PostgreSQL, such as `TRANSLATE`. It cannot run other functions, such as user-defined functions or `JSON_QUOTE`, so the compiler computes a table that calls one in Flink. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
+The compiler computes a table in the database only if the database can run every function that the table calls. PostgreSQL runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for PostgreSQL, such as `TRANSLATE`. It cannot run other functions, such as user-defined functions (scalar, aggregate, table and process table functions) or `JSON_QUOTE`, so the compiler computes a table that calls one in Flink. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
 
-Query functions and relationships always run in the database, and so does a table with `/*+ engine(postgres) */`. If one of them calls a function that the database cannot run, the compile fails with `Could not find execution stage for [...]`, and the stage analysis below the error names the function:
+Query functions, relationships and test tables always run in the database, and so does a table with `/*+ engine(postgres) */`. If one of them calls a function that the database cannot run, the compile fails with `Could not find execution stage for [...]`, and the stage analysis below the error names the function:
 
 ```
 Stage [postgres] does not support capabilities: [JSON_QUOTE (function)]
 ```
 
-Call the function in a table that Flink computes, and read its result column in the query function.
+Call the function in a table that Flink computes, and read its result column in the query function or test table.
 
 Some functions that PostgreSQL runs take only some arguments there. With another argument, the compile fails with an error that names the function, such as `Postgres can only run DATE_FORMAT with a literal pattern`:
 
