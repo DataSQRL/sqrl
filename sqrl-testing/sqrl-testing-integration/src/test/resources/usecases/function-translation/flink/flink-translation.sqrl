@@ -63,6 +63,9 @@ FunctionCalls := SELECT
                                                      AS try_cast_to_timestamptz_example,
     TRY_CAST('abc' AS INT)                           AS try_cast_fail_example,
     TRY_CAST('yes' AS BOOLEAN)                       AS try_cast_yes_to_bool_example,
+    TRY_CAST(CAST(dummy AS STRING) AS BOOLEAN)       AS try_cast_column_to_bool_example,
+    TRY_CAST(CONCAT('maybe', CAST(dummy AS STRING)) AS BOOLEAN)
+                                                     AS try_cast_column_fail_example,
 
     NOW() IS NOT NULL                                AS now_example,
     LOCALTIME IS NOT NULL                            AS local_time_example,
@@ -162,6 +165,9 @@ FunctionCalls := SELECT
                                                               AS array_distinct_null_example,
     ARRAY_SLICE(ARRAY['a', 'b', 'c', 'd', 'e'], -3, -2)       AS array_slice_from_end_example,
     ARRAY_SORT(ARRAY['c', CAST(NULL AS STRING), 'a'], FALSE)  AS array_sort_desc_example,
+    ARRAY_SORT(ARRAY['b', 'B', 'a', 'é', 'e'])                AS array_sort_case_example,
+    ARRAY_MAX(ARRAY['b', 'B', 'a'])                           AS array_max_case_example,
+    ARRAY_MIN(ARRAY['b', 'B', 'a'])                           AS array_min_case_example,
     MAP_KEYS(MAP['a', 1, 'b', 2])                             AS map_keys_example,
     MAP_UNION(MAP['a', 1], MAP['b', 2])                       AS map_union_example,
     MAP_VALUES(MAP['a', 1, 'b', 2])                           AS map_values_example,

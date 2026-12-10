@@ -44,6 +44,19 @@ Stage [postgres] does not support capabilities: [JSON_QUOTE (function)]
 
 Call the function in a table that Flink computes, and read its result column in the query function.
 
+Some functions that PostgreSQL runs take only some arguments there. With another argument, the compile fails with an error that names the function, such as `Postgres can only run DATE_FORMAT with a literal pattern`:
+
+- `DATE_FORMAT` needs a `TIMESTAMP` or `TIMESTAMP_LTZ` value and a literal pattern that uses only the fields `y`, `u`, `M`, `L`, `d`, `D`, `Q`, `q`, `E`, `a`, `H`, `h`, `m`, `s` and `S`, so no week-based fields, eras or time zones.
+- `SHA2` needs a hash length of 224, 256, 384 or 512.
+- `TIMESTAMPDIFF` counts months and years only between `TIMESTAMP`, `TIMESTAMP_LTZ` or `DATE` values.
+- `PRINTF` needs a literal format.
+
+Compute such a call in a table with `/*+ engine(flink) */`.
+
+PostgreSQL reads the pattern of `REGEXP`, `REGEXP_EXTRACT`, `REGEXP_EXTRACT_ALL` and `REGEXP_REPLACE` as a PostgreSQL regular expression, not as the Java regular expression that Flink reads. The compiler does not convert the pattern, and many patterns match the same text in both, but not all of them: `\b` is a word boundary in Java and a backspace in PostgreSQL, which writes a word boundary as `\y`, PostgreSQL rejects `\p{L}`, and for `a|ab`, Java takes the first alternative that matches, `a`, while PostgreSQL takes the longest match, `ab`. If the pattern relies on Java's behavior, compute the function in a table with `/*+ engine(flink) */`. PostgreSQL does not run `REGEXP_COUNT`, `REGEXP_INSTR` and `REGEXP_SUBSTR`, for the same reason.
+
+The PostgreSQL translations of `ARRAY_SORT` and `ARRAY_REVERSE` use functions that PostgreSQL 18 added (see [Version Compatibility](compatibility.md)).
+
 The compiler cannot check everything that PostgreSQL rejects, such as an argument type that a PostgreSQL function does not take. The [test command](compiler#test-command) prepares every PostgreSQL query of the API, and fails on a query that PostgreSQL cannot plan.
 
 ## User Defined Functions

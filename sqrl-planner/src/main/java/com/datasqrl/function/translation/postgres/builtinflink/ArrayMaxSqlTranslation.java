@@ -15,7 +15,7 @@
  */
 package com.datasqrl.function.translation.postgres.builtinflink;
 
-import com.datasqrl.function.translation.PostgresSqlTranslation;
+import com.datasqrl.calcite.function.OperatorRuleTransform;
 import com.datasqrl.function.translation.SqlTranslation;
 import com.google.auto.service.AutoService;
 import org.apache.calcite.sql.SqlCall;
@@ -24,10 +24,10 @@ import org.apache.flink.table.functions.BuiltInFunctionDefinitions;
 
 /**
  * Writes Flink's {@code ARRAY_MAX(array)}: the largest element that isn't null, or null for an
- * empty array.
+ * empty array. Strings are compared by code point, as in Flink.
  */
-@AutoService(SqlTranslation.class)
-public class ArrayMaxSqlTranslation extends PostgresSqlTranslation {
+@AutoService({SqlTranslation.class, OperatorRuleTransform.class})
+public class ArrayMaxSqlTranslation extends AbstractArrayOrderSqlTranslation {
 
   public ArrayMaxSqlTranslation() {
     super(BuiltInFunctionDefinitions.ARRAY_MAX);

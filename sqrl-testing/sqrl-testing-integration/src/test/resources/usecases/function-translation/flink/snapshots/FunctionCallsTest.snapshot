@@ -57,6 +57,8 @@
       "try_cast_to_timestamptz_example" : true,
       "try_cast_fail_example" : null,
       "try_cast_yes_to_bool_example" : true,
+      "try_cast_column_to_bool_example" : true,
+      "try_cast_column_fail_example" : null,
       "now_example" : true,
       "local_time_example" : true,
       "local_timestamp_example" : true,
@@ -123,6 +125,9 @@
       "array_distinct_null_example" : [ "b", null, "a" ],
       "array_slice_from_end_example" : [ "c", "d" ],
       "array_sort_desc_example" : [ "c", "a", null ],
+      "array_sort_case_example" : [ "B", "a", "b", "e", "é" ],
+      "array_max_case_example" : "b",
+      "array_min_case_example" : "B",
       "map_keys_example" : [ "a", "b" ],
       "map_union_example" : {
         "a" : 1,

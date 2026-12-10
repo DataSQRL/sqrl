@@ -630,6 +630,10 @@ The database computes a table only if it can run every function that the table c
 
 A query function or a relationship always runs in the database, and so does a table with `/*+engine(postgres) */`. If one of them calls a function that the database cannot run, the compile fails with `Could not find execution stage for [...]`, and the stage analysis below the error names the function: `Stage [postgres] does not support capabilities: [JSON_QUOTE (function)]`. Call the function in a table that Flink computes, and read its result column in the query function (see [Filters in API queries](#filters-in-api-queries)).
 
+Some functions run in Postgres only with some arguments. With another argument, the compile fails with an error that names the function, such as `Postgres can only run DATE_FORMAT with a literal pattern`: compute the call in a table with `/*+engine(flink) */`. `DATE_FORMAT` needs a `TIMESTAMP` or `TIMESTAMP_LTZ` value and a literal pattern without week-based fields, eras or time zones, and `SHA2` needs a hash length of 224, 256, 384 or 512.
+
+Postgres reads the regex of `REGEXP`, `REGEXP_EXTRACT`, `REGEXP_EXTRACT_ALL` and `REGEXP_REPLACE` as a Postgres regular expression, not as a Java one, and the compiler does not convert it: `\b` is a backspace (Postgres writes a word boundary as `\y`), `\p{L}` is an error, and `a|ab` matches `ab`, not `a`. If the regex relies on Java's behavior, compute the function in a table with `/*+engine(flink) */`. Postgres does not run `REGEXP_COUNT`, `REGEXP_INSTR` and `REGEXP_SUBSTR`.
+
 A table definition accepts only an enabled engine that can compute a table:
 
 | Engine     | Engine type |

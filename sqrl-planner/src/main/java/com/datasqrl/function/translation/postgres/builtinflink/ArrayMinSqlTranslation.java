@@ -15,7 +15,7 @@
  */
 package com.datasqrl.function.translation.postgres.builtinflink;
 
-import com.datasqrl.function.translation.PostgresSqlTranslation;
+import com.datasqrl.calcite.function.OperatorRuleTransform;
 import com.datasqrl.function.translation.SqlTranslation;
 import com.google.auto.service.AutoService;
 import org.apache.calcite.sql.SqlCall;
@@ -24,10 +24,10 @@ import org.apache.flink.table.functions.BuiltInFunctionDefinitions;
 
 /**
  * Writes Flink's {@code ARRAY_MIN(array)}: the smallest element that isn't null, or null for an
- * empty array.
+ * empty array. Strings are compared by code point, as in Flink.
  */
-@AutoService(SqlTranslation.class)
-public class ArrayMinSqlTranslation extends PostgresSqlTranslation {
+@AutoService({SqlTranslation.class, OperatorRuleTransform.class})
+public class ArrayMinSqlTranslation extends AbstractArrayOrderSqlTranslation {
 
   public ArrayMinSqlTranslation() {
     super(BuiltInFunctionDefinitions.ARRAY_MIN);
