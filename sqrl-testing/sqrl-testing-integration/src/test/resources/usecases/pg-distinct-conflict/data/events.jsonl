@@ -1,0 +1,3 @@
+{"id": 1, "version": 1, "label": "id1-v1-newer-ts-arrives-first", "ts": "2026-01-01T10:00:00.000Z"}
+{"id": 1, "version": 2, "label": "id1-v2-older-ts-arrives-second", "ts": "2026-01-01T09:00:00.000Z"}
+{"id": 2, "version": 1, "label": "id2-only-row", "ts": "2026-01-01T10:00:00.000Z"}

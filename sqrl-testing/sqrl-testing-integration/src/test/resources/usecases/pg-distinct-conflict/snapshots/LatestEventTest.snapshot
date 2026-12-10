@@ -1,0 +1,13 @@
+{
+  "data" : {
+    "LatestEventTest" : [ {
+      "id" : 1,
+      "version" : 1,
+      "label" : "id1-v1-newer-ts-arrives-first"
+    }, {
+      "id" : 2,
+      "version" : 1,
+      "label" : "id2-only-row"
+    } ]
+  }
+}

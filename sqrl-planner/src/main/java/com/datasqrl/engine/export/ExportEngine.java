@@ -61,6 +61,25 @@ public interface ExportEngine extends ExecutionEngine {
   }
 
   /**
+   * Creates the sink table of a most recent {@code DISTINCT} that the engine computes instead of
+   * Flink: Flink writes the rows of the {@code DISTINCT}'s input, and the engine deduplicates them
+   * on the primary key. The parameters are the same as for {@link #createTable}, with the analysis
+   * of the {@code DISTINCT}. Only called for engines that support {@link
+   * EngineFeature#MATERIALIZE_ON_KEY}. By default it creates the table like {@link #createTable},
+   * so the last written row of each key is stored; an engine overrides it to keep the row with the
+   * latest row time instead.
+   */
+  default EngineCreateTable createMostRecentDistinctTable(
+      ExecutionStage stage,
+      String originalTableName,
+      FlinkTableBuilder tableBuilder,
+      RelDataType relDataType,
+      TableAnalysis tableAnalysis) {
+
+    return createTable(stage, originalTableName, tableBuilder, relDataType, tableAnalysis);
+  }
+
+  /**
    * Creates the table of a computed table that the deployment of a standalone included project
    * writes, so that the current project only reads it. The parameters are the same as for {@link
    * #createTable}. Only called for engines that support {@link
