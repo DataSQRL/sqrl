@@ -28,6 +28,8 @@ After the upgrade, a server that reads one of these catalogs with DuckDB needs:
 
 Without the extensions, the catalog, the Glue region or `glue:GetCatalog`, the server fails to start. For a Glue catalog the compiler now turns on `use-credential-chain`, and neither catalog needs `use-version-guessing` any more.
 
+An Iceberg mutation table (`/*+engine(iceberg) */ CREATE TABLE ...`) now gets the options of an `iceberg-mutation` [connector template](https://docs.datasqrl.com/docs/main/configuration.md#connector-templates-connectors) on top of `iceberg`, if the project sets one. 0.12 ignored that template. If your `package.json` sets it, check that its `catalog-table` still names the existing tables, or the deployment writes into new, empty ones.
+
 ### Upgrading from 0.11
 
 DataSQRL 0.12.2+ computes the generated `__pk_hash` primary key column with `hash_key` instead of `hash_columns`, which 0.11 used.

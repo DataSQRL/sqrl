@@ -478,6 +478,23 @@ Connector templates are used to configure how the engines in the pipeline connec
 The [default connector configuration](https://docs.datasqrl.com/docs/main/configuration-default.md) works for most local use cases without adjustments.
 Refer to the individual engine configuration for connector configuration options related to that engine.
 
+Mutation tables are the internal tables that you create with `CREATE TABLE` and a `kafka` or `iceberg` engine hint, also when only an `EXPORT` writes into them. The API writes only to Kafka mutation tables, and they use the `kafka-mutation` template instead of `kafka`. An Iceberg mutation table uses the `iceberg` template with the options of an optional `iceberg-mutation` template on top, so it is in the catalog and warehouse of the other Iceberg tables unless `iceberg-mutation` sets other ones. The `WITH (...)` options of a table take precedence over its templates.
+
+For example, to give Iceberg mutation tables other names than the tables that DataSQRL materializes:
+
+```json
+{
+  "connectors": {
+    "iceberg": {
+      "catalog-table": "dev_${sqrl:table-id}"
+    },
+    "iceberg-mutation": {
+      "catalog-table": "raw_${sqrl:table-id}"
+    }
+  }
+}
+```
+
 ## Environment Variables (`${VAR}`)
 
 Environment variables can be referenced with two placeholder types:
