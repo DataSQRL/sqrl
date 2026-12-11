@@ -1,0 +1,7 @@
+{
+  "version": "1",
+  "enabled-engines": ["flink", "iceberg", "duckdb", "kafka", "postgres", "vertx"],
+  "script": {
+    "main": "metrics.sqrl"
+  }
+}
