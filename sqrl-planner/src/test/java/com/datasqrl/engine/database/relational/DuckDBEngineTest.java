@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -168,6 +169,154 @@ class DuckDBEngineTest {
         .isInstanceOf(CollectedException.class)
         .hasMessageContaining("'memory'")
         .hasMessageContaining("'catalog-name'");
+  }
+
+  @Test
+  void givenExternalTableInTheAttachedCatalog_whenReadsSourceTable_thenTrue() {
+    var engine =
+        createEngineWithIcebergConnector(
+            "{\"catalog-impl\": \"org.apache.iceberg.aws.glue.GlueCatalog\","
+                + " \"catalog-name\": \"lake\", \"catalog-database\": \"sales\"}");
+
+    var readsTable =
+        engine.readsSourceTable(
+            Map.of(
+                "connector", "iceberg",
+                "catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog",
+                "catalog-name", "lake",
+                "catalog-database", "raw",
+                "catalog-table", "orders"),
+            false);
+
+    assertThat(readsTable).isTrue();
+  }
+
+  @Test
+  void givenExternalTableInAnotherCatalogThanTheAttachedOne_whenReadsSourceTable_thenFalse() {
+    var engine =
+        createEngineWithIcebergConnector(
+            "{\"catalog-impl\": \"org.apache.iceberg.aws.glue.GlueCatalog\","
+                + " \"catalog-name\": \"lake\"}");
+
+    var readsTable =
+        engine.readsSourceTable(
+            Map.of(
+                "connector", "iceberg",
+                "catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog",
+                "catalog-name", "lake",
+                "glue.id", "123456789012",
+                "catalog-table", "orders"),
+            false);
+
+    assertThat(readsTable).isFalse();
+  }
+
+  @Test
+  void givenExternalGlueTableAndNoAttachedCatalog_whenReadsSourceTable_thenFalse() {
+    var engine = createEngineWithIcebergConnector("{\"warehouse\": \"/tmp/duckdb\"}");
+
+    var readsTable =
+        engine.readsSourceTable(
+            Map.of(
+                "connector", "iceberg",
+                "catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog",
+                "catalog-table", "orders"),
+            false);
+
+    assertThat(readsTable).isFalse();
+  }
+
+  @Test
+  void givenExternalHadoopTableInTheWarehouseOfTheConnector_whenReadsSourceTable_thenTrue() {
+    var engine = createEngineWithIcebergConnector("{\"warehouse\": \"s3://bucket/wh\"}");
+
+    var readsTable =
+        engine.readsSourceTable(
+            Map.of(
+                "connector", "iceberg",
+                "catalog-type", "hadoop",
+                "warehouse", "s3://bucket/wh",
+                "catalog-database", "raw"),
+            false);
+
+    assertThat(readsTable).isTrue();
+  }
+
+  /** The server may not reach the warehouse, so Flink copies the table. */
+  @Test
+  void givenExternalHadoopTableInAnotherWarehouse_whenReadsSourceTable_thenFalse() {
+    var engine = createEngineWithIcebergConnector("{\"warehouse\": \"s3://bucket/wh\"}");
+
+    for (var warehouse :
+        List.of("s3://bucket/raw", "hdfs://namenode:8020/wh", "/mnt/flink-only/wh")) {
+      var readsTable =
+          engine.readsSourceTable(
+              Map.of("connector", "iceberg", "catalog-type", "hadoop", "warehouse", warehouse),
+              false);
+
+      assertThat(readsTable).as(warehouse).isFalse();
+    }
+  }
+
+  @Test
+  void givenExternalHadoopTableWithItsOwnS3Options_whenReadsSourceTable_thenFalse() {
+    var engine = createEngineWithIcebergConnector("{\"warehouse\": \"s3://bucket/wh\"}");
+
+    var readsTable =
+        engine.readsSourceTable(
+            Map.of(
+                "connector", "iceberg",
+                "catalog-type", "hadoop",
+                "warehouse", "s3://bucket/wh",
+                "s3.endpoint", "http://minio:9000",
+                "s3.access-key-id", "key"),
+            false);
+
+    assertThat(readsTable).isFalse();
+  }
+
+  /** The server reads the tables of the pipeline through the catalog, not from a warehouse. */
+  @Test
+  void givenExternalHadoopTableAndAttachedCatalog_whenReadsSourceTable_thenFalse() {
+    var engine =
+        createEngineWithIcebergConnector(
+            "{\"catalog-impl\": \"org.apache.iceberg.aws.glue.GlueCatalog\","
+                + " \"warehouse\": \"s3://bucket/wh\"}");
+
+    var readsTable =
+        engine.readsSourceTable(
+            Map.of("connector", "iceberg", "catalog-type", "hadoop", "warehouse", "s3://bucket/wh"),
+            false);
+
+    assertThat(readsTable).isFalse();
+  }
+
+  @Test
+  void givenExternalTableOfCatalogDuckDbCannotAttach_whenReadsSourceTable_thenFalse() {
+    var engine = createEngineWithIcebergConnector("{\"warehouse\": \"/tmp/duckdb\"}");
+
+    var readsTable =
+        engine.readsSourceTable(
+            Map.of(
+                "connector", "iceberg",
+                "catalog-type", "hive",
+                "uri", "thrift://metastore:9083",
+                "warehouse", "s3://bucket/raw"),
+            false);
+
+    assertThat(readsTable).isFalse();
+  }
+
+  @Test
+  void givenTableThatTheIcebergEngineManages_whenReadsSourceTable_thenTrue() {
+    var engine = createEngineWithIcebergConnector("{\"warehouse\": \"/tmp/duckdb\"}");
+
+    var readsTable =
+        engine.readsSourceTable(
+            Map.of("connector", "iceberg", "catalog-database", "capture", "catalog-table", "t"),
+            true);
+
+    assertThat(readsTable).isTrue();
   }
 
   /** The derived keys as the server reads them from its DuckDB config. */

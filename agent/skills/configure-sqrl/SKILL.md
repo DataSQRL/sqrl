@@ -155,7 +155,7 @@ Invoke the `/test-sqrl` skill for which test packages to run and how.
 
 ## Engines (`enabled-engines`, `engines`)
 
-**Enable the minimal set of engines the project actually uses — nothing more.** Enabled engines determine what pipeline and deployment artifacts SQRL produces; some engines also provision or run services. Start from `flink` and add an engine only when a concrete capability below requires it.
+**Enable the minimal set of engines the project actually uses — nothing more.** Enabled engines determine what pipeline and deployment artifacts SQRL produces; some engines also provision or run services. Start from `flink` and add an engine only when a concrete capability below requires it. The one project that can leave `flink` out is one whose queries all read Iceberg tables where they are stored, see [iceberg.md](iceberg.md).
 At the end of the implementation, **always** check your engine set whether if is minimal or not, and prune engines that are no longer used.
 
 ```json
@@ -168,7 +168,7 @@ Enable each engine **only if** its trigger is present:
 
 | Engine                                 | Enable ONLY IF                                                                                             | Omit when                                                                   |
 |----------------------------------------|------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
-| **flink**                              | always — streaming/batch data processor                                                                    | never omit                                                                  |
+| **flink**                              | always, except the case on the right: it is the streaming/batch data processor                             | only when every query reads its Iceberg tables where they are stored, so the plan has no Flink job (see [iceberg.md](iceberg.md)) |
 | **postgres**                           | the API serves data from database-backed tables (query/point-lookup endpoints, full-text or vector search) | there is no served DB query — e.g. the only output is a data-lake or EXPORT |
 | **kafka**                              | there is a `SUBSCRIBE` subscription or a CREATE TABLE annotated with `/*+engine(kafka)*/` hint             | the API is plain request/response with no subscriptions or mutations        |
 | **iceberg**                            | a table is written to a data lake — must be paired with at least one Iceberg query engine (the two rows below) | there is no data-lake output                                                |

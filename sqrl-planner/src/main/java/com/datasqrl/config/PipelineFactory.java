@@ -30,6 +30,7 @@ public class PipelineFactory {
     var engineHolder = applicationContext.getBean(ExecutionEnginesHolder.class);
     var errorCollector = applicationContext.getBean(ErrorCollector.class);
 
-    return SimplePipeline.of(engineHolder.getEngines(), errorCollector);
+    return SimplePipeline.of(
+        engineHolder.getEngines(), engineHolder.getPlanningStreamEngine(), errorCollector);
   }
 }

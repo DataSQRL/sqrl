@@ -19,7 +19,20 @@ import com.datasqrl.engine.EngineFeature;
 import com.datasqrl.engine.ExecutionEngine;
 import org.apache.calcite.sql.SqlOperator;
 
-public record EngineStage(String name, ExecutionEngine engine) implements ExecutionStage {
+/**
+ * @param deployed see {@link ExecutionStage#isDeployed()}
+ */
+public record EngineStage(String name, ExecutionEngine engine, boolean deployed)
+    implements ExecutionStage {
+
+  public EngineStage(String name, ExecutionEngine engine) {
+    this(name, engine, true);
+  }
+
+  @Override
+  public boolean isDeployed() {
+    return deployed;
+  }
 
   @Override
   public boolean supportsFeature(EngineFeature capability) {

@@ -95,11 +95,13 @@ public abstract class BaseOsProcessManagerCmd extends BaseCmd {
    * Loads the Flink configuration generated for the plan directory.
    *
    * @param planDir directory containing the compiled plan artifacts
-   * @return loaded Flink configuration
+   * @return loaded Flink configuration, which is empty for a plan without a Flink job
    */
   @SneakyThrows
   protected Configuration getFlinkConfig(Path planDir) {
-    return ConfigLoaderUtils.loadFlinkConfig(planDir);
+    return ConfigLoaderUtils.hasFlinkJob(planDir)
+        ? ConfigLoaderUtils.loadFlinkConfig(planDir)
+        : new Configuration();
   }
 
   private Path resolveGivenCliDir(Path dir, String dirType) {

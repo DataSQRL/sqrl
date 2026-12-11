@@ -35,6 +35,9 @@ public class DuckDBEngine extends AbstractJDBCQueryEngine {
   /** The Iceberg catalog the server attaches, when the Iceberg connector names one DuckDB can. */
   private final Optional<DuckDbIcebergCatalog> icebergCatalog;
 
+  /** The options of the Iceberg connector, which say where the tables of the pipeline are. */
+  private final Map<String, String> icebergConnector;
+
   @Inject
   public DuckDBEngine(
       @NonNull PackageJson json, ConnectorFactoryFactory connectorFactory, ErrorCollector errors) {
@@ -57,7 +60,7 @@ public class DuckDBEngine extends AbstractJDBCQueryEngine {
         USE_CREDENTIAL_CHAIN_KEY,
         USE_CREDENTIAL_CHAIN_KEY);
 
-    var icebergConnector =
+    icebergConnector =
         connectorFactory
             .getOptionalConfig(IcebergEngineFactory.ENGINE_NAME)
             .map(ConnectorConf::toMap)
@@ -104,6 +107,30 @@ public class DuckDBEngine extends AbstractJDBCQueryEngine {
                   : Map.of(DuckDbIcebergCatalog.SERVER_CONFIG_KEY, catalogs);
             })
         .orElse(Map.of());
+  }
+
+  /**
+   * DuckDB reads a source table like it reads the tables that the pipeline materializes, in the
+   * database that the table is stored in. A table that the Iceberg engine manages is in the catalog
+   * of the connector, like those tables. An external table has to be in the catalog that the server
+   * attaches. Without an attached catalog, it has to be a Hadoop catalog table in the warehouse of
+   * the connector: DuckDB reads such a table from its directory, and the server reads the tables of
+   * the pipeline from that warehouse. The compiler does not know whether DuckDB reaches a table
+   * anywhere else, so the stream engine copies it.
+   */
+  @Override
+  public boolean readsSourceTable(Map<String, String> connectorOptions, boolean engineManaged) {
+    if (engineManaged) {
+      return true;
+    }
+    var tableCatalog = DuckDbIcebergCatalog.of(connectorOptions);
+    if (tableCatalog.isPresent()) {
+      return tableCatalog.equals(icebergCatalog);
+    }
+
+    return icebergCatalog.isEmpty()
+        && DuckDbIcebergCatalog.isReadByPath(connectorOptions)
+        && DuckDbIcebergCatalog.isInWarehouseOf(connectorOptions, icebergConnector);
   }
 
   @Override
