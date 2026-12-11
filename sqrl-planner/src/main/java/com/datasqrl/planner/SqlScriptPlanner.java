@@ -229,11 +229,13 @@ public class SqlScriptPlanner {
     /* to support server execution in the future, we add server_query to tables and query Stages
     and server_subscribe to tables and subscription stages.
      */
+    // A stream engine that is not deployed computes no table, so the databases compute them all
     this.tableStages =
         pipeline.stages().stream()
             .filter(
                 stage ->
-                    stage.getType() == EngineType.DATABASE || stage.getType() == EngineType.PROCESS)
+                    stage.getType() == EngineType.DATABASE
+                        || (stage.getType() == EngineType.PROCESS && stage.isDeployed()))
             .collect(Collectors.toList());
     this.queryStages =
         pipeline.stages().stream()
@@ -1337,7 +1339,10 @@ public class SqlScriptPlanner {
     return Optional.of(
         (origTableName, tableBuilder, dataType) -> {
           var mutationBuilder = MutationTable.builder();
-          mutationBuilder.generateAccess(generateAccess);
+          // The server writes mutations into the log only. A table that another engine manages,
+          // e.g. an Iceberg table, is written by an EXPORT or INSERT of a script
+          mutationBuilder.generateAccess(
+              generateAccess && mutationStage.get().getType() == EngineType.LOG);
           mutationBuilder.stage(mutationStage.get());
           MutationInsertType insertType =
               hintsAndDoc
@@ -1377,6 +1382,7 @@ public class SqlScriptPlanner {
    */
   private void addExport(
       SqrlExportStatement exportStmt, Sqrl2FlinkSQLTranslator sqrlEnv, ErrorCollector errors) {
+    checkStreamEngineWrites("An EXPORT", errors);
     var sinkPath = exportStmt.getPackageIdentifier().get();
     var sinkName = sinkPath.getLast();
     var tablePath = exportStmt.getTableIdentifier().get();
@@ -1554,12 +1560,23 @@ public class SqlScriptPlanner {
     dagBuilder.addExport(exportNode, inputNode);
   }
 
+  /** Only a stream engine that the project enables runs a statement that writes a table. */
+  private void checkStreamEngineWrites(String statement, ErrorCollector errors) {
+    errors.checkFatal(
+        streamStage.isDeployed(),
+        "%s statement needs a stream engine to write the table, but the project enables none."
+            + " Add '%s' to 'enabled-engines'.",
+        statement,
+        streamStage.name());
+  }
+
   private void addInsert(
       RichSqlInsert insert,
       HintsAndDoc hintsAndDocs,
       Sqrl2FlinkSQLTranslator sqrlEnv,
       ErrorCollector errors) {
 
+    checkStreamEngineWrites("An INSERT", errors);
     var sinkTableId = sqrlEnv.getInsertTarget(insert);
     var sinkTable = sqrlEnv.getTableLookup().lookupSourceTable(sinkTableId);
     errors.checkFatal(sinkTable != null, "Could not find INSERT target table: %s", sinkTableId);

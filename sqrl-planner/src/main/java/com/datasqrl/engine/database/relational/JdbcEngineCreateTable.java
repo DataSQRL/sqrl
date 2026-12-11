@@ -59,7 +59,12 @@ public record JdbcEngineCreateTable(
 
   public enum Role {
     MUTATION,
-    MATERIALIZATION
+    MATERIALIZATION,
+    /**
+     * An external table that the queries read where it is stored. The pipeline does not create it,
+     * so the plan has no statement for it
+     */
+    SOURCE
   }
 
   @Override
@@ -72,6 +77,26 @@ public record JdbcEngineCreateTable(
   public MutationCreateTable withTags(TableTags tags) {
     return new JdbcEngineCreateTable(
         tableName, logicalName, role, table, datatype, tableAnalysis, tags);
+  }
+
+  /**
+   * The table as queries read it where it is stored, through another table of the script, e.g. the
+   * view that covers a source.
+   *
+   * @param tableAnalysis the analysis of that table, whose statistics and hints apply to the
+   *     queries. The tags stay as they are
+   * @param connectorOptions the connector options that say where the table is stored
+   */
+  public JdbcEngineCreateTable readAs(
+      TableAnalysis tableAnalysis, Map<String, String> connectorOptions) {
+    return new JdbcEngineCreateTable(
+        tableName,
+        logicalName,
+        role,
+        table.copy().setConnectorOptions(connectorOptions),
+        datatype,
+        tableAnalysis,
+        tags);
   }
 
   @Override

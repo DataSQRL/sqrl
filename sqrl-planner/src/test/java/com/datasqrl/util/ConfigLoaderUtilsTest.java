@@ -237,6 +237,23 @@ class ConfigLoaderUtilsTest {
   }
 
   @Test
+  void givenPlanDirWithFlinkSql_whenHasFlinkJob_thenTrue() throws IOException {
+    var planDir = Files.createDirectories(tempDir.resolve("plan"));
+    Files.writeString(planDir.resolve("flink-sql.sql"), "EXECUTE STATEMENT SET BEGIN END");
+
+    assertThat(ConfigLoaderUtils.hasFlinkJob(planDir)).isTrue();
+  }
+
+  @Test
+  void givenPlanDirWithoutFlinkSql_whenHasFlinkJob_thenFalse() throws IOException {
+    var planDir = Files.createDirectories(tempDir.resolve("plan"));
+    Files.writeString(planDir.resolve("iceberg.json"), "{}");
+
+    assertThat(ConfigLoaderUtils.hasFlinkJob(planDir)).isFalse();
+    assertThat(ConfigLoaderUtils.hasFlinkJob(tempDir.resolve("missing"))).isFalse();
+  }
+
+  @Test
   void loadFlinkConfig_shouldLoadSuccessfully_whenConfigExists() throws IOException {
     // Arrange
     Path planDir = tempDir.resolve("plan");

@@ -31,6 +31,7 @@ import com.datasqrl.plan.validate.ExecutionGoal;
 import com.datasqrl.util.ConfigLoaderUtils;
 import com.datasqrl.util.OsProcessManager;
 import java.nio.file.Path;
+import java.util.Optional;
 import org.apache.flink.configuration.Configuration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,13 +82,15 @@ class RunCmdTest {
           .when(() -> ConfigLoaderUtils.loadResolvedConfig(errors, buildDir))
           .thenReturn(mockSqrlConfig);
 
+      mocked.when(() -> ConfigLoaderUtils.hasFlinkJob(planDir)).thenReturn(true);
       mocked.when(() -> ConfigLoaderUtils.loadFlinkConfig(planDir)).thenReturn(flinkConfig);
 
       try (MockedConstruction<OsProcessManager> serviceManagerMocked =
               mockConstruction(OsProcessManager.class);
           MockedConstruction<DatasqrlRun> datasqrlRunMocked =
               mockConstruction(
-                  DatasqrlRun.class, (mock, context) -> when(mock.run()).thenReturn(null))) {
+                  DatasqrlRun.class,
+                  (mock, context) -> when(mock.run()).thenReturn(Optional.empty()))) {
 
         runCmd.execute(errors);
 
@@ -102,6 +105,33 @@ class RunCmdTest {
 
         DatasqrlRun constructed = datasqrlRunMocked.constructed().get(0);
         verify(constructed).run();
+      }
+    }
+  }
+
+  @Test
+  void givenPlanWithoutFlinkJob_whenExecute_thenRunsWithoutLoadingFlinkConfig() throws Exception {
+    runCmd.cli = new DatasqrlCli(tempDir, StatusHook.NONE, false);
+    var planDir = runCmd.getTargetDir().resolve(SqrlConstants.PLAN_DIR);
+
+    try (MockedStatic<ConfigLoaderUtils> mocked = mockStatic(ConfigLoaderUtils.class)) {
+      mocked
+          .when(() -> ConfigLoaderUtils.loadResolvedConfig(errors, runCmd.getBuildDir()))
+          .thenReturn(mock(PackageJson.class));
+      mocked.when(() -> ConfigLoaderUtils.hasFlinkJob(planDir)).thenReturn(false);
+
+      try (MockedConstruction<OsProcessManager> serviceManagerMocked =
+              mockConstruction(OsProcessManager.class);
+          MockedConstruction<DatasqrlRun> datasqrlRunMocked =
+              mockConstruction(
+                  DatasqrlRun.class,
+                  (mock, context) -> when(mock.run()).thenReturn(Optional.empty()))) {
+
+        runCmd.execute(errors);
+
+        mocked.verify(() -> ConfigLoaderUtils.loadFlinkConfig(planDir), never());
+        assertThat(serviceManagerMocked.constructed()).hasSize(1);
+        verify(datasqrlRunMocked.constructed().get(0)).run();
       }
     }
   }

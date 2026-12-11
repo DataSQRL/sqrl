@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 
 import com.datasqrl.config.ConnectorFactoryFactoryImpl;
 import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
+import com.datasqrl.engine.database.relational.JdbcStatementFactory.QueryResult;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.plan.table.TableStatistic;
 import com.datasqrl.planner.analyzer.TableAnalysis;
@@ -33,6 +34,7 @@ import com.datasqrl.util.ConfigLoaderUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -161,6 +163,48 @@ class DuckDbStatementFactoryTest {
     assertThat(sql).contains("\"iceberg_scan\"('/tmp/duckdb/default_database/orders'");
   }
 
+  @Test
+  void givenExternalTableInAnotherDatabase_whenCreateQuery_thenScansItsOwnDirectory() {
+    var externalTable =
+        Map.of("warehouse", "s3://bucket/raw", "catalog-type", "hadoop", "catalog-database", "crm");
+
+    var sql = createQuerySql(HADOOP_CONNECTOR, externalTable, Role.SOURCE, scan(relBuilder()));
+
+    assertThat(sql)
+        .isEqualTo(
+            "SELECT *\nFROM \"iceberg_scan\"('s3://bucket/raw/crm/orders',"
+                + " ALLOW_MOVED_PATHS = TRUE)");
+  }
+
+  @Test
+  void givenExternalTableInTheAttachedCatalog_whenCreateQuery_thenReadsItInItsDatabase() {
+    var externalTable = new HashMap<>(GLUE_CONNECTOR);
+    externalTable.put("catalog-database", "crm");
+
+    var sql = createQuerySql(GLUE_CONNECTOR, externalTable, Role.SOURCE, scan(relBuilder()));
+
+    assertThat(sql).isEqualTo("SELECT *\nFROM \"lake\".\"crm\".\"orders\"");
+  }
+
+  @Test
+  void givenExternalTable_whenCreateQuery_thenViewReferencesItWithItsDatabase() {
+    var externalTable =
+        Map.of("warehouse", "/tmp/duckdb", "catalog-type", "hadoop", "catalog-database", "crm");
+
+    var view = createQuery(HADOOP_CONNECTOR, externalTable, Role.SOURCE, scan(relBuilder())).view();
+
+    assertThat(view.getReferencedTables()).containsExactly("crm.orders");
+  }
+
+  @Test
+  void givenTableOfThePipeline_whenCreateQuery_thenViewReferencesItsStatement() {
+    for (var role : List.of(Role.MATERIALIZATION, Role.MUTATION)) {
+      var view = createQuery(HADOOP_CONNECTOR, HADOOP_CONNECTOR, role, scan(relBuilder())).view();
+
+      assertThat(view.getReferencedTables()).containsExactly("orders");
+    }
+  }
+
   /** Compiles a query on a table with the given options in a project with the given connector. */
   private String createQuerySql(
       Map<String, String> icebergConnector, Map<String, String> tableOptions, RelNode relNode) {
@@ -168,6 +212,17 @@ class DuckDbStatementFactoryTest {
   }
 
   private String createQuerySql(
+      Map<String, String> icebergConnector,
+      Map<String, String> tableOptions,
+      Role role,
+      RelNode relNode) {
+    return createQuery(icebergConnector, tableOptions, role, relNode)
+        .execQueryBuilder()
+        .build()
+        .getSql();
+  }
+
+  private QueryResult createQuery(
       Map<String, String> icebergConnector,
       Map<String, String> tableOptions,
       Role role,
@@ -187,10 +242,7 @@ class DuckDbStatementFactoryTest {
 
     return createFactory(icebergConnector)
         .createQuery(
-            new Query(function, relNode, ErrorCollector.root()), false, Map.of(TABLE_ID, table))
-        .execQueryBuilder()
-        .build()
-        .getSql();
+            new Query(function, relNode, ErrorCollector.root()), false, Map.of(TABLE_ID, table));
   }
 
   /** Loads a package with the duckdb engine and the iceberg connector as the compiler does. */

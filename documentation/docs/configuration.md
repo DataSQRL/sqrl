@@ -30,7 +30,7 @@ DataSQRL supports the following engines:
 * **[vertx](configuration-engine/vertx)**: Eclipse Vert.x is a reactive server framework
 
 Guidelines for choosing the enabled engines in a pipeline:
-* Always choose one data processor (i.e. "flink")
+* Always choose one data processor (i.e. "flink"). The only pipeline that needs none is one whose queries read all their tables from Iceberg where they are stored, see [Pipelines without a Flink Job](configuration-engine/iceberg#pipelines-without-a-flink-job)
 * Choose a log engine (i.e. "kafka") to produce data streams
 * Choose a database engine (realtime or analytic) to produce data that can be queried
 * Choose a server engine (i.e. "vertx") to produce data APIs (e.g. GraphQL, REST, MCP)

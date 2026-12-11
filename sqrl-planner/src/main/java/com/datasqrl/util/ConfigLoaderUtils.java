@@ -202,6 +202,16 @@ public final class ConfigLoaderUtils {
   }
 
   /**
+   * Whether the plan directory has a Flink job. A plan has none when Flink would write no table,
+   * because the queries of the pipeline read all their tables where they are stored.
+   *
+   * @param planDir the plan directory, for example {@code build/deploy/plan}
+   */
+  public static boolean hasFlinkJob(Path planDir) {
+    return Files.isRegularFile(planDir.resolve(SqrlConstants.FLINK_SQL_FILE));
+  }
+
+  /**
    * Loads Flink configuration from a {@code flink-config.yaml} file that is assumed to exist inside
    * the given plan directory.
    *

@@ -47,6 +47,13 @@ public class MaterializationStagePlan {
   /** All the mutations we write to this stage, only applies to stages supporting mutations */
   @Singular List<EngineCreateTable> mutations;
 
+  /**
+   * The source tables that the queries of this stage read where they are stored, see {@link
+   * com.datasqrl.engine.export.ExportEngine#readSourceTable}: external tables, which the pipeline
+   * does not create, and tables that the engine manages, which are also among the mutations.
+   */
+  @Singular List<EngineCreateTable> sources;
+
   /** Passed through since the engines might need it for query manipulation */
   Utils utils;
 

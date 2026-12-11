@@ -1,0 +1,15 @@
+{
+  "version": "1",
+  "enabled-engines": ["vertx", "iceberg", "duckdb"],
+  "script": {
+    "main": "iceberg-source-query.sqrl"
+  },
+  "connectors": {
+    "iceberg": {
+      "catalog-table": "dev_${sqrl:table-name}"
+    },
+    "iceberg-mutation": {
+      "catalog-table": "${sqrl:table-name}"
+    }
+  }
+}

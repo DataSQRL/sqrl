@@ -52,7 +52,8 @@ public class DuckdbTestExtension extends AbstractUseCaseExtension {
   @Override
   protected boolean supports(UseCaseParam param) {
     return param.getUseCaseName().equals("duckdb")
-        || param.getUseCaseName().equals("analytics-only");
+        || param.getUseCaseName().equals("analytics-only")
+        || param.getUseCaseName().equals("iceberg-direct-query");
   }
 
   @Override

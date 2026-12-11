@@ -95,7 +95,9 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
       Query query, boolean withView, Map<String, JdbcEngineCreateTable> tableIdMap) {
 
     // Collect tables before the scans are replaced with iceberg_scan calls
-    var referencedTables = getReferencedTables(query.relNode(), tableIdMap);
+    var referencedTables =
+        getReferencedTables(
+            query.relNode(), tableIdMap, DuckDbStatementFactory::getReferencedTableName);
     var ctes = materializedScanCtePlanner.getMaterializedScanCtes(query.relNode(), tableIdMap);
     if (ctes.isEmpty()) {
       var replaced = query.relNode().accept(new IcebergTableScanRewriter(tableIdMap, Set.of()));
@@ -149,18 +151,30 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
             Collectors.toMap(Map.Entry::getKey, entry -> getTableIdentifier(entry.getValue())));
   }
 
-  private SqlIdentifier getTableIdentifier(JdbcEngineCreateTable table) {
-    var connector = table.table().getConnectorOptions();
+  /**
+   * The name that the plan lists a table by among the tables that a view reads: the name of its
+   * statement. An external table has no statement and can have the name of a table in another
+   * database, so it is listed with its database.
+   */
+  private static String getReferencedTableName(JdbcEngineCreateTable table) {
+    return table.role() == Role.SOURCE
+        ? getDatabaseName(table) + "." + table.tableName()
+        : table.tableName();
+  }
 
+  private static String getDatabaseName(JdbcEngineCreateTable table) {
+    return table
+        .table()
+        .getConnectorOptions()
+        .getOrDefault(ICEBERG_CATALOG_DATABASE_KEY, FLINK_DEFAULT_DATABASE);
+  }
+
+  private SqlIdentifier getTableIdentifier(JdbcEngineCreateTable table) {
     return getCatalog(table)
         .map(
             catalog ->
                 new SqlIdentifier(
-                    List.of(
-                        catalog.alias(),
-                        connector.getOrDefault(
-                            ICEBERG_CATALOG_DATABASE_KEY, FLINK_DEFAULT_DATABASE),
-                        table.tableName()),
+                    List.of(catalog.alias(), getDatabaseName(table), table.tableName()),
                     SqlParserPos.ZERO))
         .orElseGet(() -> new SqlIdentifier(table.tableName(), SqlParserPos.ZERO));
   }
@@ -230,8 +244,7 @@ public class DuckDbStatementFactory extends AbstractJdbcStatementFactory {
       var connector = createTable.table().getConnectorOptions();
 
       var warehouse = connector.get(ICEBERG_WAREHOUSE_KEY);
-      var databaseName =
-          connector.getOrDefault(ICEBERG_CATALOG_DATABASE_KEY, FLINK_DEFAULT_DATABASE);
+      var databaseName = getDatabaseName(createTable);
       var rexBuilder = new RexBuilder(new TypeFactory());
       if (warehouse.startsWith("file://")) {
         warehouse = warehouse.substring(7);

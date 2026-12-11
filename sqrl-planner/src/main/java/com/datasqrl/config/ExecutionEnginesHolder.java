@@ -25,6 +25,7 @@ import com.datasqrl.engine.database.relational.SnowflakeEngineFactory;
 import com.datasqrl.engine.export.PrintEngineFactory;
 import com.datasqrl.engine.log.kafka.KafkaLogEngine;
 import com.datasqrl.engine.server.VertxEngineFactory;
+import com.datasqrl.engine.stream.flink.FlinkEngineFactory;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.plan.validate.ExecutionGoal;
 import com.datasqrl.util.ServiceLoaderDiscovery;
@@ -34,6 +35,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +60,7 @@ public class ExecutionEnginesHolder {
   private final ExecutionGoal execGoal;
 
   private volatile Map<String, ExecutionEngine> engines = null;
+  private volatile ExecutionEngine planningStreamEngine = null;
 
   public void initEnabledEngines() {
     getEngines();
@@ -117,6 +120,27 @@ public class ExecutionEnginesHolder {
         .forEach(e -> filteredEngines.put(e.getName(), e));
 
     return Collections.unmodifiableMap(filteredEngines);
+  }
+
+  /**
+   * Returns the stream engine that plans the script when the project enables none: the planner
+   * reads the source tables through it, but the pipeline does not deploy it. Empty if the project
+   * enables a stream engine.
+   */
+  public Optional<ExecutionEngine> getPlanningStreamEngine() {
+    var hasStreamEngine =
+        getEngines().values().stream().anyMatch(engine -> engine.getType() == EngineType.PROCESS);
+    if (hasStreamEngine) {
+      return Optional.empty();
+    }
+    if (planningStreamEngine == null) {
+      synchronized (this) {
+        if (planningStreamEngine == null) {
+          planningStreamEngine = getEngineInstance(FlinkEngineFactory.ENGINE_NAME);
+        }
+      }
+    }
+    return Optional.of(planningStreamEngine);
   }
 
   ExecutionEngine getEngineInstance(String engineName) {

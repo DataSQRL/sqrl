@@ -156,6 +156,37 @@ class DuckDbIcebergCatalogTest {
   }
 
   @Test
+  void givenTableOfHadoopCatalogWithWarehouse_whenIsReadByPath_thenTrue() {
+    var tables =
+        List.of(
+            Map.of("catalog-type", "hadoop", "warehouse", "/tmp/duckdb"),
+            Map.of(
+                "catalog-impl", "org.apache.iceberg.hadoop.HadoopCatalog",
+                "warehouse", "s3://bucket/wh"));
+
+    for (var table : tables) {
+      assertThat(DuckDbIcebergCatalog.isReadByPath(table)).isTrue();
+    }
+  }
+
+  @Test
+  void givenTableWithoutHadoopCatalogOrWarehouse_whenIsReadByPath_thenFalse() {
+    var tables =
+        List.of(
+            // An iceberg connector without a catalog type uses a Hive catalog
+            Map.of("warehouse", "/tmp/duckdb"),
+            Map.of("catalog-type", "hadoop"),
+            Map.of("catalog-type", "hive", "warehouse", "s3://bucket/wh"),
+            Map.of(
+                "catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog",
+                "warehouse", "s3://bucket/wh"));
+
+    for (var table : tables) {
+      assertThat(DuckDbIcebergCatalog.isReadByPath(table)).isFalse();
+    }
+  }
+
+  @Test
   void givenAttachedCatalog_whenDescribeIfReadByGuessing_thenEmpty() {
     assertThat(
             DuckDbIcebergCatalog.describeIfReadByGuessing(
