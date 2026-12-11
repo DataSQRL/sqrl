@@ -1,0 +1,7 @@
+[FATAL] An EXPORT statement needs a stream engine to write the table, but the project enables none. Add 'flink' to 'enabled-engines'.
+in script:iceberg-source-export.sqrl [14:1]:
+
+-- Only a stream engine writes a table
+EXPORT _Totals TO UserTotals;
+^
+

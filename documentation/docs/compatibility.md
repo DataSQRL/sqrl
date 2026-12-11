@@ -22,6 +22,20 @@ DataSQRL builds on top of Flink and the Flink connector ecosystem.
 
 ### Upgrading from 0.13
 
+In a project whose only Iceberg query engine is DuckDB, a query on an Iceberg source table now reads the table itself: a table of the `iceberg` engine (`/*+engine(iceberg) */ CREATE TABLE ...`), or an external `iceberg` connector table in the Glue or REST catalog that DuckDB attaches. In 0.13 Flink copied the source into a second Iceberg table when the job started, and the query read that copy. After the upgrade:
+
+- The query returns what the source holds when the query runs. In 0.13 it returned the rows that Flink had copied: for a source without `'streaming' = 'true'`, the rows the source held when the job started.
+- The plan no longer has the copy (`CREATE TABLE` and `INSERT` in `flink-sql.sql`, the table in `iceberg.json`). The table that the 0.13 deployment wrote stays in the catalog until you drop it.
+- If the pipeline still has a Flink job after the upgrade, the job does not restore from its 0.13 savepoint as it is. The savepoint holds state for the sink of the copy, which the new plan no longer has, and the removed operators can move the ids of the operators that stay, which then lose their state too. Compile with `--check-state-upgrade-from` and the 0.13 build folder to see the affected operators (see [Upgrading from a Savepoint](compilation-output#upgrading-from-a-savepoint)), or start the new job without the savepoint.
+- A view on an external table that is read this way lists the table in `referencedTables` of `iceberg.json` as `<database>.<table>`. The table has no statement in the plan, so tooling that looks up each entry among the table statements has to skip it.
+- A plan whose queries read all their tables this way has no Flink job and no `flink-*` files. Deployment tooling that always starts the Flink job has to skip it for such a plan.
+- The Flink job no longer creates a source table that is missing, unless it still writes or reads the table. In 0.13 the copy created it when the job started. A query on a table that does not exist fails, so deploy the pipeline that writes the table first.
+- A source with a `partition_key` hint is still copied. To keep a copy of another source, define a table on it that Flink computes: `/*+engine(flink) */ Copy := SELECT * FROM Source;`.
+
+See [Queries on Iceberg Source Tables](configuration-engine/iceberg#queries-on-iceberg-source-tables).
+
+An `/*+engine(iceberg) */ CREATE TABLE` in the main script of a project with the `vertx` engine now compiles. 0.13 stopped with `Unsupported mutation implementation`, because it tried to expose the table as a GraphQL mutation.
+
 `/*+ maintenance(regular) */` now compacts Iceberg tables and expires their snapshots older than one day. In 0.13 it did nothing. After the upgrade, the job deletes the older snapshots of such a table and the files only they reference, so time travel reaches back one day. See [Table Maintenance](configuration-engine/iceberg#table-maintenance).
 
 A table that 0.13 or earlier created with the hint keeps `write.metadata.previous-versions-max` at 10, because Iceberg sets it only when it creates the table. On a Hadoop catalog with a checkpoint interval under about 12 seconds, its maintenance then fails with `Metadata file for version N is missing`. Raise the property on the table, for example with Flink SQL `ALTER TABLE ... SET ('write.metadata.previous-versions-max' = '100')` in an Iceberg catalog.

@@ -1,0 +1,28 @@
+IMPORT data.readings AS _Readings;
+IMPORT tables.history AS history;
+
+_Hourly := SELECT sensorid, window_start AS windowStart, MAX(temperature) AS maxTemp, COUNT(*) AS samples
+           FROM TABLE(TUMBLE(TABLE _Readings, DESCRIPTOR(ts), INTERVAL '1' HOUR))
+           GROUP BY sensorid, window_start, window_end;
+
+_Totals := SELECT sensorid, MAX(temperature) AS maxTemp, COUNT(*) AS samples
+           FROM _Readings GROUP BY sensorid;
+
+EXPORT _Hourly TO history.HourlyHistory;
+EXPORT _Totals TO history.SensorTotals;
+
+-- DuckDB reads the tables that the exports write, Flink does not copy them
+History(sensorid BIGINT NOT NULL) :=
+    SELECT * FROM history.HourlyHistory WHERE sensorid = :sensorid ORDER BY windowStart;
+
+/*+test */
+HistoryTest := SELECT sensorid, windowStart, maxTemp, samples
+               FROM history.HourlyHistory ORDER BY sensorid, windowStart;
+
+/*+test */
+TotalsTest := SELECT sensorid, maxTemp, samples FROM history.SensorTotals ORDER BY sensorid;
+
+/*+test */
+JoinTest := SELECT h.sensorid, COUNT(*) AS hours, MAX(t.samples) AS samples
+            FROM history.HourlyHistory h JOIN history.SensorTotals t ON h.sensorid = t.sensorid
+            GROUP BY h.sensorid ORDER BY h.sensorid;

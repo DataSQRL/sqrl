@@ -106,6 +106,20 @@ public class DuckDBEngine extends AbstractJDBCQueryEngine {
         .orElse(Map.of());
   }
 
+  /**
+   * DuckDB reads a source table like it reads the tables that the pipeline materializes, in the
+   * database that the table is stored in. A table that the Iceberg engine manages is in the catalog
+   * of the connector, like those tables. An external table has to be in the catalog that the server
+   * attaches. The compiler does not know whether DuckDB reaches a table anywhere else, so the
+   * stream engine copies it.
+   */
+  @Override
+  public boolean readsSourceTable(Map<String, String> connectorOptions, boolean engineManaged) {
+    return engineManaged
+        || (icebergCatalog.isPresent()
+            && icebergCatalog.equals(DuckDbIcebergCatalog.of(connectorOptions)));
+  }
+
   @Override
   public Optional<String> serverConfigName() {
     return Optional.of("duckDbConfig");

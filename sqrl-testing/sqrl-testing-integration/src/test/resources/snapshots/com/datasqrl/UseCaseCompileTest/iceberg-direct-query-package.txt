@@ -1,0 +1,333 @@
+>>>inferred_schema.graphqls
+"An RFC-3339 compliant Full Date Scalar"
+scalar Date
+
+"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats"
+scalar DateTime
+
+type HourlyHistory {
+  sensorid: Long!
+  windowStart: DateTime!
+  maxTemp: Float!
+  samples: Long!
+}
+
+"A JSON scalar"
+scalar JSON
+
+"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`."
+scalar LocalTime
+
+"A 64-bit signed integer"
+scalar Long
+
+type Query {
+  History(sensorid: Long!, limit: Int = 10, offset: Int = 0): [HourlyHistory!]
+}
+
+enum _McpMethodType {
+  NONE
+  TOOL
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
+}
+
+enum _RestMethodType {
+  NONE
+  GET
+  POST
+}
+
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
+
+>>>pipeline_explain.txt
+=== History
+ID:          default_catalog.default_database.History
+Type:        query
+Stage:       iceberg
+--- definition ---
+Inputs:
+ - default_catalog.history.HourlyHistory
+Annotations:
+ - parameters: sensorid
+ - base-table: HourlyHistory
+
+=== _Hourly
+ID:          default_catalog.default_database._Hourly
+Type:        state
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~5e7
+--- definition ---
+Schema:
+ - sensorid: BIGINT NOT NULL
+ - windowStart: TIMESTAMP(3) NOT NULL
+ - maxTemp: DOUBLE NOT NULL
+ - samples: BIGINT NOT NULL
+Inputs:
+ - default_catalog.default_database._Readings
+Annotations:
+ - features: STREAM_WINDOW_AGGREGATION (feature)
+
+=== _Readings
+ID:          default_catalog.default_database._Readings
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   ts
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - sensorid: BIGINT NOT NULL
+ - temperature: DOUBLE NOT NULL
+ - ts: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database._Readings__base
+
+=== _Totals
+ID:          default_catalog.default_database._Totals
+Type:        state
+Stage:       flink
+Primary key: sensorid
+Timestamp:   -
+Row count:   ~1e7
+--- definition ---
+Schema:
+ - sensorid: BIGINT NOT NULL
+ - maxTemp: DOUBLE NOT NULL
+ - samples: BIGINT NOT NULL
+Inputs:
+ - default_catalog.default_database._Readings
+
+=== HourlyHistory
+ID:          default_catalog.history.HourlyHistory
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - sensorid: BIGINT NOT NULL
+ - windowStart: TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL
+ - maxTemp: DOUBLE NOT NULL
+ - samples: BIGINT NOT NULL
+Inputs:
+ - default_catalog.history.HourlyHistory__base
+
+=== HourlyHistory
+ID:          history.HourlyHistory
+Type:        export
+Stage:       flink
+Connector:   iceberg
+--- definition ---
+Inputs:
+ - default_catalog.default_database._Hourly
+
+=== SensorTotals
+ID:          history.SensorTotals
+Type:        export
+Stage:       flink
+Connector:   iceberg
+--- definition ---
+Inputs:
+ - default_catalog.default_database._Totals
+
+>>>flink-sql-no-functions.sql
+CREATE TEMPORARY TABLE `_Readings__schema` (
+  `sensorid` BIGINT NOT NULL,
+  `temperature` DOUBLE NOT NULL,
+  `ts` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL
+)
+WITH (
+  'connector' = 'filesystem',
+  'flexible-json.timestamp-format.standard' = 'ISO-8601',
+  'format' = 'flexible-json',
+  'path' = '${DATA_PATH}/readings.jsonl'
+);
+CREATE TABLE `_Readings` (
+  WATERMARK FOR `ts` AS `ts` - INTERVAL '0.001' SECOND
+)
+LIKE `_Readings__schema`;
+CREATE DATABASE IF NOT EXISTS `history`;
+USE `history`;
+CREATE TABLE `HourlyHistory` (
+  `sensorid` BIGINT NOT NULL,
+  `windowStart` TIMESTAMP_LTZ(3) NOT NULL,
+  `maxTemp` DOUBLE NOT NULL,
+  `samples` BIGINT NOT NULL
+)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'HourlyHistory',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = '/tmp/duckdb',
+  'write.distribution-mode' = 'hash'
+);
+CREATE TABLE `SensorTotals` (
+  `sensorid` BIGINT NOT NULL,
+  `maxTemp` DOUBLE NOT NULL,
+  `samples` BIGINT NOT NULL,
+  PRIMARY KEY (`sensorid`) NOT ENFORCED
+)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'SensorTotals',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = '/tmp/duckdb',
+  'write.distribution-mode' = 'hash',
+  'write.upsert.enabled' = 'true'
+);
+USE CATALOG `default_catalog`;
+CREATE DATABASE IF NOT EXISTS `default_database`;
+USE `default_database`;
+CREATE VIEW `_Hourly`
+AS
+SELECT `sensorid`, `window_start` AS `windowStart`, MAX(`temperature`) AS `maxTemp`, COUNT(*) AS `samples`
+FROM TABLE(TUMBLE(TABLE `_Readings`, DESCRIPTOR(`ts`), INTERVAL '1' HOUR))
+GROUP BY `sensorid`, `window_start`, `window_end`;
+CREATE VIEW `_Totals`
+AS
+SELECT `sensorid`, MAX(`temperature`) AS `maxTemp`, COUNT(*) AS `samples`
+FROM `_Readings`
+GROUP BY `sensorid`;
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`history`.`HourlyHistory`
+SELECT *
+FROM `default_catalog`.`default_database`.`_Hourly`
+;
+INSERT INTO `default_catalog`.`history`.`SensorTotals`
+SELECT *
+FROM `default_catalog`.`default_database`.`_Totals`
+;
+END
+>>>iceberg-duckdb-schema.sql
+CREATE TABLE IF NOT EXISTS "HourlyHistory" ("sensorid" BIGINT NOT NULL, "windowStart" TIMESTAMP WITH TIME ZONE NOT NULL, "maxTemp" DOUBLE PRECISION NOT NULL, "samples" BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS "SensorTotals" ("sensorid" BIGINT NOT NULL, "maxTemp" DOUBLE PRECISION NOT NULL, "samples" BIGINT NOT NULL, PRIMARY KEY ("sensorid"))
+>>>iceberg-duckdb-views.sql
+CREATE OR REPLACE VIEW "History"("sensorid", "windowStart", "maxTemp", "samples") AS SELECT *
+FROM (SELECT *
+  FROM "iceberg_scan"('/tmp/duckdb/history/HourlyHistory', ALLOW_MOVED_PATHS = TRUE)) AS "t"
+WHERE "sensorid" = $1
+ORDER BY "windowStart" NULLS FIRST
+>>>iceberg-schema.sql
+CREATE TABLE IF NOT EXISTS "HourlyHistory" ("sensorid" BIGINT NOT NULL, "windowStart" TIMESTAMP WITH TIME ZONE NOT NULL, "maxTemp" DOUBLE PRECISION NOT NULL, "samples" BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS "SensorTotals" ("sensorid" BIGINT NOT NULL, "maxTemp" DOUBLE PRECISION NOT NULL, "samples" BIGINT NOT NULL, PRIMARY KEY ("sensorid"))
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "History",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              },
+              {
+                "type" : "variable",
+                "path" : "sensorid"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM (SELECT *\n  FROM \"iceberg_scan\"('/tmp/duckdb/history/HourlyHistory', ALLOW_MOVED_PATHS = TRUE)) AS \"t\"\nWHERE \"sensorid\" = $1\nORDER BY \"windowStart\" NULLS FIRST",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "sensorid",
+                  "sqlType" : "BIGINT"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        }
+      ],
+      "mutations" : [ ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetHistory",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "sensorid" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "sensorid"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query History($sensorid: Long!, $limit: Int = 10, $offset: Int = 0) {\nHistory(sensorid: $sensorid, limit: $limit, offset: $offset) {\nsensorid\nwindowStart\nmaxTemp\nsamples\n}\n\n}",
+            "queryName" : "History",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/History{?offset,limit,sensorid}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "sensorid" : {
+                  "type" : "integer"
+                },
+                "windowStart" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                },
+                "maxTemp" : {
+                  "type" : "number"
+                },
+                "samples" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\ntype HourlyHistory {\n  sensorid: Long!\n  windowStart: DateTime!\n  maxTemp: Float!\n  samples: Long!\n}\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  History(sensorid: Long!, limit: Int = 10, offset: Int = 0): [HourlyHistory!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}

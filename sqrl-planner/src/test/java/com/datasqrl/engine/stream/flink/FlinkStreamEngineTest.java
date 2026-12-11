@@ -15,6 +15,7 @@
  */
 package com.datasqrl.engine.stream.flink;
 
+import static org.apache.flink.configuration.ExecutionOptions.RUNTIME_MODE;
 import static org.apache.flink.table.api.config.TableConfigOptions.LOCAL_TIME_ZONE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -24,6 +25,7 @@ import com.datasqrl.config.PackageJson;
 import com.datasqrl.config.PackageJson.EngineConfig;
 import com.datasqrl.config.PackageJson.EnginesConfig;
 import java.util.Map;
+import org.apache.flink.api.common.RuntimeExecutionMode;
 import org.junit.jupiter.api.Test;
 
 class FlinkStreamEngineTest {
@@ -49,6 +51,20 @@ class FlinkStreamEngineTest {
     var engine = new FlinkStreamEngine(packageJson(Map.of()), false);
 
     assertThat(engine.getBaseConfiguration().contains(LOCAL_TIME_ZONE)).isFalse();
+  }
+
+  @Test
+  void givenRuntimeModeInConfig_whenGetExecutionMode_thenReturnsIt() {
+    var engine = new FlinkStreamEngine(packageJson(Map.of(RUNTIME_MODE.key(), "batch")), false);
+
+    assertThat(engine.getExecutionMode()).isEqualTo(RuntimeExecutionMode.BATCH);
+  }
+
+  @Test
+  void givenNoConfigOfAnEngineThatIsNotEnabled_whenGetExecutionMode_thenPlansAsStreaming() {
+    var engine = new FlinkStreamEngine(packageJson(Map.of()), false);
+
+    assertThat(engine.getExecutionMode()).isEqualTo(RuntimeExecutionMode.STREAMING);
   }
 
   private static PackageJson packageJson(Map<String, Object> flinkConfig) {

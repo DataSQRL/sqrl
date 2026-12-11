@@ -15,6 +15,7 @@
  */
 package org.apache.calcite.rel.rel2sql;
 
+import com.datasqrl.calcite.NamedColumnsProject;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -67,7 +68,9 @@ public class RelToSqlConverterWithHints extends org.apache.calcite.rel.rel2sql.R
   public SqlImplementor.Result visit(Project e) {
     var x = visitCorrelInput(e, Clause.SELECT);
     var builder = x.builder(e);
-    if (!isStar(e.getProjects(), e.getInput().getRowType(), e.getRowType())) {
+    // SQRL: a NamedColumnsProject is never written as SELECT *
+    if (e instanceof NamedColumnsProject
+        || !isStar(e.getProjects(), e.getInput().getRowType(), e.getRowType())) {
       List<SqlNode> selectList = new ArrayList();
 
       SqlNode sqlExpr;

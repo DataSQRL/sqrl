@@ -49,6 +49,15 @@ public interface ExecutionStage {
 
   ExecutionEngine engine();
 
+  /**
+   * Whether the pipeline deploys the engine of this stage. The stage of a stream engine that the
+   * project does not enable only plans the script: the planner reads the source tables through it,
+   * but no table is computed in it and the plan has no job for it.
+   */
+  default boolean isDeployed() {
+    return true;
+  }
+
   default boolean supportsFunction(SqlOperator operator) {
     return true;
   }

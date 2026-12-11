@@ -220,6 +220,7 @@ Each object maps to a type or input and each relationship maps to a relationship
 Specifically, tables and functions are exposed as query endpoints of the same name and argument signature (i.e. the argument names and types match).
 Tables/functions defined with the `SUBSCRIBE` keyword are exposed as subscriptions.
 Internal table sources are exposed as mutations with the input type identical to the columns in the table excluding computed columns.
+An internal table of the `iceberg` engine (`/*+engine(iceberg) */ CREATE TABLE ...`) is the exception: the server does not write Iceberg tables, so the table gets no mutation, and an `EXPORT` or `INSERT` writes it.
 
 In addition, the result type of the endpoint matches the schema of the table or function. That means, each field of the result type matches a column or relationship on the table/function by name and the field type is compatible.
 A relationship field resolves to the relationship defined on the table that has the same name as the GraphQL type. If there is no such relationship or column, it resolves to the relationship on the [base table](#base-tables) of the table/function.

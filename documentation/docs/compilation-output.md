@@ -62,6 +62,8 @@ The `build/deploy/plan` folder contains the deployment artifacts for each enable
 
 ### Flink
 
+The plan has none of these files when Flink writes no table, see [Pipelines without a Flink Job](configuration-engine/iceberg#pipelines-without-a-flink-job).
+
 | File                               | Contents                                                                                                                                                                                        |
 |------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `flink-sql.sql`                    | The complete Flink SQL script: function registrations, `CREATE TABLE` statements for sources and sinks, views for intermediate tables, and the statement set with all `INSERT INTO` statements. |
@@ -100,7 +102,7 @@ The `build/deploy/flink` folder contains the data files that sources read locall
 `iceberg.json` contains the plan for the Iceberg tables under the empty key `""` and one plan per query engine under the engine name, such as `duckdb` or `trino`. Each plan in `iceberg.json` and `postgres.json` lists its statements with `name`, `type`, `sql`, and `fields`:
 
 - **Table statements** have `logicalName`, the SQRL table name, and `role`, which is `MUTATION` for tables written by API mutations or `MATERIALIZATION` for tables the pipeline computes. A mutation table and its materialization can share a `logicalName`, but their `name` is unique.
-- **View statements** have `referencedTables`, the names of the table statements the view reads, sorted and without duplicates. Each entry is the `name` of a table statement in the same file, which is the physical table name. Deployment tools use the list to create a view after its tables, or to register the view's tables with a catalog, such as AWS Glue. The list is empty for a view that reads no tables, and the field is absent for views defined by pass-through SQL, because the compiler does not analyze that SQL.
+- **View statements** have `referencedTables`, the names of the table statements the view reads, sorted and without duplicates. Each entry is the `name` of a table statement in the same file, which is the physical table name. The exception is an external Iceberg table that DuckDB reads where it is stored (see [Queries on Iceberg Source Tables](configuration-engine/iceberg#queries-on-iceberg-source-tables)): the pipeline does not create it, so it has no table statement, and the entry is `<database>.<table>` with the names the table has in its catalog, for example `shared.readings`. Deployment tools use the list to create a view after its tables, or to register the view's tables with a catalog, such as AWS Glue. The list is empty for a view that reads no tables, and the field is absent for views defined by pass-through SQL, because the compiler does not analyze that SQL.
 - **Table and view statements** of a tagged table have `tags`, the table's [tags](configuration#tags-in-the-build-output) mapped from tag name to value, with `"true"` for a boolean tag.
 
 ### Vert.x Server

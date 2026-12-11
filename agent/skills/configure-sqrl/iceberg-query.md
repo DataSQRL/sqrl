@@ -247,9 +247,9 @@ For a production deployment queried only through Trino, with no API:
 
 `build/deploy/plan/iceberg.json` holds the Iceberg tables under the `""` key and one plan per query engine under the engine name, such as `"trino"` or `"sparksql"`. A view has the same `name` in every query engine plan, with engine-specific `sql`.
 
-Each `VIEW` statement lists the tables it reads in `referencedTables`: the `name`s of `TABLE` statements under `""`, which are the physical Iceberg table names.
+Each `VIEW` statement lists the tables it reads in `referencedTables`: the `name`s of `TABLE` statements under `""`, which are the physical Iceberg table names. An external Iceberg table that DuckDB reads where it is stored (see [iceberg.md](iceberg.md)) has no `TABLE` statement, because the pipeline does not create it. Its entry is `<database>.<table>`, the names the table has in its catalog, for example `shared.readings`.
 
-- Create a view only after every table in its `referencedTables` exists.
+- Create a view only after every table in its `referencedTables` exists. No statement creates a `<database>.<table>` entry: that table has to exist before the deployment.
 - When one catalog view carries SQL for several engines, such as an AWS Glue view with Athena (Trino) and Spark SQL definitions, register `referencedTables` as the view's base tables. Glue rejects the view when the list does not match the tables in its SQL.
-- Match tables by `name`, not by `logicalName`. A mutation table and its materialization share a `logicalName`, and views usually read the materialization.
+- Match tables by `name`, not by `logicalName`. When Flink copies a mutation table, the table and its materialization share a `logicalName`, and views read the materialization. With DuckDB as the only query engine Flink does not copy it, and views read the mutation table itself.
 - `referencedTables` is absent for views defined by pass-through SQL, because the compiler does not analyze that SQL. Determine their tables from the view `sql` before registering them with a catalog that needs base tables.

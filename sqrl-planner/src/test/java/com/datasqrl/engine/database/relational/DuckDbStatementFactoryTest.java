@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 
 import com.datasqrl.config.ConnectorFactoryFactoryImpl;
 import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
+import com.datasqrl.engine.database.relational.JdbcStatementFactory.QueryResult;
 import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.plan.table.TableStatistic;
 import com.datasqrl.planner.analyzer.TableAnalysis;
@@ -33,6 +34,7 @@ import com.datasqrl.util.ConfigLoaderUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -161,6 +163,78 @@ class DuckDbStatementFactoryTest {
     assertThat(sql).contains("\"iceberg_scan\"('/tmp/duckdb/default_database/orders'");
   }
 
+  @Test
+  void givenExternalTableInTheAttachedCatalog_whenCreateQuery_thenReadsItInItsDatabase() {
+    var externalTable = new HashMap<>(GLUE_CONNECTOR);
+    externalTable.put("catalog-database", "crm");
+
+    var sql = createQuerySql(GLUE_CONNECTOR, externalTable, Role.SOURCE, scan(relBuilder()));
+
+    assertThat(sql).isEqualTo("SELECT \"id\"\nFROM \"lake\".\"crm\".\"orders\"");
+  }
+
+  /** The stored table can have other columns between or after the declared ones. */
+  @Test
+  void givenExternalTableUnderFilter_whenCreateQuery_thenSelectsItsColumnsByName() {
+    var externalTable = new HashMap<>(GLUE_CONNECTOR);
+    externalTable.put("catalog-database", "crm");
+    var builder = relBuilder();
+    var filtered =
+        builder
+            .push(scan(builder))
+            .filter(builder.equals(builder.field("id"), builder.literal(1)))
+            .build();
+
+    var sql = createQuerySql(GLUE_CONNECTOR, externalTable, Role.SOURCE, filtered);
+
+    assertThat(sql)
+        .isEqualTo(
+            "SELECT *\nFROM (SELECT \"id\"\n  FROM \"lake\".\"crm\".\"orders\") AS \"t\"\n"
+                + "WHERE \"id\" = 1");
+  }
+
+  @Test
+  void givenExternalTableAndRepeatedScan_whenCreateQuery_thenCteSelectsItsColumnsByName() {
+    var externalTable = new HashMap<>(GLUE_CONNECTOR);
+    externalTable.put("catalog-database", "crm");
+    var builder = relBuilder();
+    var selfJoin =
+        builder
+            .push(scan(builder))
+            .push(scan(builder))
+            .join(
+                JoinRelType.INNER,
+                builder.equals(builder.field(2, 0, "id"), builder.field(2, 1, "id")))
+            .build();
+
+    var sql = createQuerySql(GLUE_CONNECTOR, externalTable, Role.SOURCE, selfJoin);
+
+    assertThat(sql)
+        .startsWith(
+            "WITH __sqrl_iceberg_scan_0 AS MATERIALIZED (SELECT \"id\"\n"
+                + "FROM \"lake\".\"crm\".\"orders\") ")
+        .containsOnlyOnce("\"lake\".\"crm\".\"orders\"");
+  }
+
+  @Test
+  void givenExternalTable_whenCreateQuery_thenViewReferencesItWithItsDatabase() {
+    var externalTable = new HashMap<>(GLUE_CONNECTOR);
+    externalTable.put("catalog-database", "crm");
+
+    var view = createQuery(GLUE_CONNECTOR, externalTable, Role.SOURCE, scan(relBuilder())).view();
+
+    assertThat(view.getReferencedTables()).containsExactly("crm.orders");
+  }
+
+  @Test
+  void givenTableOfThePipeline_whenCreateQuery_thenViewReferencesItsStatement() {
+    for (var role : List.of(Role.MATERIALIZATION, Role.MUTATION)) {
+      var view = createQuery(HADOOP_CONNECTOR, HADOOP_CONNECTOR, role, scan(relBuilder())).view();
+
+      assertThat(view.getReferencedTables()).containsExactly("orders");
+    }
+  }
+
   /** Compiles a query on a table with the given options in a project with the given connector. */
   private String createQuerySql(
       Map<String, String> icebergConnector, Map<String, String> tableOptions, RelNode relNode) {
@@ -168,6 +242,17 @@ class DuckDbStatementFactoryTest {
   }
 
   private String createQuerySql(
+      Map<String, String> icebergConnector,
+      Map<String, String> tableOptions,
+      Role role,
+      RelNode relNode) {
+    return createQuery(icebergConnector, tableOptions, role, relNode)
+        .execQueryBuilder()
+        .build()
+        .getSql();
+  }
+
+  private QueryResult createQuery(
       Map<String, String> icebergConnector,
       Map<String, String> tableOptions,
       Role role,
@@ -187,10 +272,7 @@ class DuckDbStatementFactoryTest {
 
     return createFactory(icebergConnector)
         .createQuery(
-            new Query(function, relNode, ErrorCollector.root()), false, Map.of(TABLE_ID, table))
-        .execQueryBuilder()
-        .build()
-        .getSql();
+            new Query(function, relNode, ErrorCollector.root()), false, Map.of(TABLE_ID, table));
   }
 
   /** Loads a package with the duckdb engine and the iceberg connector as the compiler does. */
