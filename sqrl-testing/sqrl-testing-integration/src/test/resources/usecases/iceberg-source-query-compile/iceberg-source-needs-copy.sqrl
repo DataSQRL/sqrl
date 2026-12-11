@@ -1,0 +1,20 @@
+IMPORT tables.shared AS shared;
+
+-- The partition_key hint asks for a copy of the table, which only a stream engine writes
+/*+partition_key(region_id) */
+CREATE TABLE Regions (
+    region_id INT NOT NULL,
+    name STRING
+) WITH (
+    'connector' = 'iceberg',
+    'catalog-name' = 'default_catalog',
+    'catalog-type' = 'hadoop',
+    'warehouse' = 'sqrl_iceberg_data',
+    'catalog-database' = 'reference',
+    'catalog-table' = 'regions'
+);
+
+TokensByUser(userid INT NOT NULL) :=
+    SELECT * FROM shared.TokenUsage WHERE userid = :userid ORDER BY window_time DESC;
+
+RegionById(region_id INT NOT NULL) := SELECT * FROM Regions WHERE region_id = :region_id;

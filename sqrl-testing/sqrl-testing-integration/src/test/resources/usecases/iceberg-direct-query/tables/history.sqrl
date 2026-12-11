@@ -1,0 +1,17 @@
+-- Every deployment that exports into this table appends to it
+/*+engine(iceberg) */
+CREATE TABLE HourlyHistory (
+    sensorid BIGINT NOT NULL,
+    windowStart TIMESTAMP_LTZ(3) NOT NULL,
+    maxTemp DOUBLE NOT NULL,
+    samples BIGINT NOT NULL
+);
+
+-- Upserted on its key
+/*+engine(iceberg) */
+CREATE TABLE SensorTotals (
+    sensorid BIGINT NOT NULL,
+    maxTemp DOUBLE NOT NULL,
+    samples BIGINT NOT NULL,
+    PRIMARY KEY (sensorid) NOT ENFORCED
+);

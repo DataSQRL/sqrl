@@ -190,22 +190,25 @@ public class DatasqrlTest {
         testResults.addAll(resList);
       }
 
-      // 4. Wait for the Flink job to finish or the configured delay
-      awaitJobTermination(result.getJobClient(), delaySec, requiredCheckpoints);
+      // 4. Wait for the Flink job to finish or the configured delay. A plan whose queries read
+      // all tables where they are stored has no Flink job to wait for
+      if (result.isPresent()) {
+        var jobClient = result.get().getJobClient();
+        awaitJobTermination(jobClient, delaySec, requiredCheckpoints);
 
-      try {
-        result
-            .getJobClient()
-            .get()
-            .getJobExecutionResult()
-            .get(2, TimeUnit.SECONDS); // flink will hold if the minicluster is stopped
-      } catch (ExecutionException e) {
-        // The job reached a terminal failure state; surface its real root cause.
-        var cause = e.getCause() != null ? e.getCause() : e;
-        testResults.add(TestResult.Failure.flink(cause));
-        testFailed = true;
-      } catch (Exception ignored) {
-        // Timed out or interrupted while the job is still running; nothing conclusive to report.
+        try {
+          jobClient
+              .get()
+              .getJobExecutionResult()
+              .get(2, TimeUnit.SECONDS); // flink will hold if the minicluster is stopped
+        } catch (ExecutionException e) {
+          // The job reached a terminal failure state; surface its real root cause.
+          var cause = e.getCause() != null ? e.getCause() : e;
+          testResults.add(TestResult.Failure.flink(cause));
+          testFailed = true;
+        } catch (Exception ignored) {
+          // Timed out or interrupted while the job is still running; nothing conclusive to report.
+        }
       }
     } catch (Exception e) {
       // The pipeline failed to start or run (e.g. a missing environment variable referenced by the

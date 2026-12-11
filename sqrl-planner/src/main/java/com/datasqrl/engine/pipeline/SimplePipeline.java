@@ -43,13 +43,29 @@ public record SimplePipeline(
       EngineUtil.formatEngineNames(EngineUtil.getAvailableQueryEngines());
 
   public static SimplePipeline of(Map<String, ExecutionEngine> engines, ErrorCollector errors) {
+    return of(engines, Optional.empty(), errors);
+  }
+
+  /**
+   * @param planningStreamEngine the stream engine that plans the script when the project enables
+   *     none, see {@link ExecutionStage#isDeployed()}. Empty if the project must enable one
+   */
+  public static SimplePipeline of(
+      Map<String, ExecutionEngine> engines,
+      Optional<ExecutionEngine> planningStreamEngine,
+      ErrorCollector errors) {
     var upstream = HashMultimap.<ExecutionStage, ExecutionStage>create();
     var downstream = HashMultimap.<ExecutionStage, ExecutionStage>create();
 
     var stages = new ArrayList<EngineStage>();
     // A simple pipeline expects a certain set of stages
     var logStage = getSingleStage(EngineType.LOG, engines);
-    var streamStage = getSingleStage(EngineType.PROCESS, engines);
+    var streamStage =
+        getSingleStage(EngineType.PROCESS, engines)
+            .or(
+                () ->
+                    planningStreamEngine.map(
+                        engine -> new EngineStage(engine.getName(), engine, false)));
     errors.checkFatal(streamStage.isPresent(), "Need to configure an enabled stream engine");
     var dbStages = getStage(EngineType.DATABASE, engines);
     // TODO: create two stages for each configured server: one for logStage and one for dbStages

@@ -1,0 +1,7 @@
+-- A table that the deployment of another project writes
+/*+engine(iceberg) */
+CREATE TABLE TokenUsage (
+    userid INT NOT NULL,
+    total_tokens BIGINT NOT NULL,
+    window_time TIMESTAMP_LTZ(3) NOT NULL
+);

@@ -60,10 +60,17 @@ public class FlinkStreamEngine extends ExecutionEngine.Base implements StreamEng
   @Override
   public void close() throws IOException {}
 
+  /**
+   * The runtime mode of the engine configuration. A project that does not enable the engine has no
+   * configuration for it: it only plans the script then, as a streaming pipeline.
+   */
   @Override
   public RuntimeExecutionMode getExecutionMode() {
-    return RuntimeExecutionMode.valueOf(
-        engineConfig.getConfig().get(ExecutionOptions.RUNTIME_MODE.key()).toString().toUpperCase());
+    var runtimeMode = engineConfig.getConfig().get(ExecutionOptions.RUNTIME_MODE.key());
+
+    return runtimeMode == null
+        ? RuntimeExecutionMode.STREAMING
+        : RuntimeExecutionMode.valueOf(runtimeMode.toString().toUpperCase());
   }
 
   public Configuration getBaseConfiguration() {

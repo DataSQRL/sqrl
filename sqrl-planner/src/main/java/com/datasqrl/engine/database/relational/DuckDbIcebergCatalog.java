@@ -148,6 +148,23 @@ public record DuckDbIcebergCatalog(
                     ICEBERG_CATALOG_TYPE_KEY, connectorOptions.get(ICEBERG_CATALOG_TYPE_KEY)));
   }
 
+  /**
+   * Whether these options name a table that DuckDB can read by its path without guessing: a table
+   * of a Hadoop catalog, which stores it in {@code <warehouse>/<database>/<table>} and keeps a
+   * {@code version-hint.text} there. Unlike {@link #describeIfReadByGuessing}, this takes the
+   * options as an {@code iceberg} connector reads them, where a table without a catalog type is in
+   * a Hive catalog.
+   */
+  static boolean isReadByPath(Map<String, String> connectorOptions) {
+    var catalogImpl = connectorOptions.get(ICEBERG_CATALOG_IMPL_KEY);
+    var isHadoop =
+        catalogImpl == null
+            ? HADOOP_CATALOG_TYPE.equalsIgnoreCase(connectorOptions.get(ICEBERG_CATALOG_TYPE_KEY))
+            : ICEBERG_HADOOP_CATALOG_IMPL.equals(catalogImpl);
+
+    return isHadoop && connectorOptions.containsKey(ICEBERG_WAREHOUSE_KEY);
+  }
+
   /** DuckDB resolves these names to its own catalogs, whatever is attached under them. */
   public boolean hasReservedAlias() {
     return RESERVED_ALIASES.contains(alias.toLowerCase());

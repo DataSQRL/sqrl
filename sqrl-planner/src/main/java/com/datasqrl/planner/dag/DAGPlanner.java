@@ -83,6 +83,7 @@ import org.apache.calcite.rex.RexSubQuery;
 import org.apache.calcite.sql.validate.SqlUserDefinedTableFunction;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.calcite.util.Pair;
+import org.apache.flink.table.catalog.Column;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.functions.FunctionDefinition;
 import org.apache.flink.table.planner.calcite.FlinkRelBuilder;
@@ -216,6 +217,10 @@ public class DAGPlanner {
     Function<String, String> uniqueNameFct =
         name -> name + UNIQUE_TABLE_APPENDIX + exportTableCounter.incrementAndGet();
     var includedTables = new ArrayList<IncludedTable>();
+    // The sources that queries read in place, by the name that the queries scan them under
+    var inPlaceSources = new HashMap<String, ObjectIdentifier>();
+    // The tables that Flink writes into another engine, for the error of a project without Flink
+    var writtenTables = new ArrayList<String>();
     // move assembler logic here
     // ##1st: find all the cuts between flink and materialization (db+log) stages or sinks
     // generate a sink for each in the respective engine and insert into
@@ -270,6 +275,16 @@ public class DAGPlanner {
                     continue;
                   }
                   readHints = sourceHints.getOrDefault(key, List.of());
+                  var inPlace =
+                      readHints.isEmpty()
+                          ? readSourceInPlace(node, exportStage, inPlaceSources, sqrlEnv)
+                          : Optional.<EngineCreateTable>empty();
+                  if (inPlace.isPresent()) {
+                    // The queries of the stage read the source itself, so Flink copies nothing
+                    exportPlans.get(exportStage).source(inPlace.get());
+                    streamTableMapping.put(key, key.tableId());
+                    continue;
+                  }
                 }
                 assert exportStage != null;
                 Preconditions.checkArgument(
@@ -384,6 +399,8 @@ public class DAGPlanner {
                   targetTable = sqrlEnv.createTableOutsidePlan(tblBuilder);
                   includedTables.add(new IncludedTable(originalTableName, includedBy.get()));
                 } else {
+                  writtenTables.add(
+                      "'%s' in '%s'".formatted(originalTableName, exportStage.name()));
                   targetTable = sqrlEnv.createSinkTable(tblBuilder);
                   // Finally: add insert statement to sink into table
                   sqrlEnv.addInsert(
@@ -404,12 +421,24 @@ public class DAGPlanner {
             + " included projects' deployments instead.",
         includedTables.stream().map(IncludedTable::toString).collect(Collectors.joining(", ")));
 
-    try {
-      planBuilder.stagePlan(new PhysicalStagePlan(streamStage, sqrlEnv.compileFlinkPlan()));
+    errors.checkFatal(
+        streamStage.isDeployed() || !sqrlEnv.hasInserts(),
+        "The project enables no stream engine, but one has to write the tables that the queries"
+            + " cannot read where they are stored: %s. Add '%s' to 'enabled-engines'.",
+        String.join(", ", writtenTables),
+        streamStage.name());
 
-    } catch (FlinkCompileException e) {
-      e.setDag(dag.toString());
-      throw e;
+    // When the queries read all their tables in place, Flink writes no table, so there is no
+    // Flink job to deploy and the plan has none. A script without any sink is still an error,
+    // which compiling the Flink plan reports
+    if (sqrlEnv.hasInserts() || (inPlaceSources.isEmpty() && streamStage.isDeployed())) {
+      try {
+        planBuilder.stagePlan(new PhysicalStagePlan(streamStage, sqrlEnv.compileFlinkPlan()));
+
+      } catch (FlinkCompileException e) {
+        e.setDag(dag.toString());
+        throw e;
+      }
     }
 
     // 2nd: for each materialization stage, find all cuts to server or sinks generate queries for
@@ -665,6 +694,58 @@ public class DAGPlanner {
     }
   }
 
+  /**
+   * Returns the table that the queries of a data store stage read a source table from, if they can
+   * read the source where it is stored. Flink then does not copy the source into another table of
+   * the stage, and the queries see the source as it is when they run.
+   *
+   * <p>That holds for a node that only scans a source table, i.e. the source or the view that
+   * covers it, when
+   *
+   * <ul>
+   *   <li>the engine of the stage reads the table in place, see {@link
+   *       ExportEngine#readSourceTable}, e.g. an Iceberg table for the Iceberg engine,
+   *   <li>all columns of the table are physical: a computed or metadata column only exists in
+   *       Flink, and
+   *   <li>the source has no {@code partition_key} hint, which asks for a copy that is laid out
+   *       differently.
+   * </ul>
+   *
+   * @param inPlaceSources the sources that are read in place so far, by the name that queries scan
+   *     them under, which has to be unique
+   */
+  private Optional<EngineCreateTable> readSourceInPlace(
+      TableNode node,
+      ExecutionStage stage,
+      Map<String, ObjectIdentifier> inPlaceSources,
+      Sqrl2FlinkSQLTranslator sqrlEnv) {
+    var sourceId = node.getTableAnalysis().getObjectIdentifier();
+    // The view that covers a source table has the identifier of the table
+    var source = sqrlEnv.getTableLookup().lookupSourceTable(sourceId);
+    if (source == null || !(stage.engine() instanceof ExportEngine exportEngine)) {
+      return Optional.empty();
+    }
+    // The view has the hints and statistics of the source
+    var scanned = Optional.ofNullable(sqrlEnv.getTableLookup().lookupView(sourceId)).orElse(source);
+    var columns = source.getSourceSinkTable().orElseThrow().schema().getColumns();
+    if (scanned.getHints().getHint(PartitionKeyHint.class).isPresent()
+        || !columns.stream().allMatch(Column::isPhysical)) {
+      return Optional.empty();
+    }
+    var datatype = sqrlEnv.getTableScan(sourceId).peek().getRowType();
+    var sourceTable = exportEngine.readSourceTable(stage, source, scanned, datatype);
+    if (sourceTable.isEmpty()) {
+      return Optional.empty();
+    }
+    var sameName = inPlaceSources.putIfAbsent(sourceId.getObjectName(), sourceId);
+    if (sameName != null && !sameName.equals(sourceId)) {
+      // Queries scan a table by its name without the database, so only one of them is read in
+      // place and the other is copied
+      return Optional.empty();
+    }
+    return sourceTable;
+  }
+
   private Map<InputTableKey, List<RelHint>> collectSourceHints(
       PipelineDAG dag, ExecutionStage streamStage) {
     var hintsByTable = new HashMap<InputTableKey, List<RelHint>>();
@@ -755,7 +836,11 @@ public class DAGPlanner {
 
       var inputTableId = inputTableMapping.apply(tablePath);
       RelNode result;
-      if (inputTableId != null) {
+      if (tablePath.equals(inputTableId)) {
+        // A source that the stage reads in place, see #readSourceInPlace: its columns are stored
+        // as the source declares them, so there is no type or key column to map back
+        result = sqrlEnv.getTableScan(inputTableId).build();
+      } else if (inputTableId != null) {
         var relBuilder = sqrlEnv.getTableScan(inputTableId);
         mapTypes(relBuilder, sqrlEnv, -1, typeMapping, Direction.FROM_DATABASE);
         result = relBuilder.build();

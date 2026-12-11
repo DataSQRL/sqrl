@@ -1,0 +1,2 @@
+[FATAL] The project enables no stream engine, but one has to write the tables that the queries cannot read where they are stored: 'Regions' in 'iceberg'. Add 'flink' to 'enabled-engines'.
+

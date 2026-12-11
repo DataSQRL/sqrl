@@ -62,6 +62,8 @@ The `build/deploy/plan` folder contains the deployment artifacts for each enable
 
 ### Flink
 
+The plan has none of these files when Flink writes no table, see [Pipelines without a Flink Job](configuration-engine/iceberg#pipelines-without-a-flink-job).
+
 | File                               | Contents                                                                                                                                                                                        |
 |------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `flink-sql.sql`                    | The complete Flink SQL script: function registrations, `CREATE TABLE` statements for sources and sinks, views for intermediate tables, and the statement set with all `INSERT INTO` statements. |

@@ -351,6 +351,7 @@ Defines an internal table that is not exposed in the interface.
 ### CREATE TABLE
 
 CREATE TABLE statements that define an [internal data source](#create-table-internal-vs-external) are exposed as topics in the log, or GraphQL mutations in the server.
+An internal table of the `iceberg` engine is not exposed as a mutation, since the server does not write Iceberg tables: an `EXPORT` or `INSERT` writes it.
 The input type is defined by mapping all column types to native data types of the interface schema. Computed and metadata columns are not included in the input type since those are computed on insert.
 
 ## EXPORT Statement
@@ -395,6 +396,17 @@ EXPORT CustomerTotals TO tables.iceberg.CustomerExport;
 ```
 
 The generated table is used only as the export target. Unlike a regular internal `CREATE TABLE` source, it is not exposed as a GraphQL mutation.
+
+To also query the table, import it and export into the imported table. A query on an Iceberg table reads the table that the export writes, see [Queries on Iceberg Source Tables](configuration-engine/iceberg#queries-on-iceberg-source-tables):
+
+```sql title="pipeline.sqrl"
+IMPORT tables.iceberg AS lake;
+
+EXPORT CustomerTotals TO lake.CustomerExport;
+
+TotalsByCustomer(customer_id BIGINT NOT NULL) :=
+  SELECT * FROM lake.CustomerExport WHERE customer_id = :customer_id;
+```
 
 
 ## Hints

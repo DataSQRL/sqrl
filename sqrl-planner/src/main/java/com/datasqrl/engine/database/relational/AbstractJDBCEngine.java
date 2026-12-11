@@ -167,8 +167,15 @@ public abstract class AbstractJDBCEngine extends ExecutionEngine.Base implements
             .toList();
     var tableIdMap = new HashMap<String, CreateTableJdbcStatement>();
     var tableId2Create =
-        jdbcCreateTables.stream()
-            .collect(Collectors.toMap(tbl -> tbl.table().getTableName(), Function.identity()));
+        new HashMap<>(
+            jdbcCreateTables.stream()
+                .collect(Collectors.toMap(tbl -> tbl.table().getTableName(), Function.identity())));
+    // The queries also read the sources that are stored where the engine reads them. The plan
+    // has no statement for those: the pipeline does not create an external table, and a table
+    // that the engine manages is among the mutations
+    stagePlan.getSources().stream()
+        .map(JdbcEngineCreateTable.class::cast)
+        .forEach(tbl -> tableId2Create.put(tbl.table().getTableName(), tbl));
     for (JdbcEngineCreateTable jdbcCreateTable : jdbcCreateTables) {
       var stmt = stmtFactory.createTable(jdbcCreateTable);
       planBuilder.statement(stmt);

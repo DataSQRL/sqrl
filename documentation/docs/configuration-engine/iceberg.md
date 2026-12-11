@@ -28,6 +28,56 @@ Since Iceberg is not a standalone data system but a data format, the configurati
 
 Iceberg mutation tables (`/*+engine(iceberg) */ CREATE TABLE ...`) use this connector too, with the options of an optional `iceberg-mutation` connector on top, for example another `catalog-table`. See [connector templates](../configuration#connector-templates-connectors).
 
+## Queries on Iceberg Source Tables
+
+With DuckDB as the query engine, a query on an Iceberg source table reads the table where it is stored. Flink does not copy the table first, so the query returns the rows that the table holds when the query runs. This applies to two kinds of source tables:
+
+- A table that the Iceberg engine manages (`/*+engine(iceberg) */ CREATE TABLE ...`). An `EXPORT` or `INSERT` of the same script, or the deployment of another project, writes it.
+- An external table with the `iceberg` connector that DuckDB can reach: a table of a Hadoop catalog (`'catalog-type' = 'hadoop'` and a `warehouse`), or a table of the catalog that the server attaches, see [Catalogs](iceberg-query#catalogs). Flink copies a table of any other catalog into the `iceberg` engine, as it does for other sources.
+
+When Snowflake, Spark SQL, Redshift or Trino is also enabled, Flink copies every source as before, since these engines only read the tables that the pipeline materializes.
+
+In this script Flink writes `HourlyHistory`, and DuckDB serves `History` from the same table:
+
+```sql title="tables/history.sqrl"
+/*+engine(iceberg) */
+CREATE TABLE HourlyHistory (
+    sensorid BIGINT NOT NULL,
+    windowStart TIMESTAMP_LTZ(3) NOT NULL,
+    maxTemp DOUBLE NOT NULL
+);
+```
+
+```sql title="pipeline.sqrl"
+IMPORT tables.history AS history;
+
+EXPORT _Hourly TO history.HourlyHistory;
+
+History(sensorid BIGINT NOT NULL) :=
+    SELECT * FROM history.HourlyHistory WHERE sensorid = :sensorid ORDER BY windowStart;
+```
+
+Several deployments can share such a table: give it the same `catalog-table` in each of them, for example with the `iceberg-mutation` [connector template](../configuration#connector-templates-connectors). A table that more than one deployment appends to holds the rows of all of them. Declare a primary key to let later rows replace earlier ones.
+
+Flink still copies an Iceberg source table into a table of its own when:
+
+- the source has a `partition_key` hint, which asks for a copy with that layout
+- the query reads the source with Flink options (`/*+ OPTIONS(...) */`)
+
+A table that is defined on a source (`Recent := SELECT ... FROM history.HourlyHistory WHERE ...`) is planned like any other table: by default Flink computes it and stores the result. Flink reads an Iceberg source once when the job starts, unless the source sets `'streaming' = 'true'`, so such a result does not follow later commits. Add `/*+engine(iceberg) */` to the table to compute it from the source on every query instead.
+
+### Pipelines without a Flink Job
+
+When the queries read all their tables where they are stored, Flink has no table to write. The compiled plan then has no `flink-*` files, and `run` and `test` start the server only. Such a project can leave `flink` out of `enabled-engines`:
+
+```json
+{
+  "enabled-engines": ["vertx", "iceberg", "duckdb"]
+}
+```
+
+Without `flink`, the query engine computes every table of the script, and the compile fails for a statement that only Flink can run: an `EXPORT` or `INSERT`, a source that has to be copied, or a table that needs a stream operation such as a time window. The tables must exist before the first query, since no engine of the pipeline creates them.
+
 ## Table Maintenance
 
 Flink commits to an Iceberg table on every checkpoint, so each checkpoint adds at least one data file. A table whose rows are updated by primary key also gets an equality-delete file and a position-delete file per checkpoint, and every query has to apply all of them. Without maintenance, reads get slower with each commit.

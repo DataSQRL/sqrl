@@ -29,7 +29,9 @@ import java.util.Map;
  *     share it, so key on {@code (logicalName, role)}
  * @param role for tables, whether the table stores a mutation or a table the pipeline materializes
  * @param referencedTables for views, the sorted names of the {@code TABLE} statements the view
- *     reads; not set when the compiler cannot determine them, such as for pass-through views
+ *     reads; not set when the compiler cannot determine them, such as for pass-through views. An
+ *     external table that the view reads where it is stored has no {@code TABLE} statement, since
+ *     the pipeline does not create it, and is listed as {@code <database>.<table>}
  * @param tags for tables and views, the effective tags of the SQRL table or function, mapped from
  *     tag name to value ({@code true} for boolean tags); not set when there are no tags
  */

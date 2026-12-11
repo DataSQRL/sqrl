@@ -1,0 +1,38 @@
+IMPORT tables.shared AS shared;
+
+/*+engine(iceberg) */
+CREATE TABLE Users (
+    userid INT NOT NULL,
+    name STRING,
+    PRIMARY KEY (userid) NOT ENFORCED
+);
+
+-- The partition_key hint asks for a copy of the table with another layout
+/*+partition_key(region_id) */
+CREATE TABLE Regions (
+    region_id INT NOT NULL,
+    name STRING
+) WITH (
+    'connector' = 'iceberg',
+    'catalog-name' = 'default_catalog',
+    'catalog-type' = 'hadoop',
+    'warehouse' = 'sqrl_iceberg_data',
+    'catalog-database' = 'reference',
+    'catalog-table' = 'regions'
+);
+
+-- Read where it is stored
+TokensByUser(userid INT NOT NULL) :=
+    SELECT * FROM shared.TokenUsage WHERE userid = :userid ORDER BY window_time DESC;
+
+-- Flink computes the table from the source and stores the result
+/*+engine(flink) */
+UserTotals := SELECT userid, SUM(total_tokens) AS total_tokens
+              FROM shared.TokenUsage GROUP BY userid;
+
+-- A read with Flink options is a read by Flink, which copies the table
+StreamedUsers(userid INT NOT NULL) :=
+    SELECT * FROM Users /*+ OPTIONS('streaming'='true') */ WHERE userid = :userid;
+
+-- Reads the copy that is partitioned by region
+RegionNames := SELECT region_id, name FROM Regions;

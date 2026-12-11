@@ -33,6 +33,19 @@ public interface QueryEngine extends ExecutionEngine {
   Optional<String> serverConfigName();
 
   /**
+   * Whether the engine can read a source table of the database's format where it is stored. Such a
+   * table can be in another database, and an external one in another catalog, than the tables that
+   * the pipeline materializes. By default the engine cannot, so the stream engine copies the table.
+   *
+   * @param connectorOptions the connector options of the table, which say where it is stored
+   * @param engineManaged whether the database engine manages the table, i.e. it is one of its
+   *     mutation tables. Otherwise the table is external: the pipeline does not create it
+   */
+  default boolean readsSourceTable(Map<String, String> connectorOptions, boolean engineManaged) {
+    return false;
+  }
+
+  /**
    * Keys the engine derives at compile time for its server config. They are added to the engine
    * config of the package under {@link #serverConfigName()} and replace keys of the same name.
    */

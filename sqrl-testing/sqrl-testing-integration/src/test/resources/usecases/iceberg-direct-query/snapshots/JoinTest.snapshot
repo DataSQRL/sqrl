@@ -1,0 +1,17 @@
+{
+  "data" : {
+    "JoinTest" : [ {
+      "sensorid" : 1,
+      "hours" : 5,
+      "samples" : 13
+    }, {
+      "sensorid" : 2,
+      "hours" : 4,
+      "samples" : 12
+    }, {
+      "sensorid" : 3,
+      "hours" : 4,
+      "samples" : 12
+    } ]
+  }
+}

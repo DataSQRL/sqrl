@@ -1,0 +1,16 @@
+IMPORT tables.shared AS shared;
+
+/*+engine(iceberg) */
+CREATE TABLE UserTotals (
+    userid INT NOT NULL,
+    total_tokens BIGINT NOT NULL,
+    PRIMARY KEY (userid) NOT ENFORCED
+);
+
+/*+engine(iceberg) */
+_Totals := SELECT userid, SUM(total_tokens) AS total_tokens FROM shared.TokenUsage GROUP BY userid;
+
+-- Only a stream engine writes a table
+EXPORT _Totals TO UserTotals;
+
+TotalsByUser(userid INT NOT NULL) := SELECT * FROM UserTotals WHERE userid = :userid;

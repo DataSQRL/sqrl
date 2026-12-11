@@ -23,6 +23,7 @@ public class SqrlConstants {
   public static final String DEPLOY_DIR_NAME = "deploy";
   public static final String PLAN_DIR = "plan";
   public static final String FLINK_COMPILED_PLAN_FILE = "flink-compiled-plan.json";
+  public static final String FLINK_SQL_FILE = "flink-sql.sql";
   public static final String FLINK_CONFIG_FILE = "flink-config.yaml";
   public static final String CONTRACTS_DIR = "contracts";
   public static final String PACKAGE_JSON = "package.json";

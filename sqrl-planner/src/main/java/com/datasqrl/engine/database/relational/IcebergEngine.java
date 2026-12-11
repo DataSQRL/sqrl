@@ -15,6 +15,7 @@
  */
 package com.datasqrl.engine.database.relational;
 
+import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_DATABASE_KEY;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_IMPL_KEY;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_TABLE_KEY;
 import static com.datasqrl.config.SqrlConstants.ICEBERG_CATALOG_TYPE_KEY;
@@ -33,6 +34,7 @@ import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.hint.MaintenanceHint;
 import com.datasqrl.planner.hint.MaintenanceHint.MaintenanceType;
+import com.datasqrl.planner.tables.FlinkConnectorConfigWrapper;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
 import jakarta.inject.Inject;
 import java.util.Map;
@@ -40,6 +42,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import lombok.NonNull;
+import org.apache.flink.table.catalog.ObjectIdentifier;
 
 public class IcebergEngine extends AbstractJDBCTableFormatEngine {
 
@@ -142,6 +145,26 @@ public class IcebergEngine extends AbstractJDBCTableFormatEngine {
                                         + getName()))));
 
     return mutableOptions;
+  }
+
+  /**
+   * A table with the {@code iceberg} connector. Without {@code catalog-database} and {@code
+   * catalog-table}, the connector looks the table up under the names it has in Flink, e.g. in the
+   * database of the script that declares it.
+   */
+  @Override
+  protected Optional<Map<String, String>> getStoredTableOptions(
+      ObjectIdentifier tableId, Map<String, String> connectorOptions) {
+    if (!IcebergEngineFactory.ENGINE_NAME.equalsIgnoreCase(
+        connectorOptions.get(FlinkConnectorConfigWrapper.CONNECTOR_KEY))) {
+      return Optional.empty();
+    }
+
+    var options = new TreeMap<>(connectorOptions);
+    options.putIfAbsent(ICEBERG_CATALOG_DATABASE_KEY, tableId.getDatabaseName());
+    options.putIfAbsent(ICEBERG_CATALOG_TABLE_KEY, tableId.getObjectName());
+
+    return Optional.of(options);
   }
 
   private boolean isGlueCatalog(Map<String, String> connectorOptions) {

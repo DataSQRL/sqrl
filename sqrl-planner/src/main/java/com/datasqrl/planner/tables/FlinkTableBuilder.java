@@ -68,6 +68,18 @@ public class FlinkTableBuilder {
 
   private SqlTableLike tableLike = null;
 
+  /** A copy of this builder: setting a part of the copy does not change this builder. */
+  public FlinkTableBuilder copy() {
+    return new FlinkTableBuilder(
+        tableName,
+        columnList,
+        propertyList,
+        tableConstraints,
+        partitionKeyList,
+        watermark,
+        tableLike);
+  }
+
   public FlinkTableBuilder setName(Name name) {
     setName(name.getDisplay());
     return this;

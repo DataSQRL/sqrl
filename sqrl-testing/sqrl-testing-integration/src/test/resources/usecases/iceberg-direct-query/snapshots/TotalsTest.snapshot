@@ -1,0 +1,17 @@
+{
+  "data" : {
+    "TotalsTest" : [ {
+      "sensorid" : 1,
+      "maxTemp" : 21,
+      "samples" : 13
+    }, {
+      "sensorid" : 2,
+      "maxTemp" : 23,
+      "samples" : 12
+    }, {
+      "sensorid" : 3,
+      "maxTemp" : 25,
+      "samples" : 12
+    } ]
+  }
+}

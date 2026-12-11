@@ -22,6 +22,7 @@ import com.datasqrl.engine.database.EngineCreateTable;
 import com.datasqrl.engine.pipeline.ExecutionStage;
 import com.datasqrl.planner.analyzer.TableAnalysis;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
+import java.util.Optional;
 import org.apache.calcite.rel.type.RelDataType;
 
 public interface ExportEngine extends ExecutionEngine {
@@ -97,6 +98,27 @@ public interface ExportEngine extends ExecutionEngine {
 
     throw new UnsupportedOperationException(
         "Does not share tables with standalone includes: " + getName());
+  }
+
+  /**
+   * Returns the table that the queries of the engine read a source table from, if they can read the
+   * source where it is stored: a table that the engine manages itself, or an external table in a
+   * format that the engine reads. The stream engine then does not copy the source into another
+   * table of the engine. By default, an engine reads no source in place.
+   *
+   * @param stage the execution stage of the engine
+   * @param sourceTable the analysis of the source table, i.e. of its {@code CREATE TABLE}
+   * @param scannedTable the analysis of the table that queries scan the source through, i.e. of the
+   *     view that covers it, which has the hints and statistics of the source
+   * @param relDataType the columns of the source table
+   * @return the table to read, or empty if the source has to be copied into the engine
+   */
+  default Optional<EngineCreateTable> readSourceTable(
+      ExecutionStage stage,
+      TableAnalysis sourceTable,
+      TableAnalysis scannedTable,
+      RelDataType relDataType) {
+    return Optional.empty();
   }
 
   /**

@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -146,7 +147,20 @@ public abstract class AbstractJdbcStatementFactory implements JdbcStatementFacto
    */
   protected static List<String> getReferencedTables(
       RelNode relNode, Map<String, JdbcEngineCreateTable> tableIdMap) {
-    var collector = new ReferencedTablesCollector(tableIdMap);
+    return getReferencedTables(relNode, tableIdMap, JdbcEngineCreateTable::tableName);
+  }
+
+  /**
+   * Returns the sorted names of the tables that the query reads, including tables read in
+   * sub-queries.
+   *
+   * @param tableNamer gives the name that the plan lists a table by
+   */
+  protected static List<String> getReferencedTables(
+      RelNode relNode,
+      Map<String, JdbcEngineCreateTable> tableIdMap,
+      Function<JdbcEngineCreateTable, String> tableNamer) {
+    var collector = new ReferencedTablesCollector(tableIdMap, tableNamer);
     relNode.accept(collector);
     return List.copyOf(collector.tableNames);
   }
@@ -402,6 +416,7 @@ public abstract class AbstractJdbcStatementFactory implements JdbcStatementFacto
   private static class ReferencedTablesCollector extends RelHomogeneousShuttle {
 
     private final Map<String, JdbcEngineCreateTable> tableIdMap;
+    private final Function<JdbcEngineCreateTable, String> tableNamer;
     private final Set<String> tableNames = new TreeSet<>();
     private final RexShuttle subQueryShuttle =
         new RexShuttle() {
@@ -418,7 +433,7 @@ public abstract class AbstractJdbcStatementFactory implements JdbcStatementFacto
         var tableId = Util.last(scan.getTable().getQualifiedName());
         var createTable = tableIdMap.get(tableId);
         checkState(createTable != null, "Query reads unknown table: %s", tableId);
-        tableNames.add(createTable.tableName());
+        tableNames.add(tableNamer.apply(createTable));
       }
       other.accept(subQueryShuttle);
       return super.visit(other);

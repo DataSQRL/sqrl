@@ -1,0 +1,786 @@
+>>>inferred_schema.graphqls
+"An RFC-3339 compliant Full Date Scalar"
+scalar Date
+
+"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats"
+scalar DateTime
+
+"A JSON scalar"
+scalar JSON
+
+"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`."
+scalar LocalTime
+
+"A 64-bit signed integer"
+scalar Long
+
+type Query {
+  RegionNames(limit: Int = 10, offset: Int = 0): [Regions!]
+  Regions(limit: Int = 10, offset: Int = 0): [Regions!]
+  UserTotals(limit: Int = 10, offset: Int = 0): [UserTotals!]
+  Users(limit: Int = 10, offset: Int = 0): [Users!]
+  StreamedUsers(userid: Int!, limit: Int = 10, offset: Int = 0): [StreamedUsers!]
+  TokensByUser(userid: Int!, limit: Int = 10, offset: Int = 0): [TokenUsage!]
+}
+
+type Regions {
+  region_id: Int!
+  name: String
+}
+
+type StreamedUsers {
+  userid: Int!
+  name: String
+}
+
+type TokenUsage {
+  userid: Int!
+  total_tokens: Long!
+  window_time: DateTime!
+}
+
+type UserTotals {
+  userid: Int!
+  total_tokens: Long!
+}
+
+type Users {
+  userid: Int!
+  name: String
+}
+
+enum _McpMethodType {
+  NONE
+  TOOL
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
+}
+
+enum _RestMethodType {
+  NONE
+  GET
+  POST
+}
+
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
+
+>>>pipeline_explain.txt
+=== RegionNames
+ID:          default_catalog.default_database.RegionNames
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - region_id: INTEGER NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.Regions
+
+=== Regions
+ID:          default_catalog.default_database.Regions
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - region_id: INTEGER NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.Regions__base
+
+=== StreamedUsers
+ID:          default_catalog.default_database.StreamedUsers
+Type:        query
+Stage:       iceberg
+--- definition ---
+Inputs:
+ - default_catalog.default_database.Users__base
+Annotations:
+ - stream-root: Users
+ - parameters: userid
+ - base-table: StreamedUsers
+
+=== TokensByUser
+ID:          default_catalog.default_database.TokensByUser
+Type:        query
+Stage:       iceberg
+--- definition ---
+Inputs:
+ - default_catalog.shared.TokenUsage
+Annotations:
+ - parameters: userid
+ - base-table: TokenUsage
+
+=== UserTotals
+ID:          default_catalog.default_database.UserTotals
+Type:        state
+Stage:       flink
+Primary key: userid
+Timestamp:   -
+Row count:   ~1e7
+--- definition ---
+Schema:
+ - userid: INTEGER NOT NULL
+ - total_tokens: BIGINT NOT NULL
+Inputs:
+ - default_catalog.shared.TokenUsage
+
+=== Users
+ID:          default_catalog.default_database.Users
+Type:        stream
+Stage:       flink
+Primary key: userid
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - userid: INTEGER NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.Users__base
+Annotations:
+ - stream-root: Users
+
+=== TokenUsage
+ID:          default_catalog.shared.TokenUsage
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - userid: INTEGER NOT NULL
+ - total_tokens: BIGINT NOT NULL
+ - window_time: TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL
+Inputs:
+ - default_catalog.shared.TokenUsage__base
+
+>>>flink-sql-no-functions.sql
+CREATE DATABASE IF NOT EXISTS `shared`;
+USE `shared`;
+CREATE TABLE `TokenUsage` (
+  `userid` INTEGER NOT NULL,
+  `total_tokens` BIGINT NOT NULL,
+  `window_time` TIMESTAMP_LTZ(3) NOT NULL
+)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'TokenUsage',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = 'sqrl_iceberg_data',
+  'write.distribution-mode' = 'hash'
+);
+USE CATALOG `default_catalog`;
+CREATE DATABASE IF NOT EXISTS `default_database`;
+USE `default_database`;
+CREATE TABLE `Users` (
+  `userid` INTEGER NOT NULL,
+  `name` STRING,
+  PRIMARY KEY (`userid`) NOT ENFORCED
+)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'Users',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = 'sqrl_iceberg_data',
+  'write.distribution-mode' = 'hash',
+  'write.upsert.enabled' = 'true'
+);
+CREATE TABLE `Regions` (
+  `region_id` INTEGER NOT NULL,
+  `name` STRING
+)
+WITH (
+  'catalog-database' = 'reference',
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'regions',
+  'catalog-type' = 'hadoop',
+  'connector' = 'iceberg',
+  'warehouse' = 'sqrl_iceberg_data'
+);
+CREATE VIEW `UserTotals`
+AS
+SELECT `userid`, SUM(`total_tokens`) AS `total_tokens`
+FROM `shared`.`TokenUsage`
+GROUP BY `userid`;
+CREATE VIEW `RegionNames`
+AS
+SELECT `region_id`, `name`
+FROM `Regions`;
+CREATE TABLE `Users_1` (
+  `userid` INTEGER NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`userid`) NOT ENFORCED
+)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'dev_Users',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = 'sqrl_iceberg_data',
+  'write.distribution-mode' = 'hash'
+);
+CREATE TABLE `RegionNames_2` (
+  `region_id` INTEGER NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`
+)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'dev_RegionNames',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = 'sqrl_iceberg_data',
+  'write.distribution-mode' = 'hash'
+);
+CREATE TABLE `Regions_3` (
+  `region_id` INTEGER NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`
+)
+PARTITIONED BY (`region_id`)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'dev_Regions',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = 'sqrl_iceberg_data',
+  'write.distribution-mode' = 'hash'
+);
+CREATE TABLE `UserTotals_4` (
+  `userid` INTEGER NOT NULL,
+  `total_tokens` BIGINT NOT NULL,
+  PRIMARY KEY (`userid`) NOT ENFORCED
+)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = 'dev_UserTotals',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = 'sqrl_iceberg_data',
+  'write.distribution-mode' = 'hash',
+  'write.upsert.enabled' = 'true'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`Users_1`
+SELECT *
+FROM `default_catalog`.`default_database`.`Users`
+/*+ `OPTIONS`(`streaming` = 'true') */
+;
+INSERT INTO `default_catalog`.`default_database`.`RegionNames_2`
+SELECT *
+FROM `default_catalog`.`default_database`.`RegionNames`
+;
+INSERT INTO `default_catalog`.`default_database`.`Regions_3`
+SELECT *
+FROM `default_catalog`.`default_database`.`Regions`
+;
+INSERT INTO `default_catalog`.`default_database`.`UserTotals_4`
+SELECT *
+FROM `default_catalog`.`default_database`.`UserTotals`
+;
+END
+>>>iceberg-duckdb-schema.sql
+CREATE TABLE IF NOT EXISTS "dev_Users" ("userid" INTEGER NOT NULL, "name" VARCHAR(65536), PRIMARY KEY ("userid"));
+CREATE TABLE IF NOT EXISTS "dev_RegionNames" ("region_id" INTEGER NOT NULL, "name" VARCHAR(65536));
+CREATE TABLE IF NOT EXISTS "dev_Regions" ("region_id" INTEGER NOT NULL, "name" VARCHAR(65536));
+CREATE TABLE IF NOT EXISTS "dev_UserTotals" ("userid" INTEGER NOT NULL, "total_tokens" BIGINT NOT NULL, PRIMARY KEY ("userid"));
+CREATE TABLE IF NOT EXISTS "TokenUsage" ("userid" INTEGER NOT NULL, "total_tokens" BIGINT NOT NULL, "window_time" TIMESTAMP WITH TIME ZONE NOT NULL);
+CREATE TABLE IF NOT EXISTS "Users" ("userid" INTEGER NOT NULL, "name" VARCHAR(65536), PRIMARY KEY ("userid"))
+>>>iceberg-duckdb-views.sql
+CREATE OR REPLACE VIEW "RegionNames"("region_id", "name") AS SELECT *
+FROM "iceberg_scan"('sqrl_iceberg_data/default_database/dev_RegionNames', ALLOW_MOVED_PATHS = TRUE);
+CREATE OR REPLACE VIEW "Regions"("region_id", "name") AS SELECT *
+FROM "iceberg_scan"('sqrl_iceberg_data/default_database/dev_Regions', ALLOW_MOVED_PATHS = TRUE);
+CREATE OR REPLACE VIEW "UserTotals"("userid", "total_tokens") AS SELECT *
+FROM "iceberg_scan"('sqrl_iceberg_data/default_database/dev_UserTotals', ALLOW_MOVED_PATHS = TRUE);
+CREATE OR REPLACE VIEW "StreamedUsers"("userid", "name") AS SELECT *
+FROM (SELECT *
+  FROM "iceberg_scan"('sqrl_iceberg_data/default_database/dev_Users', ALLOW_MOVED_PATHS = TRUE)) AS "t"
+WHERE "userid" = $1;
+CREATE OR REPLACE VIEW "TokensByUser"("userid", "total_tokens", "window_time") AS SELECT *
+FROM (SELECT *
+  FROM "iceberg_scan"('sqrl_iceberg_data/shared/TokenUsage', ALLOW_MOVED_PATHS = TRUE)) AS "t"
+WHERE "userid" = $1
+ORDER BY "window_time" DESC NULLS LAST
+>>>iceberg-schema.sql
+CREATE TABLE IF NOT EXISTS "dev_Users" ("userid" INTEGER NOT NULL, "name" TEXT, PRIMARY KEY ("userid"));
+CREATE TABLE IF NOT EXISTS "dev_RegionNames" ("region_id" INTEGER NOT NULL, "name" TEXT);
+CREATE TABLE IF NOT EXISTS "dev_Regions" ("region_id" INTEGER NOT NULL, "name" TEXT) PARTITIONED BY ("region_id");
+CREATE TABLE IF NOT EXISTS "dev_UserTotals" ("userid" INTEGER NOT NULL, "total_tokens" BIGINT NOT NULL, PRIMARY KEY ("userid"));
+CREATE TABLE IF NOT EXISTS "TokenUsage" ("userid" INTEGER NOT NULL, "total_tokens" BIGINT NOT NULL, "window_time" TIMESTAMP WITH TIME ZONE NOT NULL);
+CREATE TABLE IF NOT EXISTS "Users" ("userid" INTEGER NOT NULL, "name" TEXT, PRIMARY KEY ("userid"))
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "RegionNames",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"iceberg_scan\"('sqrl_iceberg_data/default_database/dev_RegionNames', ALLOW_MOVED_PATHS = TRUE)",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Regions",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"iceberg_scan\"('sqrl_iceberg_data/default_database/dev_Regions', ALLOW_MOVED_PATHS = TRUE)",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "UserTotals",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"iceberg_scan\"('sqrl_iceberg_data/default_database/dev_UserTotals', ALLOW_MOVED_PATHS = TRUE)",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Users",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"iceberg_scan\"('sqrl_iceberg_data/default_database/dev_Users', ALLOW_MOVED_PATHS = TRUE)",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "StreamedUsers",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              },
+              {
+                "type" : "variable",
+                "path" : "userid"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM (SELECT *\n  FROM \"iceberg_scan\"('sqrl_iceberg_data/default_database/dev_Users', ALLOW_MOVED_PATHS = TRUE)) AS \"t\"\nWHERE \"userid\" = $1",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "userid",
+                  "sqlType" : "INTEGER"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "TokensByUser",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              },
+              {
+                "type" : "variable",
+                "path" : "userid"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM (SELECT *\n  FROM \"iceberg_scan\"('sqrl_iceberg_data/shared/TokenUsage', ALLOW_MOVED_PATHS = TRUE)) AS \"t\"\nWHERE \"userid\" = $1\nORDER BY \"window_time\" DESC NULLS LAST",
+              "parameters" : [
+                {
+                  "type" : "arg",
+                  "path" : "userid",
+                  "sqlType" : "INTEGER"
+                }
+              ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "DUCKDB"
+            }
+          }
+        }
+      ],
+      "mutations" : [ ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetRegionNames",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query RegionNames($limit: Int = 10, $offset: Int = 0) {\nRegionNames(limit: $limit, offset: $offset) {\nregion_id\nname\n}\n\n}",
+            "queryName" : "RegionNames",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/RegionNames{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "region_id" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetRegions",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Regions($limit: Int = 10, $offset: Int = 0) {\nRegions(limit: $limit, offset: $offset) {\nregion_id\nname\n}\n\n}",
+            "queryName" : "Regions",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Regions{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "region_id" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetUserTotals",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query UserTotals($limit: Int = 10, $offset: Int = 0) {\nUserTotals(limit: $limit, offset: $offset) {\nuserid\ntotal_tokens\n}\n\n}",
+            "queryName" : "UserTotals",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/UserTotals{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "userid" : {
+                  "type" : "integer"
+                },
+                "total_tokens" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetUsers",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Users($limit: Int = 10, $offset: Int = 0) {\nUsers(limit: $limit, offset: $offset) {\nuserid\nname\n}\n\n}",
+            "queryName" : "Users",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Users{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "userid" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetStreamedUsers",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "userid" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "userid"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query StreamedUsers($userid: Int!, $limit: Int = 10, $offset: Int = 0) {\nStreamedUsers(userid: $userid, limit: $limit, offset: $offset) {\nuserid\nname\n}\n\n}",
+            "queryName" : "StreamedUsers",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/StreamedUsers{?offset,limit,userid}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "userid" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetTokensByUser",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                },
+                "userid" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "userid"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query TokensByUser($userid: Int!, $limit: Int = 10, $offset: Int = 0) {\nTokensByUser(userid: $userid, limit: $limit, offset: $offset) {\nuserid\ntotal_tokens\nwindow_time\n}\n\n}",
+            "queryName" : "TokensByUser",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/TokensByUser{?offset,limit,userid}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "userid" : {
+                  "type" : "integer"
+                },
+                "total_tokens" : {
+                  "type" : "integer"
+                },
+                "window_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  RegionNames(limit: Int = 10, offset: Int = 0): [Regions!]\n  Regions(limit: Int = 10, offset: Int = 0): [Regions!]\n  UserTotals(limit: Int = 10, offset: Int = 0): [UserTotals!]\n  Users(limit: Int = 10, offset: Int = 0): [Users!]\n  StreamedUsers(userid: Int!, limit: Int = 10, offset: Int = 0): [StreamedUsers!]\n  TokensByUser(userid: Int!, limit: Int = 10, offset: Int = 0): [TokenUsage!]\n}\n\ntype Regions {\n  region_id: Int!\n  name: String\n}\n\ntype StreamedUsers {\n  userid: Int!\n  name: String\n}\n\ntype TokenUsage {\n  userid: Int!\n  total_tokens: Long!\n  window_time: DateTime!\n}\n\ntype UserTotals {\n  userid: Int!\n  total_tokens: Long!\n}\n\ntype Users {\n  userid: Int!\n  name: String\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}
