@@ -1,0 +1,11 @@
+/*+engine(kafka) */
+CREATE TABLE Metrics (
+  tenantId STRING NOT NULL,
+  name STRING NOT NULL,
+  val DOUBLE NOT NULL,
+  event_time TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp'
+);
+
+IMPORT history.capture.*;
+
+MetricTotals := SELECT tenantId, name, SUM(val) AS total FROM Metrics GROUP BY tenantId, name;

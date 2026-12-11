@@ -205,7 +205,8 @@ public class DAGPlanner {
               var mut = entry.getValue();
               var mutationPlanBld = exportPlans.get(mut.getStage());
               mutationPlanBld.mutation(mut.getCreateTable());
-              if (mut.isGenerateAccess()) {
+              if (mut.isGenerateAccess()
+                  && mut.getStage().supportsFeature(EngineFeature.MUTATIONS)) {
                 serverPlan.mutation(mut);
               }
             });
