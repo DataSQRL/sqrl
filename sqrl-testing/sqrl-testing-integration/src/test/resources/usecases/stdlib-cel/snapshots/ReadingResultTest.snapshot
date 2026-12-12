@@ -1,0 +1,35 @@
+{
+  "data" : {
+    "ReadingResultTest" : [ {
+      "device" : "d1",
+      "policy" : "temp > 80 && status == \"ACTIVE\"",
+      "matched" : false,
+      "error" : null
+    }, {
+      "device" : "d2",
+      "policy" : "temp > 75 && status == \"ACTIVE\"",
+      "matched" : true,
+      "error" : null
+    }, {
+      "device" : "d3",
+      "policy" : "temp > 75 && status == \"ACTIVE\"",
+      "matched" : false,
+      "error" : null
+    }, {
+      "device" : "d4",
+      "policy" : "temp > 75 && status == \"ACTIVE\"",
+      "matched" : null,
+      "error" : "evaluation error at <input>:5: No matching overload for function '_>_'. Overload candidates: greater_int64"
+    }, {
+      "device" : "d5",
+      "policy" : "installed_on < timestamp(\"2025-06-01T00:00:00Z\")",
+      "matched" : true,
+      "error" : null
+    }, {
+      "device" : "d6",
+      "policy" : null,
+      "matched" : null,
+      "error" : null
+    } ]
+  }
+}

@@ -1,0 +1,869 @@
+>>>inferred_schema.graphqls
+"An RFC-3339 compliant Full Date Scalar"
+scalar Date
+
+"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats"
+scalar DateTime
+
+"A JSON scalar"
+scalar JSON
+
+"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`."
+scalar LocalTime
+
+"A 64-bit signed integer"
+scalar Long
+
+type PolicyChecked {
+  rule_set: String!
+  policy: String!
+  updated_at: DateTime!
+  policy_error: String
+  grammar_error: String
+}
+
+type PolicySubmissions {
+  rule_set: String!
+  policy: String!
+  updated_at: DateTime!
+}
+
+type Query {
+  PolicyChecked(limit: Int = 10, offset: Int = 0): [PolicyChecked!]
+  PolicySubmissions(limit: Int = 10, offset: Int = 0): [PolicySubmissions!]
+  ReadingResult(limit: Int = 10, offset: Int = 0): [ReadingResult!]
+  Readings(limit: Int = 10, offset: Int = 0): [Readings!]
+  UncheckedReadingResult(limit: Int = 10, offset: Int = 0): [UncheckedReadingResult!]
+}
+
+type ReadingResult {
+  device: String!
+  event_time: DateTime!
+  policy: String
+  matched: Boolean
+  error: String
+  rowtime: DateTime!
+}
+
+type Readings {
+  device: String!
+  rule_set: String!
+  temp: Int
+  status: String
+  installed_on: Date
+  opens_at: String
+  event_time: DateTime!
+}
+
+type UncheckedReadingResult {
+  device: String!
+  event_time: DateTime!
+  policy: String
+  matched: Boolean
+  error: String
+  rowtime: DateTime!
+}
+
+enum _McpMethodType {
+  NONE
+  TOOL
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
+}
+
+enum _RestMethodType {
+  NONE
+  GET
+  POST
+}
+
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
+
+>>>pipeline_explain.txt
+=== PolicyChecked
+ID:          default_catalog.default_database.PolicyChecked
+Type:        stream
+Stage:       flink
+Primary key: rule_set, updated_at
+Timestamp:   updated_at
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+ - policy_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - grammar_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.PolicySubmissions
+--- physical ---
+Table PolicyChecked (postgres):
+ - primary key: rule_set, updated_at
+
+=== PolicySubmissions
+ID:          default_catalog.default_database.PolicySubmissions
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   updated_at
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.PolicySubmissions__base
+--- physical ---
+Table PolicySubmissions (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== ReadingResult
+ID:          default_catalog.default_database.ReadingResult
+Type:        relation
+Stage:       flink
+Primary key: device
+Timestamp:   rowtime
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - device: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - event_time: TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - matched: BOOLEAN
+ - error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - rowtime: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database._ReadingsWithAcceptedPolicy
+--- physical ---
+Table ReadingResult (postgres):
+ - primary key: device
+
+=== Readings
+ID:          default_catalog.default_database.Readings
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   event_time
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - device: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - temp: INTEGER
+ - status: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - installed_on: DATE
+ - opens_at: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Readings__base
+--- physical ---
+Table Readings (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== UncheckedReadingResult
+ID:          default_catalog.default_database.UncheckedReadingResult
+Type:        relation
+Stage:       flink
+Primary key: device
+Timestamp:   rowtime
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - device: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - event_time: TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - matched: BOOLEAN
+ - error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - rowtime: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database._ReadingsWithSubmittedPolicy
+--- physical ---
+Table UncheckedReadingResult (postgres):
+ - primary key: device
+
+=== _AcceptedPolicies
+ID:          default_catalog.default_database._AcceptedPolicies
+Type:        stream
+Stage:       flink
+Primary key: rule_set, updated_at
+Timestamp:   updated_at
+Row count:   ~3e7
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.PolicyChecked
+
+=== _AcceptedPolicyCur
+ID:          default_catalog.default_database._AcceptedPolicyCur
+Type:        state
+Stage:       flink
+Primary key: rule_set
+Timestamp:   updated_at
+Row count:   ~2e7
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database._AcceptedPolicies
+Annotations:
+ - mostRecentDistinct: true
+
+=== _ReadingsWithAcceptedPolicy
+ID:          default_catalog.default_database._ReadingsWithAcceptedPolicy
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   event_time
+Row count:   ~9e7
+--- definition ---
+Schema:
+ - device: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - temp: INTEGER
+ - status: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - installed_on: DATE
+ - opens_at: TIME(0)
+ - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.Readings
+ - default_catalog.default_database._AcceptedPolicyCur
+
+=== _ReadingsWithSubmittedPolicy
+ID:          default_catalog.default_database._ReadingsWithSubmittedPolicy
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   event_time
+Row count:   ~9e7
+--- definition ---
+Schema:
+ - device: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - temp: INTEGER
+ - status: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - installed_on: DATE
+ - opens_at: TIME(0)
+ - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.Readings
+ - default_catalog.default_database._SubmittedPolicyCur
+
+=== _SubmittedPolicyCur
+ID:          default_catalog.default_database._SubmittedPolicyCur
+Type:        state
+Stage:       flink
+Primary key: rule_set
+Timestamp:   updated_at
+Row count:   ~2e7
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.PolicySubmissions
+Annotations:
+ - mostRecentDistinct: true
+
+>>>flink-sql-no-functions.sql
+CREATE TABLE `PolicySubmissions` (
+  `rule_set` STRING NOT NULL,
+  `policy` STRING NOT NULL,
+  `updated_at` TIMESTAMP_LTZ(3) NOT NULL,
+  WATERMARK FOR `updated_at` AS `updated_at` - INTERVAL '0.001' SECOND
+)
+WITH (
+  'connector' = 'filesystem',
+  'format' = 'json',
+  'json.timestamp-format.standard' = 'ISO-8601',
+  'path' = '${DATA_PATH}/policy_submissions.jsonl',
+  'source.monitor-interval' = '10 min'
+);
+CREATE TABLE `Readings` (
+  `device` STRING NOT NULL,
+  `rule_set` STRING NOT NULL,
+  `temp` INTEGER,
+  `status` STRING,
+  `installed_on` DATE,
+  `opens_at` STRING,
+  `event_time` TIMESTAMP_LTZ(3) NOT NULL,
+  WATERMARK FOR `event_time` AS `event_time` - INTERVAL '0.001' SECOND
+)
+WITH (
+  'connector' = 'filesystem',
+  'format' = 'json',
+  'json.timestamp-format.standard' = 'ISO-8601',
+  'path' = '${DATA_PATH}/readings.jsonl',
+  'source.monitor-interval' = '10 min'
+);
+CREATE VIEW `PolicyChecked`
+AS
+SELECT `rule_set`, `policy`, `updated_at`, `cel_check`(`policy`, 'ROW<device STRING, temp INT, status STRING, installed_on DATE, opens_at TIME(0), event_time TIMESTAMP_LTZ(3)>') AS `policy_error`, `cel_check`(`policy`) AS `grammar_error`
+FROM `PolicySubmissions`;
+CREATE VIEW `_AcceptedPolicies`
+AS
+SELECT `rule_set`, `policy`, `updated_at`
+FROM `PolicyChecked`
+WHERE `policy_error` IS NULL;
+CREATE VIEW `_AcceptedPolicyCur`
+AS
+SELECT `rule_set`, `policy`, `updated_at`
+FROM (SELECT `rule_set`, `policy`, `updated_at`, ROW_NUMBER() OVER (PARTITION BY `rule_set` ORDER BY `updated_at` DESC NULLS LAST) AS `__sqrlinternal_rownum`
+  FROM `default_catalog`.`default_database`.`_AcceptedPolicies`) AS `t`
+WHERE `__sqrlinternal_rownum` = 1;
+CREATE VIEW `_SubmittedPolicyCur`
+AS
+SELECT `rule_set`, `policy`, `updated_at`
+FROM (SELECT `rule_set`, `policy`, `updated_at`, ROW_NUMBER() OVER (PARTITION BY `rule_set` ORDER BY `updated_at` DESC NULLS LAST) AS `__sqrlinternal_rownum`
+  FROM `default_catalog`.`default_database`.`PolicySubmissions`) AS `t`
+WHERE `__sqrlinternal_rownum` = 1;
+CREATE VIEW `_ReadingsWithAcceptedPolicy`
+AS
+SELECT `r`.`device`, `r`.`temp`, `r`.`status`, `r`.`installed_on`, CAST(`r`.`opens_at` AS TIME(0)) AS `opens_at`, `r`.`event_time`, `p`.`policy`
+FROM `Readings` AS `r`
+ LEFT JOIN `_AcceptedPolicyCur` FOR SYSTEM_TIME AS OF `r`.`event_time` AS `p` ON `p`.`rule_set` = `r`.`rule_set`;
+CREATE VIEW `_ReadingsWithSubmittedPolicy`
+AS
+SELECT `r`.`device`, `r`.`temp`, `r`.`status`, `r`.`installed_on`, CAST(`r`.`opens_at` AS TIME(0)) AS `opens_at`, `r`.`event_time`, `p`.`policy`
+FROM `Readings` AS `r`
+ LEFT JOIN `_SubmittedPolicyCur` FOR SYSTEM_TIME AS OF `r`.`event_time` AS `p` ON `p`.`rule_set` = `r`.`rule_set`;
+CREATE VIEW `ReadingResult`
+AS
+SELECT `device`, CAST(`event_time` AS TIMESTAMP_LTZ(3)) AS `event_time`, `policy`, `matched`, `error`, `rowtime`
+FROM TABLE(`cel_evaluate`(`input` => (TABLE `_ReadingsWithAcceptedPolicy`), `policy` => DESCRIPTOR(`policy`), `on_time` => DESCRIPTOR(`event_time`)));
+CREATE VIEW `UncheckedReadingResult`
+AS
+SELECT `device`, CAST(`event_time` AS TIMESTAMP_LTZ(3)) AS `event_time`, `policy`, `matched`, `error`, `rowtime`
+FROM TABLE(`cel_evaluate`(`input` => (TABLE `_ReadingsWithSubmittedPolicy`), `policy` => DESCRIPTOR(`policy`), `on_time` => DESCRIPTOR(`event_time`)));
+CREATE TABLE `PolicyChecked_1` (
+  `rule_set` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `updated_at` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `policy_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `grammar_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`rule_set`, `updated_at`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'PolicyChecked',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `PolicySubmissions_2` (
+  `rule_set` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `updated_at` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'PolicySubmissions',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `ReadingResult_3` (
+  `device` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `matched` BOOLEAN,
+  `error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `rowtime` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  PRIMARY KEY (`device`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'ReadingResult',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `Readings_4` (
+  `device` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `rule_set` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `temp` INTEGER,
+  `status` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `installed_on` DATE,
+  `opens_at` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'Readings',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `UncheckedReadingResult_5` (
+  `device` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `matched` BOOLEAN,
+  `error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `rowtime` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  PRIMARY KEY (`device`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'UncheckedReadingResult',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`PolicyChecked_1`
+SELECT *
+FROM `default_catalog`.`default_database`.`PolicyChecked`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`PolicySubmissions_2`
+SELECT `rule_set`, `policy`, `updated_at`, `hash_key`(`rule_set`, `policy`, `updated_at`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`PolicySubmissions`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`ReadingResult_3`
+SELECT *
+FROM `default_catalog`.`default_database`.`ReadingResult`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`Readings_4`
+SELECT `device`, `rule_set`, `temp`, `status`, `installed_on`, `opens_at`, `event_time`, `hash_key`(`device`, `rule_set`, `temp`, `status`, `installed_on`, `opens_at`, `event_time`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`Readings`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`UncheckedReadingResult_5`
+SELECT *
+FROM `default_catalog`.`default_database`.`UncheckedReadingResult`
+ON CONFLICT DO DEDUPLICATE
+;
+END
+>>>kafka.json
+{
+  "topics" : [ ],
+  "testRunnerTopics" : [ ]
+}
+>>>postgres-schema.sql
+CREATE TABLE IF NOT EXISTS "PolicyChecked" ("rule_set" TEXT NOT NULL, "policy" TEXT NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "policy_error" TEXT, "grammar_error" TEXT, PRIMARY KEY ("rule_set","updated_at"));
+CREATE TABLE IF NOT EXISTS "PolicySubmissions" ("rule_set" TEXT NOT NULL, "policy" TEXT NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
+CREATE TABLE IF NOT EXISTS "ReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device"));
+CREATE TABLE IF NOT EXISTS "Readings" ("device" TEXT NOT NULL, "rule_set" TEXT NOT NULL, "temp" INTEGER, "status" TEXT, "installed_on" DATE, "opens_at" TEXT, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
+CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device"))
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "PolicyChecked",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"PolicyChecked\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "PolicySubmissions",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"rule_set\", \"policy\", \"updated_at\"\nFROM \"PolicySubmissions\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "ReadingResult",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"ReadingResult\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Readings",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"device\", \"rule_set\", \"temp\", \"status\", \"installed_on\", \"opens_at\", \"event_time\"\nFROM \"Readings\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "UncheckedReadingResult",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"UncheckedReadingResult\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        }
+      ],
+      "mutations" : [ ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetPolicyChecked",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query PolicyChecked($limit: Int = 10, $offset: Int = 0) {\nPolicyChecked(limit: $limit, offset: $offset) {\nrule_set\npolicy\nupdated_at\npolicy_error\ngrammar_error\n}\n\n}",
+            "queryName" : "PolicyChecked",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/PolicyChecked{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "rule_set" : {
+                  "type" : "string"
+                },
+                "policy" : {
+                  "type" : "string"
+                },
+                "updated_at" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                },
+                "policy_error" : {
+                  "type" : "string"
+                },
+                "grammar_error" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetPolicySubmissions",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query PolicySubmissions($limit: Int = 10, $offset: Int = 0) {\nPolicySubmissions(limit: $limit, offset: $offset) {\nrule_set\npolicy\nupdated_at\n}\n\n}",
+            "queryName" : "PolicySubmissions",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/PolicySubmissions{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "rule_set" : {
+                  "type" : "string"
+                },
+                "policy" : {
+                  "type" : "string"
+                },
+                "updated_at" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetReadingResult",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query ReadingResult($limit: Int = 10, $offset: Int = 0) {\nReadingResult(limit: $limit, offset: $offset) {\ndevice\nevent_time\npolicy\nmatched\nerror\nrowtime\n}\n\n}",
+            "queryName" : "ReadingResult",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/ReadingResult{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "device" : {
+                  "type" : "string"
+                },
+                "event_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                },
+                "policy" : {
+                  "type" : "string"
+                },
+                "matched" : {
+                  "type" : "boolean"
+                },
+                "error" : {
+                  "type" : "string"
+                },
+                "rowtime" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetReadings",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Readings($limit: Int = 10, $offset: Int = 0) {\nReadings(limit: $limit, offset: $offset) {\ndevice\nrule_set\ntemp\nstatus\ninstalled_on\nopens_at\nevent_time\n}\n\n}",
+            "queryName" : "Readings",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Readings{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "device" : {
+                  "type" : "string"
+                },
+                "rule_set" : {
+                  "type" : "string"
+                },
+                "temp" : {
+                  "type" : "integer"
+                },
+                "status" : {
+                  "type" : "string"
+                },
+                "installed_on" : {
+                  "type" : "string",
+                  "format" : "date"
+                },
+                "opens_at" : {
+                  "type" : "string"
+                },
+                "event_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetUncheckedReadingResult",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query UncheckedReadingResult($limit: Int = 10, $offset: Int = 0) {\nUncheckedReadingResult(limit: $limit, offset: $offset) {\ndevice\nevent_time\npolicy\nmatched\nerror\nrowtime\n}\n\n}",
+            "queryName" : "UncheckedReadingResult",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/UncheckedReadingResult{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "device" : {
+                  "type" : "string"
+                },
+                "event_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                },
+                "policy" : {
+                  "type" : "string"
+                },
+                "matched" : {
+                  "type" : "boolean"
+                },
+                "error" : {
+                  "type" : "string"
+                },
+                "rowtime" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype PolicyChecked {\n  rule_set: String!\n  policy: String!\n  updated_at: DateTime!\n  policy_error: String\n  grammar_error: String\n}\n\ntype PolicySubmissions {\n  rule_set: String!\n  policy: String!\n  updated_at: DateTime!\n}\n\ntype Query {\n  PolicyChecked(limit: Int = 10, offset: Int = 0): [PolicyChecked!]\n  PolicySubmissions(limit: Int = 10, offset: Int = 0): [PolicySubmissions!]\n  ReadingResult(limit: Int = 10, offset: Int = 0): [ReadingResult!]\n  Readings(limit: Int = 10, offset: Int = 0): [Readings!]\n  UncheckedReadingResult(limit: Int = 10, offset: Int = 0): [UncheckedReadingResult!]\n}\n\ntype ReadingResult {\n  device: String!\n  event_time: DateTime!\n  policy: String\n  matched: Boolean\n  error: String\n  rowtime: DateTime!\n}\n\ntype Readings {\n  device: String!\n  rule_set: String!\n  temp: Int\n  status: String\n  installed_on: Date\n  opens_at: String\n  event_time: DateTime!\n}\n\ntype UncheckedReadingResult {\n  device: String!\n  event_time: DateTime!\n  policy: String\n  matched: Boolean\n  error: String\n  rowtime: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}
