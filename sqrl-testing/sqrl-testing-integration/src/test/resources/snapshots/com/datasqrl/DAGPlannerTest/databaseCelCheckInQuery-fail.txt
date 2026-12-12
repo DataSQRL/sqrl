@@ -1,0 +1,10 @@
+[NOTICE] This table does not propagate the source row time columns: default_catalog.default_database.Customer[timestamp]
+in script:databaseCelCheckInQuery-fail.sqrl [5:1]:
+
+-- A query function runs in Postgres, which cannot run the CEL function cel_check
+CustomerPolicyChecked(id BIGINT NOT NULL) :=
+^
+
+[FATAL] Could not find execution stage for [function default_catalog.default_database.CustomerPolicyChecked]. Stage analysis below.
+function default_catalog.default_database.CustomerPolicyChecked - postgres: Stage [postgres] does not support capabilities: [cel_check (function)]
+

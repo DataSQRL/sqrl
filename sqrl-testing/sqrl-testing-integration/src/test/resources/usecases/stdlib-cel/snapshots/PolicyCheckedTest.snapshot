@@ -1,0 +1,35 @@
+{
+  "data" : {
+    "PolicyCheckedTest" : [ {
+      "updated_at" : "2026-01-01T10:00:00.000Z",
+      "rule_set" : "maintenance",
+      "policy" : "installed_on < timestamp(\"2025-06-01T00:00:00Z\")",
+      "policy_error" : null,
+      "grammar_error" : null
+    }, {
+      "updated_at" : "2026-01-01T10:00:00.000Z",
+      "rule_set" : "sensors",
+      "policy" : "temp > 80 && status == \"ACTIVE\"",
+      "policy_error" : null,
+      "grammar_error" : null
+    }, {
+      "updated_at" : "2026-01-01T11:00:00.000Z",
+      "rule_set" : "sensors",
+      "policy" : "tmp > 75",
+      "policy_error" : "ERROR: <input>:1:1: undeclared reference to 'tmp' (in container '')\n | tmp > 75\n | ^",
+      "grammar_error" : null
+    }, {
+      "updated_at" : "2026-01-01T11:05:00.000Z",
+      "rule_set" : "sensors",
+      "policy" : "temp > 75 &&",
+      "policy_error" : "ERROR: <input>:1:13: mismatched input '<EOF>' expecting {'[', '{', '(', '.', '-', '!', 'true', 'false', 'null', NUM_FLOAT, NUM_INT, NUM_UINT, STRING, BYTES, IDENTIFIER}\n | temp > 75 &&\n | ............^",
+      "grammar_error" : "ERROR: <input>:1:13: mismatched input '<EOF>' expecting {'[', '{', '(', '.', '-', '!', 'true', 'false', 'null', NUM_FLOAT, NUM_INT, NUM_UINT, STRING, BYTES, IDENTIFIER}\n | temp > 75 &&\n | ............^"
+    }, {
+      "updated_at" : "2026-01-01T12:00:00.000Z",
+      "rule_set" : "sensors",
+      "policy" : "temp > 75 && status == \"ACTIVE\"",
+      "policy_error" : null,
+      "grammar_error" : null
+    } ]
+  }
+}

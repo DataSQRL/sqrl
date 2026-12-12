@@ -1,0 +1,6 @@
+{"device": "d1", "rule_set": "sensors", "temp": 78, "status": "ACTIVE", "installed_on": "2025-05-01", "opens_at": "08:30:00", "event_time": "2026-01-01T11:30:00.000Z"}
+{"device": "d2", "rule_set": "sensors", "temp": 78, "status": "ACTIVE", "installed_on": "2025-07-01", "opens_at": "08:30:00", "event_time": "2026-01-01T12:30:00.000Z"}
+{"device": "d3", "rule_set": "sensors", "temp": 90, "status": "OFF", "installed_on": "2025-07-01", "opens_at": "08:30:00", "event_time": "2026-01-01T12:45:00.000Z"}
+{"device": "d4", "rule_set": "sensors", "temp": null, "status": "ACTIVE", "installed_on": "2025-07-01", "opens_at": "08:30:00", "event_time": "2026-01-01T13:00:00.000Z"}
+{"device": "d5", "rule_set": "maintenance", "temp": 60, "status": "ACTIVE", "installed_on": "2025-05-01", "opens_at": "08:30:00", "event_time": "2026-01-01T13:30:00.000Z"}
+{"device": "d6", "rule_set": "unknown", "temp": 90, "status": "ACTIVE", "installed_on": "2025-05-01", "opens_at": "08:30:00", "event_time": "2026-01-01T14:00:00.000Z"}

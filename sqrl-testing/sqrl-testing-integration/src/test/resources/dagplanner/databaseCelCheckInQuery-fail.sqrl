@@ -1,0 +1,6 @@
+IMPORT ecommerceTs.customer;
+IMPORT stdlib.cel.cel_check;
+
+-- A query function runs in Postgres, which cannot run the CEL function cel_check
+CustomerPolicyChecked(id BIGINT NOT NULL) :=
+    SELECT customerid, cel_check(email) AS grammar_error FROM Customer WHERE customerid = :id;
