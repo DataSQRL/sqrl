@@ -1,0 +1,17 @@
+{
+  "version": "1",
+  "enabled-engines": ["flink", "kafka", "postgres", "vertx"],
+  "script": {
+    "main": "stdlib-cel.sqrl"
+  },
+  "engines": {
+    "flink": {
+      "config": {
+        "table.local-time-zone": "UTC"
+      }
+    }
+  },
+  "test-runner": {
+    "delay-sec": -1
+  }
+}

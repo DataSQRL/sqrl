@@ -1,0 +1,5 @@
+{"rule_set": "sensors", "policy": "temp > 80 && status == \"ACTIVE\"", "updated_at": "2026-01-01T10:00:00.000Z"}
+{"rule_set": "sensors", "policy": "tmp > 75", "updated_at": "2026-01-01T11:00:00.000Z"}
+{"rule_set": "sensors", "policy": "temp > 75 &&", "updated_at": "2026-01-01T11:05:00.000Z"}
+{"rule_set": "sensors", "policy": "temp > 75 && status == \"ACTIVE\"", "updated_at": "2026-01-01T12:00:00.000Z"}
+{"rule_set": "maintenance", "policy": "installed_on < timestamp(\"2025-06-01T00:00:00Z\")", "updated_at": "2026-01-01T10:00:00.000Z"}

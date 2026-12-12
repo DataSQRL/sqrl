@@ -1,0 +1,10 @@
+IMPORT ecommerceTs.customer;
+IMPORT stdlib.cel.cel_evaluate;
+
+_CustomerWithPolicy := SELECT customerid, email, 'customerid > 10' AS policy FROM Customer;
+
+-- A query function runs in Postgres, which cannot run the CEL process table function cel_evaluate
+CustomerPolicyResult(id BIGINT NOT NULL) :=
+    SELECT customerid, matched, error
+    FROM cel_evaluate(input => TABLE _CustomerWithPolicy, policy => DESCRIPTOR(policy))
+    WHERE customerid = :id;

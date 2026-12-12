@@ -1,0 +1,60 @@
+IMPORT stdlib.cel.*;
+IMPORT tables.*;
+
+-- Check each submitted policy against the columns that cel_evaluate reads below, and against the
+-- CEL grammar only. A NULL policy_error means the policy is valid.
+/*+ primary_key(rule_set, updated_at) */
+PolicyChecked := SELECT rule_set, policy, updated_at,
+    cel_check(policy, 'ROW<device STRING, temp INT, status STRING, installed_on DATE, opens_at TIME(0), event_time TIMESTAMP_LTZ(3)>') AS policy_error,
+    cel_check(policy) AS grammar_error
+  FROM PolicySubmissions;
+
+-- The policy in force for each rule set: the latest accepted version, and, to compare, the latest
+-- submitted version without the check.
+_AcceptedPolicies := SELECT rule_set, policy, updated_at FROM PolicyChecked WHERE policy_error IS NULL;
+_AcceptedPolicyCur := DISTINCT _AcceptedPolicies ON rule_set ORDER BY updated_at DESC;
+_SubmittedPolicyCur := DISTINCT PolicySubmissions ON rule_set ORDER BY updated_at DESC;
+
+-- opens_at is a TIME column, which CEL cannot read: the compile logs a warning for it.
+_ReadingsWithAcceptedPolicy := SELECT r.device, r.temp, r.status, r.installed_on,
+    CAST(r.opens_at AS TIME(0)) AS opens_at, r.event_time, p.policy
+  FROM Readings r
+  LEFT JOIN _AcceptedPolicyCur FOR SYSTEM_TIME AS OF r.event_time AS p ON p.rule_set = r.rule_set;
+
+_ReadingsWithSubmittedPolicy := SELECT r.device, r.temp, r.status, r.installed_on,
+    CAST(r.opens_at AS TIME(0)) AS opens_at, r.event_time, p.policy
+  FROM Readings r
+  LEFT JOIN _SubmittedPolicyCur FOR SYSTEM_TIME AS OF r.event_time AS p ON p.rule_set = r.rule_set;
+
+-- The passed-through event_time is a second ROWTIME column next to the appended rowtime, so it is
+-- cast to a regular timestamp to keep rowtime as the authoritative event time.
+/*+ engine(flink) */
+/*+ primary_key(device) */
+ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, policy,
+    matched, error, rowtime
+  FROM cel_evaluate(
+    input   => TABLE _ReadingsWithAcceptedPolicy,
+    policy  => DESCRIPTOR(policy),
+    on_time => DESCRIPTOR(event_time)
+  );
+
+/*+ engine(flink) */
+/*+ primary_key(device) */
+UncheckedReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, policy,
+    matched, error, rowtime
+  FROM cel_evaluate(
+    input   => TABLE _ReadingsWithSubmittedPolicy,
+    policy  => DESCRIPTOR(policy),
+    on_time => DESCRIPTOR(event_time)
+  );
+
+/*+ test */
+PolicyCheckedTest := SELECT updated_at, rule_set, policy, policy_error, grammar_error
+  FROM PolicyChecked ORDER BY updated_at, rule_set;
+
+/*+ test */
+ReadingResultTest := SELECT device, policy, matched, error FROM ReadingResult ORDER BY device;
+
+/*+ test */
+UncheckedReadingResultTest := SELECT device, policy, matched, error
+  FROM UncheckedReadingResult ORDER BY device;
