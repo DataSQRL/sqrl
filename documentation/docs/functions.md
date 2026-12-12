@@ -32,6 +32,45 @@ Imports a single function `hypot` from the `math` library under the name `hypote
 
 Check out the [full list of function libraries](functions-library-generated).
 
+### Evaluating Rules with CEL
+
+The `cel` library evaluates rules that users add or change at runtime, such as access grants, approval rules or alert conditions. A rule is a [CEL](https://cel.dev) expression that returns a boolean, stored as data, for example `temp > 80 && status == "ACTIVE"`. A rule change needs no new deployment.
+
+The pattern has three steps: check each submitted policy, keep the policy in force at each event's time, and evaluate it against the event.
+
+```sql
+IMPORT stdlib.cel.*;
+
+-- 1. Check each submitted policy against the columns that cel_evaluate reads in step 3
+PolicyChecked := SELECT rule_set, policy, updated_at,
+    cel_check(policy, 'ROW<device STRING, temp INT, status STRING>') AS policy_error
+  FROM PolicySubmissions;
+
+-- 2. Keep the latest valid policy for each rule set, and give each reading the policy in force at its time
+_AcceptedPolicies := SELECT rule_set, policy, updated_at FROM PolicyChecked WHERE policy_error IS NULL;
+_PolicyCur := DISTINCT _AcceptedPolicies ON rule_set ORDER BY updated_at DESC;
+
+_ReadingsWithPolicy := SELECT r.device, r.temp, r.status, r.event_time, p.policy
+  FROM Readings r
+  LEFT JOIN _PolicyCur FOR SYSTEM_TIME AS OF r.event_time AS p ON p.rule_set = r.rule_set;
+
+-- 3. Evaluate the policy of each reading against the same reading
+/*+ engine(flink) */
+ReadingResult := SELECT device, matched, error
+  FROM cel_evaluate(
+    input   => TABLE _ReadingsWithPolicy,
+    policy  => DESCRIPTOR(policy),
+    on_time => DESCRIPTOR(event_time));
+```
+
+- `cel_evaluate` makes every input column except the policy column a CEL variable of the same name and type. It appends `matched`, the result of the policy, and `error`, the reason when the policy fails to compile or to evaluate. A failed policy never stops the job.
+- `cel_check(policy, variables_type)` returns the compile error of a policy, or NULL when it is valid. List the columns of the `cel_evaluate` input in `variables_type`, without the policy column. `cel_check(policy)` checks only the CEL grammar, so it accepts a policy that reads an unknown column.
+- A rejected policy never reaches `_PolicyCur`, so the last valid policy stays in force.
+- Policies change rarely, so the policy source can hold back the event-time temporal join. Set `table.exec.source.idle-timeout` for the Flink engine, so that the join advances while no new policy arrives.
+- PostgreSQL cannot run the CEL functions. Call them in a table that Flink computes, see [Functions in the Database](#functions-in-the-database).
+
+See the [`cel` library reference](functions-library-generated) for the type mapping from columns to CEL variables and the NULL rules.
+
 ## Functions in the Database
 
 The compiler computes a table in the database only if the database can run every function that the table calls. PostgreSQL runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for PostgreSQL, such as `TRANSLATE`. It cannot run other functions, such as user-defined functions (scalar, aggregate, table and process table functions) or `JSON_QUOTE`, so the compiler computes a table that calls one in Flink. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
