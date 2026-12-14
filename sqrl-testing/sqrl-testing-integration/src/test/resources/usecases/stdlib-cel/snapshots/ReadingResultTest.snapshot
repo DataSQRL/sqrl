@@ -2,31 +2,43 @@
   "data" : {
     "ReadingResultTest" : [ {
       "device" : "d1",
+      "event_time" : "2026-01-01T11:30:00.000Z",
       "policy" : "temp > 80 && status == \"ACTIVE\"",
       "matched" : false,
       "error" : null
     }, {
+      "device" : "d1",
+      "event_time" : "2026-01-01T12:15:00.000Z",
+      "policy" : "temp > 75 && status == \"ACTIVE\"",
+      "matched" : true,
+      "error" : null
+    }, {
       "device" : "d2",
+      "event_time" : "2026-01-01T12:30:00.000Z",
       "policy" : "temp > 75 && status == \"ACTIVE\"",
       "matched" : true,
       "error" : null
     }, {
       "device" : "d3",
+      "event_time" : "2026-01-01T12:45:00.000Z",
       "policy" : "temp > 75 && status == \"ACTIVE\"",
       "matched" : false,
       "error" : null
     }, {
       "device" : "d4",
+      "event_time" : "2026-01-01T13:00:00.000Z",
       "policy" : "temp > 75 && status == \"ACTIVE\"",
       "matched" : null,
       "error" : "evaluation error at <input>:5: No matching overload for function '_>_'. Overload candidates: greater_int64"
     }, {
       "device" : "d5",
+      "event_time" : "2026-01-01T13:30:00.000Z",
       "policy" : "installed_on < timestamp(\"2025-06-01T00:00:00Z\")",
       "matched" : true,
       "error" : null
     }, {
       "device" : "d6",
+      "event_time" : "2026-01-01T14:00:00.000Z",
       "policy" : null,
       "matched" : null,
       "error" : null

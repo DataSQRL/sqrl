@@ -125,7 +125,7 @@ Table PolicySubmissions (postgres):
 ID:          default_catalog.default_database.ReadingResult
 Type:        relation
 Stage:       flink
-Primary key: device
+Primary key: device, event_time
 Timestamp:   rowtime
 Row count:   ~1e8
 --- definition ---
@@ -140,7 +140,7 @@ Inputs:
  - default_catalog.default_database._ReadingsWithAcceptedPolicy
 --- physical ---
 Table ReadingResult (postgres):
- - primary key: device
+ - primary key: device, event_time
 
 === Readings
 ID:          default_catalog.default_database.Readings
@@ -168,7 +168,7 @@ Table Readings (postgres):
 ID:          default_catalog.default_database.UncheckedReadingResult
 Type:        relation
 Stage:       flink
-Primary key: device
+Primary key: device, event_time
 Timestamp:   rowtime
 Row count:   ~1e8
 --- definition ---
@@ -183,7 +183,7 @@ Inputs:
  - default_catalog.default_database._ReadingsWithSubmittedPolicy
 --- physical ---
 Table UncheckedReadingResult (postgres):
- - primary key: device
+ - primary key: device, event_time
 
 === _AcceptedPolicies
 ID:          default_catalog.default_database._AcceptedPolicies
@@ -382,7 +382,7 @@ CREATE TABLE `ReadingResult_3` (
   `matched` BOOLEAN,
   `error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `rowtime` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
-  PRIMARY KEY (`device`) NOT ENFORCED
+  PRIMARY KEY (`device`, `event_time`) NOT ENFORCED
 )
 WITH (
   'connector' = 'jdbc-sqrl',
@@ -418,7 +418,7 @@ CREATE TABLE `UncheckedReadingResult_5` (
   `matched` BOOLEAN,
   `error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `rowtime` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
-  PRIMARY KEY (`device`) NOT ENFORCED
+  PRIMARY KEY (`device`, `event_time`) NOT ENFORCED
 )
 WITH (
   'connector' = 'jdbc-sqrl',
@@ -463,9 +463,9 @@ END
 >>>postgres-schema.sql
 CREATE TABLE IF NOT EXISTS "PolicyChecked" ("rule_set" TEXT NOT NULL, "policy" TEXT NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "policy_error" TEXT, "grammar_error" TEXT, PRIMARY KEY ("rule_set","updated_at"));
 CREATE TABLE IF NOT EXISTS "PolicySubmissions" ("rule_set" TEXT NOT NULL, "policy" TEXT NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
-CREATE TABLE IF NOT EXISTS "ReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device"));
+CREATE TABLE IF NOT EXISTS "ReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device","event_time"));
 CREATE TABLE IF NOT EXISTS "Readings" ("device" TEXT NOT NULL, "rule_set" TEXT NOT NULL, "temp" INTEGER, "status" TEXT, "installed_on" DATE, "opens_at" TEXT, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
-CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device"))
+CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device","event_time"))
 >>>vertx.json
 {
   "models" : {

@@ -47,6 +47,7 @@ DataSQRL provides the following libraries:
 * [math](functions/math.md): Extended math functions including cbrt, hypot, statistical distributions (binomial, exponential, normal, poisson).
 * [openai](functions/openai.md): OpenAI API integration for completions, JSON extraction, and vector embeddings for any OpenAI compatible LLM provider. Requires `OPENAI_API_KEY` environment variable.
 * [iceberg](functions/iceberg.md): Apache Iceberg table utilities for partition analysis and duplicate data management.
+* [cel](functions/cel.md): Evaluate rules stored as data (CEL policies) against each row, and check a policy before it goes into force.
 
 ## User Defined Functions
 

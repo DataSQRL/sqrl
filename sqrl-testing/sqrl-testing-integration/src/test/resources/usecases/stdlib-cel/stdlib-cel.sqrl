@@ -27,9 +27,10 @@ _ReadingsWithSubmittedPolicy := SELECT r.device, r.temp, r.status, r.installed_o
   LEFT JOIN _SubmittedPolicyCur FOR SYSTEM_TIME AS OF r.event_time AS p ON p.rule_set = r.rule_set;
 
 -- The passed-through event_time is a second ROWTIME column next to the appended rowtime, so it is
--- cast to a regular timestamp to keep rowtime as the authoritative event time.
+-- cast to a regular timestamp to keep rowtime as the authoritative event time. A device sends many
+-- readings, so the key is the device and the event time.
 /*+ engine(flink) */
-/*+ primary_key(device) */
+/*+ primary_key(device, event_time) */
 ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, policy,
     matched, error, rowtime
   FROM cel_evaluate(
@@ -39,7 +40,7 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
   );
 
 /*+ engine(flink) */
-/*+ primary_key(device) */
+/*+ primary_key(device, event_time) */
 UncheckedReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, policy,
     matched, error, rowtime
   FROM cel_evaluate(
@@ -53,8 +54,9 @@ PolicyCheckedTest := SELECT updated_at, rule_set, policy, policy_error, grammar_
   FROM PolicyChecked ORDER BY updated_at, rule_set;
 
 /*+ test */
-ReadingResultTest := SELECT device, policy, matched, error FROM ReadingResult ORDER BY device;
+ReadingResultTest := SELECT device, event_time, policy, matched, error
+  FROM ReadingResult ORDER BY device, event_time;
 
 /*+ test */
-UncheckedReadingResultTest := SELECT device, policy, matched, error
-  FROM UncheckedReadingResult ORDER BY device;
+UncheckedReadingResultTest := SELECT device, event_time, policy, matched, error
+  FROM UncheckedReadingResult ORDER BY device, event_time;
