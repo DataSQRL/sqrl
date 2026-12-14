@@ -26,7 +26,6 @@ _ReadingsWithPolicy := SELECT r.device, r.temp, r.status, r.event_time, p.policy
   FROM Readings r
   LEFT JOIN _PolicyCur FOR SYSTEM_TIME AS OF r.event_time AS p ON p.rule_set = r.rule_set;
 
-/*+ engine(flink) */
 /*+ primary_key(device, event_time) */
 ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, matched, error
   FROM cel_evaluate(
@@ -36,7 +35,8 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
 ```
 
 - List in `variables_type` the columns of the `cel_evaluate` input, without the policy column.
-- Add `/*+ engine(flink) */` to the table that calls `cel_evaluate`. PostgreSQL cannot run the CEL functions.
+- Write no `engine` hint for a table that calls `cel_evaluate` or `cel_check`. PostgreSQL cannot run these functions, so PostgreSQL is never a choice for those tables, and the compiler computes them in Flink. Add `/*+ engine(flink) */` only for a reason that the compiler cannot see, such as an index, see "Where a table runs" in [SKILL.md](../SKILL.md).
+- Call `cel_evaluate` and `cel_check` in a table, not in a query function or a test table. A query function and a test table always run in PostgreSQL, so the compile fails with `Stage [postgres] does not support capabilities: [cel_check (function)]`. Read the `matched` or `policy_error` column of the table in the query function.
 - Add a `primary_key` hint to the result table. SQRL cannot find the key after a process table function.
 - Cast the passed-through `event_time` to `TIMESTAMP_LTZ(3)`. `cel_evaluate` appends `rowtime`, which stays the only event-time attribute.
 - Set `table.exec.source.idle-timeout` for the Flink engine when the policy source gets few records, so that the temporal join advances.

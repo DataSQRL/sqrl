@@ -28,8 +28,8 @@ _ReadingsWithSubmittedPolicy := SELECT r.device, r.temp, r.status, r.installed_o
 
 -- The passed-through event_time is a second ROWTIME column next to the appended rowtime, so it is
 -- cast to a regular timestamp to keep rowtime as the authoritative event time. A device sends many
--- readings, so the key is the device and the event time.
-/*+ engine(flink) */
+-- readings, so the key is the device and the event time. PostgreSQL cannot run cel_evaluate, so
+-- the compiler computes these tables in Flink without an engine hint.
 /*+ primary_key(device, event_time) */
 ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, policy,
     matched, error, rowtime
@@ -39,7 +39,6 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
     on_time => DESCRIPTOR(event_time)
   );
 
-/*+ engine(flink) */
 /*+ primary_key(device, event_time) */
 UncheckedReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, policy,
     matched, error, rowtime

@@ -56,7 +56,6 @@ _ReadingsWithPolicy := SELECT r.device, r.temp, r.status, r.event_time, p.policy
 
 -- 3. Evaluate the policy of each reading against the same reading. A device sends many readings,
 --    so the key is the device and the event time.
-/*+ engine(flink) */
 /*+ primary_key(device, event_time) */
 ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, matched, error
   FROM cel_evaluate(
@@ -70,7 +69,8 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
 - A rejected policy never reaches `_PolicyCur`, so the last valid policy stays in force.
 - Policies change rarely, so the policy source can hold back the event-time temporal join. Set `table.exec.source.idle-timeout` for the Flink engine, so that the join advances while no new policy arrives.
 - `cel_evaluate` passes `event_time` through and also appends `rowtime`. Cast the passed-through `event_time` to `TIMESTAMP_LTZ(3)`, so that `rowtime` stays the only event-time attribute.
-- PostgreSQL cannot run the CEL functions. Call them in a table that Flink computes, see [Functions in the Database](#functions-in-the-database).
+- PostgreSQL cannot run `cel_evaluate` or `cel_check`, so PostgreSQL is never a choice for the tables that call them. The compiler computes those tables in Flink without an `engine` hint.
+- A query function and a test table always run in PostgreSQL, so they cannot call `cel_evaluate` or `cel_check`. Call the CEL function in a table, and read its `matched` or `policy_error` column in the query function. See [Functions in the Database](#functions-in-the-database).
 
 See the [`cel` library reference](functions-library-generated) for the type mapping from columns to CEL variables and the NULL rules.
 
