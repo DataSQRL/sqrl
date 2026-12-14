@@ -25,6 +25,7 @@ import com.datasqrl.engine.EnginePhysicalPlan;
 import com.datasqrl.engine.database.AnalyticDatabaseEngine;
 import com.datasqrl.engine.database.CombinedEnginePlan;
 import com.datasqrl.engine.database.DatabaseEngine;
+import com.datasqrl.engine.database.EngineCreateTable;
 import com.datasqrl.engine.database.QueryEngine;
 import com.datasqrl.engine.export.ExportEngine;
 import com.datasqrl.engine.log.MutationEngine;
@@ -38,9 +39,11 @@ import com.datasqrl.server.jdbc.DatabaseType;
 import com.google.common.base.Preconditions;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import lombok.NonNull;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.sql.SqlOperator;
+import org.apache.flink.table.catalog.ObjectIdentifier;
 
 /**
  * Abstract implementation of a relational table format database engine. A table format database
@@ -120,6 +123,80 @@ public abstract class AbstractJDBCTableFormatEngine extends AbstractJDBCEngine
         relDataType,
         tableAnalysis,
         JdbcEngineCreateTable.Role.MUTATION);
+  }
+
+  /**
+   * The query engines read a table of this format where it is stored, if every one of them can, see
+   * {@link QueryEngine#readsSourceTable}: a mutation table of this engine, or an external table
+   * with the connector of this engine.
+   */
+  @Override
+  public Optional<EngineCreateTable> readSourceTable(
+      ExecutionStage stage,
+      TableAnalysis sourceTable,
+      TableAnalysis scannedTable,
+      RelDataType relDataType) {
+    var source = sourceTable.getSourceSinkTable().orElseThrow();
+    var tableId = sourceTable.getObjectIdentifier();
+    var mutation = source.mutationDefinition();
+
+    if (mutation != null) {
+      if (!mutation.getStage().equals(stage)
+          || !(mutation.getCreateTable() instanceof JdbcEngineCreateTable mutationTable)) {
+        return Optional.empty();
+      }
+      return getStoredTableOptions(tableId, mutationTable.table().getConnectorOptions())
+          .filter(options -> allQueryEnginesRead(options, true))
+          .map(options -> mutationTable.readAs(scannedTable, options));
+    }
+
+    var externalOptions =
+        getStoredTableOptions(tableId, source.connectorConfig().options())
+            .filter(options -> allQueryEnginesRead(options, false));
+    if (externalOptions.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var tableName = tableId.getObjectName();
+    var tableBuilder = new FlinkTableBuilder();
+    tableBuilder.setName(tableName);
+    tableBuilder.setColumns(relDataType);
+    tableBuilder.setConnectorOptions(externalOptions.get());
+    var primaryKey = sourceTable.getPrimaryKey();
+    if (primaryKey.isDefined() && primaryKey.getLength() > 0) {
+      var fieldNames = relDataType.getFieldNames();
+      tableBuilder.setPrimaryKey(primaryKey.asSimpleList().stream().map(fieldNames::get).toList());
+    }
+
+    return Optional.of(
+        new JdbcEngineCreateTable(
+            getConnectorTableName(tableBuilder),
+            tableName,
+            JdbcEngineCreateTable.Role.SOURCE,
+            tableBuilder,
+            relDataType,
+            scannedTable));
+  }
+
+  /** Without a query engine, no query reads the table, so the stream engine copies it as before. */
+  private boolean allQueryEnginesRead(Map<String, String> connectorOptions, boolean engineManaged) {
+    return !queryEngines.isEmpty()
+        && queryEngines.values().stream()
+            .allMatch(engine -> engine.readsSourceTable(connectorOptions, engineManaged));
+  }
+
+  /**
+   * Returns the connector options of a source table if it is stored in this format, completed with
+   * the defaults of the connector that say where the table is, so that a query engine finds it. The
+   * connector may derive them from the name that the table has in Flink, which differs from the
+   * names of the tables that the pipeline materializes. Empty for a table of another connector.
+   *
+   * @param tableId the identifier of the table in Flink
+   * @param connectorOptions the connector options of the table
+   */
+  protected Optional<Map<String, String>> getStoredTableOptions(
+      ObjectIdentifier tableId, Map<String, String> connectorOptions) {
+    return Optional.empty();
   }
 
   @Override

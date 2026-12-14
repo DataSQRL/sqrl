@@ -77,6 +77,7 @@ class TestCmdTest {
           .when(() -> ConfigLoaderUtils.loadResolvedConfig(errors, buildDir))
           .thenReturn(mockSqrlConfig);
 
+      mocked.when(() -> ConfigLoaderUtils.hasFlinkJob(planDir)).thenReturn(true);
       mocked.when(() -> ConfigLoaderUtils.loadFlinkConfig(planDir)).thenReturn(flinkConfig);
 
       try (MockedConstruction<OsProcessManager> serviceManagerMocked =

@@ -535,6 +535,7 @@ Applying `no_query` to a `_`-prefixed table is illogical. Pick one: `_` for a pi
 ### CREATE TABLE
 
 CREATE TABLE statements that define an internal data source are exposed as topics in the log, or GraphQL mutations in the server.
+An internal table of the `iceberg` engine (`/*+engine(iceberg) */ CREATE TABLE ...`) is not exposed as a mutation, since the server does not write Iceberg tables: an `EXPORT` or `INSERT` writes it.
 The input type is defined by mapping all column types to native data types of the interface schema. Computed and metadata columns are not included in the input type since those are computed on insert.
 
 ## EXPORT statement

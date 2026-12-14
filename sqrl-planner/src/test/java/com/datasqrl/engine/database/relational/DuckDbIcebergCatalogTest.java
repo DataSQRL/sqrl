@@ -156,6 +156,106 @@ class DuckDbIcebergCatalogTest {
   }
 
   @Test
+  void givenTableOfHadoopCatalogWithWarehouse_whenIsReadByPath_thenTrue() {
+    var tables =
+        List.of(
+            Map.of("catalog-type", "hadoop", "warehouse", "/tmp/duckdb"),
+            Map.of(
+                "catalog-impl", "org.apache.iceberg.hadoop.HadoopCatalog",
+                "warehouse", "s3://bucket/wh"));
+
+    for (var table : tables) {
+      assertThat(DuckDbIcebergCatalog.isReadByPath(table)).isTrue();
+    }
+  }
+
+  @Test
+  void givenTableWithoutHadoopCatalogOrWarehouse_whenIsReadByPath_thenFalse() {
+    var tables =
+        List.of(
+            // An iceberg connector without a catalog type uses a Hive catalog
+            Map.of("warehouse", "/tmp/duckdb"),
+            Map.of("catalog-type", "hadoop"),
+            Map.of("catalog-type", "hive", "warehouse", "s3://bucket/wh"),
+            Map.of(
+                "catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog",
+                "warehouse", "s3://bucket/wh"));
+
+    for (var table : tables) {
+      assertThat(DuckDbIcebergCatalog.isReadByPath(table)).isFalse();
+    }
+  }
+
+  @Test
+  void givenTableInTheWarehouseOfTheConnector_whenIsInWarehouseOf_thenTrue() {
+    var connector = Map.of("warehouse", "/tmp/duckdb", "s3.endpoint", "http://s3mock:9090");
+    var tables =
+        List.of(
+            Map.of("catalog-type", "hadoop", "warehouse", "/tmp/duckdb"),
+            Map.of("catalog-type", "hadoop", "warehouse", "file:///tmp/duckdb/"),
+            // Reaches the files like the connector does
+            Map.of(
+                "catalog-type", "hadoop",
+                "warehouse", "/tmp/duckdb",
+                "s3.endpoint", "http://s3mock:9090"));
+
+    for (var table : tables) {
+      assertThat(DuckDbIcebergCatalog.isInWarehouseOf(table, connector)).isTrue();
+    }
+  }
+
+  @Test
+  void givenTableInAnotherWarehouse_whenIsInWarehouseOf_thenFalse() {
+    var connector = Map.of("warehouse", "s3://bucket/wh");
+    var tables =
+        List.of(
+            Map.of("catalog-type", "hadoop", "warehouse", "s3://bucket/raw"),
+            Map.of("catalog-type", "hadoop", "warehouse", "hdfs://namenode:8020/wh"),
+            Map.of(
+                "catalog-type",
+                "hadoop",
+                "warehouse",
+                "abfss://lake@account.dfs.core.windows.net/wh"),
+            Map.of("catalog-type", "hadoop"));
+
+    for (var table : tables) {
+      assertThat(DuckDbIcebergCatalog.isInWarehouseOf(table, connector)).isFalse();
+    }
+    assertThat(
+            DuckDbIcebergCatalog.isInWarehouseOf(
+                Map.of("catalog-type", "hadoop", "warehouse", "s3://bucket/wh"), Map.of()))
+        .isFalse();
+  }
+
+  /** The server reads with its own S3 settings, which are those for the connector's tables. */
+  @Test
+  void givenTableWithItsOwnStorageOptions_whenIsInWarehouseOf_thenFalse() {
+    var connector = Map.of("warehouse", "s3://bucket/wh", "client.region", "eu-central-1");
+    var tables =
+        List.of(
+            Map.of(
+                "catalog-type", "hadoop",
+                "warehouse", "s3://bucket/wh",
+                "s3.endpoint", "http://minio:9000"),
+            Map.of(
+                "catalog-type", "hadoop",
+                "warehouse", "s3://bucket/wh",
+                "s3.access-key-id", "key"),
+            Map.of(
+                "catalog-type", "hadoop",
+                "warehouse", "s3://bucket/wh",
+                "client.region", "us-east-1"),
+            Map.of(
+                "catalog-type", "hadoop",
+                "warehouse", "s3://bucket/wh",
+                "io-impl", "org.apache.iceberg.aws.s3.S3FileIO"));
+
+    for (var table : tables) {
+      assertThat(DuckDbIcebergCatalog.isInWarehouseOf(table, connector)).isFalse();
+    }
+  }
+
+  @Test
   void givenAttachedCatalog_whenDescribeIfReadByGuessing_thenEmpty() {
     assertThat(
             DuckDbIcebergCatalog.describeIfReadByGuessing(

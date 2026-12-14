@@ -1,0 +1,33 @@
+IMPORT tables.shared AS shared;
+
+/*+engine(iceberg) */
+CREATE TABLE Users (
+    userid INT NOT NULL,
+    name STRING,
+    PRIMARY KEY (userid) NOT ENFORCED
+);
+
+-- An Iceberg table that DataSQRL does not manage, in another database of the warehouse
+CREATE TABLE Regions (
+    region_id INT NOT NULL,
+    name STRING
+) WITH (
+    'connector' = 'iceberg',
+    'catalog-name' = 'default_catalog',
+    'catalog-type' = 'hadoop',
+    'warehouse' = 'sqrl_iceberg_data',
+    'catalog-database' = 'reference',
+    'catalog-table' = 'regions'
+);
+
+-- All of these read the tables where they are stored, so the plan has no Flink job
+TokensByUser(userid INT NOT NULL) :=
+    SELECT * FROM shared.TokenUsage WHERE userid = :userid ORDER BY window_time DESC;
+
+-- Without the hint, Flink would compute a table like this one and store the result
+/*+engine(iceberg) */
+UserTotals := SELECT u.userid, u.name, SUM(t.total_tokens) AS total_tokens
+              FROM Users u JOIN shared.TokenUsage t ON u.userid = t.userid
+              GROUP BY u.userid, u.name;
+
+RegionById(region_id INT NOT NULL) := SELECT * FROM Regions WHERE region_id = :region_id;

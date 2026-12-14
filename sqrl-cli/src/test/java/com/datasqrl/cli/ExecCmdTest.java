@@ -25,6 +25,7 @@ import com.datasqrl.util.ConfigLoaderUtils;
 import com.datasqrl.util.OsProcessManager;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Optional;
 import org.apache.flink.configuration.Configuration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,12 +70,13 @@ class ExecCmdTest {
       configMocked
           .when(() -> ConfigLoaderUtils.loadResolvedConfig(errors, buildDir))
           .thenReturn(mockSqrlConfig);
+      configMocked.when(() -> ConfigLoaderUtils.hasFlinkJob(planDir)).thenReturn(true);
       configMocked.when(() -> ConfigLoaderUtils.loadFlinkConfig(planDir)).thenReturn(flinkConfig);
       envMocked.when(GlobalEnvironmentStore::getAll).thenReturn(mockEnv);
       runMocked
           .when(() -> DatasqrlRun.blocking(eq(planDir), eq(mockSqrlConfig), any(), eq(mockEnv)))
           .thenReturn(datasqrlRun);
-      when(datasqrlRun.run()).thenReturn(null);
+      when(datasqrlRun.run()).thenReturn(Optional.empty());
 
       execCmd.runInternal(errors);
 

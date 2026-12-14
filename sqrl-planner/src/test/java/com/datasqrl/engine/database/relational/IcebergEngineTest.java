@@ -19,24 +19,42 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.datasqrl.calcite.type.TypeFactory;
 import com.datasqrl.config.ConnectorConf;
 import com.datasqrl.config.ConnectorFactoryFactory;
 import com.datasqrl.config.PackageJson;
 import com.datasqrl.engine.database.relational.JdbcEngineCreateTable.Role;
 import com.datasqrl.engine.log.MutationEngine.MutationSettings;
+import com.datasqrl.engine.pipeline.EngineStage;
+import com.datasqrl.engine.pipeline.ExecutionStage;
 import com.datasqrl.io.tables.TableType;
+import com.datasqrl.plan.util.PrimaryKeyMap;
 import com.datasqrl.planner.analyzer.TableAnalysis;
+import com.datasqrl.planner.dag.plan.MutationTable;
 import com.datasqrl.planner.hint.PlannerHints;
+import com.datasqrl.planner.tables.FlinkConnectorConfigWrapper;
 import com.datasqrl.planner.tables.FlinkTableBuilder;
+import com.datasqrl.planner.tables.SourceSinkTableAnalysis;
+import com.datasqrl.planner.tags.TableTags;
 import com.datasqrl.server.MutationInsertType;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.sql.type.SqlTypeName;
+import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.catalog.Column;
+import org.apache.flink.table.catalog.ObjectIdentifier;
+import org.apache.flink.table.catalog.ResolvedSchema;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -294,6 +312,197 @@ class IcebergEngineTest {
             () -> engine.createMutation(null, "Readings", tableBuilder, null, MUTATION_SETTINGS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Invalid AWS Glue table name: 'mutation-readings'");
+  }
+
+  @Test
+  void givenMutationTableOfTheEngine_whenReadSourceTable_thenReadsItWhereFlinkStoresIt() {
+    setupConnectorOptions(
+        Map.of(
+            "connector", "iceberg",
+            "catalog-table", "shared_Readings",
+            "warehouse", "s3://bucket/iceberg"));
+    var queryEngine = queryEngineReading(true);
+    icebergEngine.addQueryEngine(queryEngine);
+    var stage = new EngineStage("iceberg", icebergEngine);
+    var mutationTable =
+        icebergEngine.createMutation(
+            stage,
+            "Readings",
+            new FlinkTableBuilder().setName("Readings"),
+            null,
+            MUTATION_SETTINGS);
+    var source = sourceTable("capture", "Readings", Map.of(), mutation(stage, mutationTable));
+
+    var table =
+        (JdbcEngineCreateTable)
+            icebergEngine
+                .readSourceTable(stage, source, tableAnalysisStream, READINGS)
+                .orElseThrow();
+
+    assertThat(table.role()).isEqualTo(Role.MUTATION);
+    assertThat(table.tableName()).isEqualTo("shared_Readings");
+    assertThat(table.tableAnalysis()).isSameAs(tableAnalysisStream);
+    // Without catalog-database, the connector stores the table in the database it has in Flink
+    assertThat(table.table().getConnectorOptions())
+        .containsEntry("catalog-database", "capture")
+        .containsEntry("catalog-table", "shared_Readings")
+        .containsEntry("warehouse", "s3://bucket/iceberg");
+    assertThat(mutationTable.table().getConnectorOptions()).doesNotContainKey("catalog-database");
+    verify(queryEngine).readsSourceTable(table.table().getConnectorOptions(), true);
+  }
+
+  @Test
+  void givenMutationTableAQueryEngineCannotReadInPlace_whenReadSourceTable_thenEmpty() {
+    setupConnectorOptions(Map.of("connector", "iceberg", "catalog-table", "shared_Readings"));
+    icebergEngine.addQueryEngine(queryEngineReading(false));
+    var stage = new EngineStage("iceberg", icebergEngine);
+    var mutationTable =
+        icebergEngine.createMutation(
+            stage,
+            "Readings",
+            new FlinkTableBuilder().setName("Readings"),
+            null,
+            MUTATION_SETTINGS);
+    var source = sourceTable("capture", "Readings", Map.of(), mutation(stage, mutationTable));
+
+    assertThat(icebergEngine.readSourceTable(stage, source, tableAnalysisStream, READINGS))
+        .isEmpty();
+  }
+
+  @Test
+  void givenMutationTableOfAnotherStage_whenReadSourceTable_thenEmpty() {
+    setupConnectorOptions(Map.of("connector", "iceberg", "catalog-table", "shared_Readings"));
+    icebergEngine.addQueryEngine(queryEngineReading(true));
+    var stage = new EngineStage("iceberg", icebergEngine);
+    var mutationTable =
+        icebergEngine.createMutation(
+            stage,
+            "Readings",
+            new FlinkTableBuilder().setName("Readings"),
+            null,
+            MUTATION_SETTINGS);
+    var otherStage = new EngineStage("other", icebergEngine);
+    var source = sourceTable("capture", "Readings", Map.of(), mutation(otherStage, mutationTable));
+
+    assertThat(icebergEngine.readSourceTable(stage, source, tableAnalysisStream, READINGS))
+        .isEmpty();
+  }
+
+  @Test
+  void givenExternalIcebergTable_whenReadSourceTable_thenReadsItUnderItsNamesInFlink() {
+    var queryEngine = queryEngineReading(true);
+    icebergEngine.addQueryEngine(queryEngine);
+    var stage = new EngineStage("iceberg", icebergEngine);
+    var options =
+        Map.of("connector", "iceberg", "catalog-type", "hadoop", "warehouse", "s3://bucket/raw");
+    var source = sourceTable("crm", "Readings", options, null);
+
+    var table =
+        (JdbcEngineCreateTable)
+            icebergEngine
+                .readSourceTable(stage, source, tableAnalysisStream, READINGS)
+                .orElseThrow();
+
+    assertThat(table.role()).isEqualTo(Role.SOURCE);
+    assertThat(table.tableName()).isEqualTo("Readings");
+    assertThat(table.logicalName()).isEqualTo("Readings");
+    assertThat(table.tableAnalysis()).isSameAs(tableAnalysisStream);
+    assertThat(table.table().getTableName()).isEqualTo("Readings");
+    assertThat(table.table().getPrimaryKey()).contains(List.of("sensorid"));
+    assertThat(table.table().getConnectorOptions())
+        .containsEntry("catalog-database", "crm")
+        .containsEntry("catalog-table", "Readings")
+        .containsEntry("warehouse", "s3://bucket/raw");
+    verify(queryEngine).readsSourceTable(table.table().getConnectorOptions(), false);
+  }
+
+  @Test
+  void givenExternalIcebergTableWithCatalogNames_whenReadSourceTable_thenKeepsThem() {
+    icebergEngine.addQueryEngine(queryEngineReading(true));
+    var stage = new EngineStage("iceberg", icebergEngine);
+    var options =
+        Map.of(
+            "connector", "iceberg",
+            "catalog-database", "raw",
+            "catalog-table", "sensor_readings");
+    var source = sourceTable("crm", "Readings", options, null);
+
+    var table =
+        (JdbcEngineCreateTable)
+            icebergEngine
+                .readSourceTable(stage, source, tableAnalysisStream, READINGS)
+                .orElseThrow();
+
+    assertThat(table.tableName()).isEqualTo("sensor_readings");
+    assertThat(table.table().getConnectorOptions())
+        .containsEntry("catalog-database", "raw")
+        .containsEntry("catalog-table", "sensor_readings");
+  }
+
+  @Test
+  void givenExternalIcebergTableAQueryEngineCannotReach_whenReadSourceTable_thenEmpty() {
+    icebergEngine.addQueryEngine(queryEngineReading(false));
+    var stage = new EngineStage("iceberg", icebergEngine);
+    var source = sourceTable("crm", "Readings", Map.of("connector", "iceberg"), null);
+
+    assertThat(icebergEngine.readSourceTable(stage, source, tableAnalysisStream, READINGS))
+        .isEmpty();
+  }
+
+  @Test
+  void givenExternalIcebergTableAndNoQueryEngine_whenReadSourceTable_thenEmpty() {
+    var stage = new EngineStage("iceberg", icebergEngine);
+    var source = sourceTable("crm", "Readings", Map.of("connector", "iceberg"), null);
+
+    assertThat(icebergEngine.readSourceTable(stage, source, tableAnalysisStream, READINGS))
+        .isEmpty();
+  }
+
+  @Test
+  void givenExternalTableOfAnotherConnector_whenReadSourceTable_thenEmpty() {
+    var queryEngine = queryEngineReading(true);
+    icebergEngine.addQueryEngine(queryEngine);
+    var stage = new EngineStage("iceberg", icebergEngine);
+    var source = sourceTable("crm", "Readings", Map.of("connector", "kafka"), null);
+
+    assertThat(icebergEngine.readSourceTable(stage, source, tableAnalysisStream, READINGS))
+        .isEmpty();
+    verify(queryEngine, never()).readsSourceTable(any(), anyBoolean());
+  }
+
+  /** The columns of the Readings table, whose primary key is its first column. */
+  private static final RelDataType READINGS =
+      new TypeFactory()
+          .builder()
+          .add("sensorid", SqlTypeName.BIGINT)
+          .add("temperature", SqlTypeName.DOUBLE)
+          .build();
+
+  /** The analysis of the {@code CREATE TABLE} of a source in the database of its script. */
+  private static TableAnalysis sourceTable(
+      String database, String name, Map<String, String> options, MutationTable mutation) {
+    var schema =
+        ResolvedSchema.of(
+            Column.physical("sensorid", DataTypes.BIGINT().notNull()),
+            Column.physical("temperature", DataTypes.DOUBLE()));
+    return TableAnalysis.makeRootSourceTable(
+        ObjectIdentifier.of("default_catalog", database, name),
+        new SourceSinkTableAnalysis(
+            new FlinkConnectorConfigWrapper(options, Optional.empty()), schema, mutation),
+        TableType.STREAM,
+        PrimaryKeyMap.of(List.of(0)),
+        TableTags.EMPTY);
+  }
+
+  private static MutationTable mutation(ExecutionStage stage, JdbcEngineCreateTable table) {
+    return MutationTable.builder().stage(stage).createTable(table).inputDataType(READINGS).build();
+  }
+
+  private static DuckDBEngine queryEngineReading(boolean readsSourceTables) {
+    var queryEngine = mock(DuckDBEngine.class);
+    when(queryEngine.getName()).thenReturn("duckdb");
+    lenient().when(queryEngine.readsSourceTable(any(), anyBoolean())).thenReturn(readsSourceTables);
+    return queryEngine;
   }
 
   private void setupMutationConnectorOptions(Map<String, String> options) {

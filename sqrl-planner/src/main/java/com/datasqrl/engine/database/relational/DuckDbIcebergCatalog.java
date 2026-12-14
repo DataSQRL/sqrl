@@ -76,6 +76,13 @@ public record DuckDbIcebergCatalog(
   private static final String REST_AUTH_TYPE_KEY = "rest.auth.type";
   private static final String REST_AUTH_TYPE_NONE = "none";
 
+  private static final String IO_IMPL_KEY = "io-impl";
+
+  /** Prefixes of the connector options that say how the files of a table are reached. */
+  private static final List<String> STORAGE_KEY_PREFIXES = List.of("s3.", "client.");
+
+  private static final String FILE_SCHEME = "file://";
+
   /** Names DuckDB keeps for its own catalogs. */
   private static final Set<String> RESERVED_ALIASES = Set.of("memory", "system", "temp", "main");
 
@@ -146,6 +153,61 @@ public record DuckDbIcebergCatalog(
             : "'%s': '%s'"
                 .formatted(
                     ICEBERG_CATALOG_TYPE_KEY, connectorOptions.get(ICEBERG_CATALOG_TYPE_KEY)));
+  }
+
+  /**
+   * Whether these options name a table that DuckDB can read by its path without guessing: a table
+   * of a Hadoop catalog, which stores it in {@code <warehouse>/<database>/<table>} and keeps a
+   * {@code version-hint.text} there. Unlike {@link #describeIfReadByGuessing}, this takes the
+   * options as an {@code iceberg} connector reads them, where a table without a catalog type is in
+   * a Hive catalog.
+   */
+  static boolean isReadByPath(Map<String, String> connectorOptions) {
+    var catalogImpl = connectorOptions.get(ICEBERG_CATALOG_IMPL_KEY);
+    var isHadoop =
+        catalogImpl == null
+            ? HADOOP_CATALOG_TYPE.equalsIgnoreCase(connectorOptions.get(ICEBERG_CATALOG_TYPE_KEY))
+            : ICEBERG_HADOOP_CATALOG_IMPL.equals(catalogImpl);
+
+    return isHadoop && connectorOptions.containsKey(ICEBERG_WAREHOUSE_KEY);
+  }
+
+  /**
+   * Whether a table that DuckDB reads by its path, see {@link #isReadByPath}, is stored where the
+   * server reads the tables of the pipeline: in the warehouse of the {@code iceberg} connector,
+   * with no option of its own for reaching the files ({@code io-impl}, {@code s3.*}, {@code
+   * client.*}) that the connector does not set to the same value. The compiler cannot tell whether
+   * the server reaches another warehouse, e.g. on a file system that only Flink mounts or in a
+   * bucket with its own credentials.
+   *
+   * @param tableOptions the connector options of the table
+   * @param icebergConnector the options of the {@code iceberg} connector of the project
+   */
+  static boolean isInWarehouseOf(
+      Map<String, String> tableOptions, Map<String, String> icebergConnector) {
+    var warehouse = icebergConnector.get(ICEBERG_WAREHOUSE_KEY);
+    var tableWarehouse = tableOptions.get(ICEBERG_WAREHOUSE_KEY);
+    if (warehouse == null
+        || tableWarehouse == null
+        || !normalizeWarehouse(warehouse).equals(normalizeWarehouse(tableWarehouse))) {
+      return false;
+    }
+
+    return tableOptions.entrySet().stream()
+        .filter(option -> isStorageKey(option.getKey()))
+        .allMatch(option -> option.getValue().equals(icebergConnector.get(option.getKey())));
+  }
+
+  private static boolean isStorageKey(String key) {
+    return IO_IMPL_KEY.equals(key) || STORAGE_KEY_PREFIXES.stream().anyMatch(key::startsWith);
+  }
+
+  /** {@code file:///tmp/wh/} and {@code /tmp/wh} are the same warehouse. */
+  private static String normalizeWarehouse(String warehouse) {
+    var path =
+        warehouse.startsWith(FILE_SCHEME) ? warehouse.substring(FILE_SCHEME.length()) : warehouse;
+
+    return path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
   }
 
   /** DuckDB resolves these names to its own catalogs, whatever is attached under them. */

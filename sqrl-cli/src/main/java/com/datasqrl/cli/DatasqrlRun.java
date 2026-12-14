@@ -25,6 +25,7 @@ import com.datasqrl.server.HttpServerVerticle;
 import com.datasqrl.server.config.ServerConfigUtil;
 import com.datasqrl.server.graphql.ModelContainer;
 import com.datasqrl.util.CmdUtils;
+import com.datasqrl.util.ConfigLoaderUtils;
 import com.datasqrl.util.JsonUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
@@ -99,19 +100,31 @@ public class DatasqrlRun {
     return new DatasqrlRun(planDir, sqrlConfig, flinkConfig, env, true);
   }
 
-  public TableResult run() {
+  /**
+   * Starts the server and the Flink job of the plan.
+   *
+   * @return the result of the Flink job, or empty for a plan without one, see {@link
+   *     ConfigLoaderUtils#hasFlinkJob}
+   */
+  public Optional<TableResult> run() {
     CmdUtils.initializePostgres(planDir, env);
     CmdUtils.initializeKafka(planDir, env);
 
     startVertx();
-    tableResult = runFlinkJob();
+    if (ConfigLoaderUtils.hasFlinkJob(planDir)) {
+      tableResult = runFlinkJob();
+    } else {
+      log.info("The plan has no Flink job, since its queries read all tables where they are");
+    }
 
     if (shutdownLatch != null) {
       Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "flink-shutdown"));
-      tableResult.print();
 
       try {
-        log.info("Flink job completed. Waiting for shutdown signal to stop containers...");
+        if (tableResult != null) {
+          tableResult.print();
+          log.info("Flink job completed. Waiting for shutdown signal to stop containers...");
+        }
         shutdownLatch.await();
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
@@ -119,7 +132,7 @@ public class DatasqrlRun {
       }
     }
 
-    return tableResult;
+    return Optional.ofNullable(tableResult);
   }
 
   public void stop() {
@@ -222,7 +235,7 @@ public class DatasqrlRun {
       planFile =
           planDir.resolve(SqrlConstants.FLINK_COMPILED_PLAN_FILE).toAbsolutePath().toString();
     } else {
-      sqlFile = planDir.resolve("flink-sql.sql").toAbsolutePath().toString();
+      sqlFile = planDir.resolve(SqrlConstants.FLINK_SQL_FILE).toAbsolutePath().toString();
     }
 
     var resolver = EnvVarResolver.builder().envVars(EnvUtils.addDeploymentDefaults(env)).build();

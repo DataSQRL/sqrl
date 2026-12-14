@@ -26,6 +26,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.datasqrl.config.PackageJson;
@@ -87,6 +88,23 @@ class DatasqrlRunTest {
     assertThatThrownBy(run::run)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("NON_EXISTING_ENV_VAR");
+  }
+
+  @Test
+  void givenPlanWithoutFlinkJob_whenRun_thenReturnsEmptyWithoutStartingFlink() throws Exception {
+    // The plan of a pipeline whose queries read all tables where they are has no Flink files
+    var planDir = tempDir.resolve("plan");
+    Files.createDirectories(planDir);
+    Files.writeString(planDir.resolve("iceberg.json"), "{}");
+    var run = DatasqrlRun.nonBlocking(planDir, mock(PackageJson.class), flinkConfig, env);
+
+    var result = run.run();
+
+    assertThat(result).isEmpty();
+    verifyNoInteractions(flinkConfig);
+    // Stopping such a run has no job to stop
+    run.drainAndCancel();
+    run.stop();
   }
 
   @Test
