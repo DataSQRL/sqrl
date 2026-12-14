@@ -152,7 +152,7 @@
     <mustache.version>0.9.14</mustache.version>
     <openapi-diff.version>2.1.7</openapi-diff.version>
     <picocli.version>4.7.7</picocli.version>
-    <postgres.version>42.7.14</postgres.version>
+    <postgres.version>42.7.15</postgres.version>
     <projectreactor.version>3.9.0</projectreactor.version>
     <protobuf.version>4.36.2</protobuf.version>
     <slf4j.version>1.7.36</slf4j.version>
