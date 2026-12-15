@@ -30,13 +30,18 @@ class FlinkOperatorStatusCheckerTest {
       new FlinkOperatorStatusChecker("job", 0, Duration.ofMillis(QUIET_MILLIS));
 
   private static String job(int vertices, long records, String status) {
+    return job("RUNNING", vertices, records, status);
+  }
+
+  private static String job(String jobState, int vertices, long records, String status) {
     return IntStream.range(0, vertices)
         .mapToObj(
             i ->
                 """
                 {"id":"v%d","status":"%s","metrics":{"read-records":%d,"write-records":%d}}"""
                     .formatted(i, status, records, records))
-        .collect(Collectors.joining(",", "{\"vertices\":[", "]}"));
+        .collect(
+            Collectors.joining(",", "{\"state\":\"%s\",\"vertices\":[".formatted(jobState), "]}"));
   }
 
   @Test
@@ -72,6 +77,52 @@ class FlinkOperatorStatusCheckerTest {
 
     checker.hasSettled(deploying, 0);
     assertThat(checker.hasSettled(deploying, 10 * QUIET_MILLIS)).isFalse();
+  }
+
+  private static String sinkJob(long rows, long committables) {
+    return """
+        {"state":"RUNNING","vertices":[
+          {"id":"src","name":"Source: Orders","status":"RUNNING",
+           "metrics":{"read-records":0,"write-records":%1$d}},
+          {"id":"w","name":"Orders: Writer","status":"RUNNING",
+           "metrics":{"read-records":%1$d,"write-records":%2$d}},
+          {"id":"agg","name":"Orders: Sink pre-commit aggregator: Orders","status":"RUNNING",
+           "metrics":{"read-records":%2$d,"write-records":%2$d}},
+          {"id":"c","name":"Orders: Committer","status":"RUNNING",
+           "metrics":{"read-records":%2$d,"write-records":0}}],
+         "plan":{"nodes":[
+          {"id":"src","inputs":[]},{"id":"w","inputs":[{"id":"src"}]},
+          {"id":"agg","inputs":[{"id":"w"}]},{"id":"c","inputs":[{"id":"agg"}]}]}}"""
+        .formatted(rows, committables);
+  }
+
+  @Test
+  void committablesFlowingOnEveryCheckpointDoNotKeepJobBusy() {
+    checker.hasSettled(sinkJob(10, 1), 0);
+    checker.hasSettled(sinkJob(10, 2), 4_000);
+
+    assertThat(checker.hasSettled(sinkJob(10, 3), QUIET_MILLIS)).isTrue();
+  }
+
+  @Test
+  void rowsReachingSinkWriterKeepJobBusy() {
+    checker.hasSettled(sinkJob(10, 1), 0);
+    checker.hasSettled(sinkJob(11, 1), 4_000);
+
+    assertThat(checker.hasSettled(sinkJob(11, 1), QUIET_MILLIS)).isFalse();
+  }
+
+  @Test
+  void failedJobIsSettledImmediately() {
+    assertThat(checker.hasSettled(job("FAILED", 5, 0, "FAILED"), 0)).isTrue();
+  }
+
+  @Test
+  void canceledVerticesDoNotBlockSettling() {
+    var canceled = job(5, 3, "CANCELED");
+
+    checker.hasSettled(canceled, 0);
+    assertThat(checker.hasSettled(canceled, QUIET_MILLIS)).isTrue();
   }
 
   @Test

@@ -15,30 +15,39 @@
  */
 package com.datasqrl.util;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 
 /**
- * Waits until a running Flink job has settled: every vertex is running or finished and no vertex
- * read or wrote a record for {@code quietPeriod}. The quiet period must outlast both the REST
- * metrics refresh interval, during which counters look frozen while records flow, and the source
- * idle timeout, during which records stop until the watermark advances.
+ * Waits until a Flink job has settled: it reached a terminal state, or every vertex is past
+ * deployment and no vertex read or wrote a record for {@code quietPeriod}. The quiet period must
+ * outlast both the REST metrics refresh interval, during which counters look frozen while records
+ * flow, and the source idle timeout, during which records stop until the watermark advances.
+ *
+ * <p>A two-phase sink's writer hands a committable downstream on every checkpoint, data or not, so
+ * only the rows a writer reads count, and nothing downstream of a writer counts at all.
  */
 @RequiredArgsConstructor
 public class FlinkOperatorStatusChecker {
 
   private static final String FLINK_REST_URL = "http://localhost:8081";
   private static final long POLLING_INTERVAL_MS = 1000;
-  private static final Set<String> SETTLED_VERTEX_STATES = Set.of("RUNNING", "FINISHED");
+  private static final Set<String> TERMINAL_STATES = Set.of("FINISHED", "FAILED", "CANCELED");
+  private static final Set<String> SETTLED_VERTEX_STATES =
+      Set.of("RUNNING", "FINISHED", "FAILED", "CANCELING", "CANCELED");
+  private static final String SINK_WRITER_SUFFIX = ": Writer";
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   private final String jobId;
@@ -76,16 +85,27 @@ public class FlinkOperatorStatusChecker {
 
   @SneakyThrows
   boolean hasSettled(String jobDetails, long nowMillis) {
+    var job = MAPPER.readTree(jobDetails);
+    if (TERMINAL_STATES.contains(job.path("state").asText())) {
+      return true;
+    }
+    var commitPath = downstreamOfSinkWriters(job);
     var changed = false;
-    for (var vertex : MAPPER.readTree(jobDetails).get("vertices")) {
+    for (var vertex : job.get("vertices")) {
       if (!SETTLED_VERTEX_STATES.contains(vertex.get("status").asText())) {
         changed = true;
       }
+      var id = vertex.get("id").asText();
+      if (commitPath.contains(id)) {
+        continue;
+      }
       var metrics = vertex.get("metrics");
-      var current =
-          new OperatorMetrics(
-              metrics.get("read-records").longValue(), metrics.get("write-records").longValue());
-      if (!current.equals(previousMetrics.put(vertex.get("id").asText(), current))) {
+      var writes =
+          vertex.path("name").asText().endsWith(SINK_WRITER_SUFFIX)
+              ? 0
+              : metrics.get("write-records").longValue();
+      var current = new OperatorMetrics(metrics.get("read-records").longValue(), writes);
+      if (!current.equals(previousMetrics.put(id, current))) {
         changed = true;
       }
     }
@@ -95,6 +115,32 @@ public class FlinkOperatorStatusChecker {
       return false;
     }
     return nowMillis - lastChangeMillis >= quietPeriod.toMillis();
+  }
+
+  private static Set<String> downstreamOfSinkWriters(JsonNode job) {
+    Map<String, Set<String>> consumers = new HashMap<>();
+    for (var node : job.path("plan").path("nodes")) {
+      for (var input : node.path("inputs")) {
+        consumers
+            .computeIfAbsent(input.get("id").asText(), k -> new HashSet<>())
+            .add(node.get("id").asText());
+      }
+    }
+    var pending = new ArrayDeque<String>();
+    for (var vertex : job.get("vertices")) {
+      if (vertex.path("name").asText().endsWith(SINK_WRITER_SUFFIX)) {
+        pending.add(vertex.get("id").asText());
+      }
+    }
+    Set<String> downstream = new HashSet<>();
+    while (!pending.isEmpty()) {
+      for (var consumer : consumers.getOrDefault(pending.poll(), Set.of())) {
+        if (downstream.add(consumer)) {
+          pending.add(consumer);
+        }
+      }
+    }
+    return downstream;
   }
 
   private record OperatorMetrics(long readRecords, long writeRecords) {}
