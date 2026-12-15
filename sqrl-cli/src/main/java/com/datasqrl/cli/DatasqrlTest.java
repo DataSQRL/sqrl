@@ -91,6 +91,7 @@ public class DatasqrlTest {
   private static final String GRAPHQL_ENDPOINT = "http://localhost:8888/%s/graphql";
   private static final String SNAPSHOT_EXT = ".snapshot";
   private static final Duration SETTLE_MARGIN = Duration.ofSeconds(5);
+  private static final Duration METRICS_REFRESH = Duration.ofSeconds(1);
   // The error codes on which the Vert.x client prepares a query again with the types of the bound
   // values (PgSocketConnection.isIndeterminatePreparedStatementError): indeterminate datatype,
   // datatype mismatch and ambiguous parameter
@@ -115,6 +116,7 @@ public class DatasqrlTest {
   @SneakyThrows
   private int runInternal(boolean rerunForNewSnapshots) {
     // 1. Init DatasqrlRun
+    flinkConfig.set(MetricOptions.METRIC_FETCHER_UPDATE_INTERVAL, METRICS_REFRESH);
     var run = DatasqrlRun.nonBlocking(planDir, sqrlConfig, flinkConfig, env);
 
     var testConfig = sqrlConfig.getTestConfig();
