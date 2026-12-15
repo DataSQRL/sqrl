@@ -45,6 +45,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,7 +65,9 @@ import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.api.common.RuntimeExecutionMode;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.ExecutionOptions;
+import org.apache.flink.configuration.MetricOptions;
 import org.apache.flink.core.execution.JobClient;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.types.Either;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -87,6 +90,8 @@ public class DatasqrlTest {
 
   private static final String GRAPHQL_ENDPOINT = "http://localhost:8888/%s/graphql";
   private static final String SNAPSHOT_EXT = ".snapshot";
+  private static final Duration SETTLE_MARGIN = Duration.ofSeconds(5);
+  private static final Duration METRICS_REFRESH = Duration.ofSeconds(1);
   // The error codes on which the Vert.x client prepares a query again with the types of the bound
   // values (PgSocketConnection.isIndeterminatePreparedStatementError): indeterminate datatype,
   // datatype mismatch and ambiguous parameter
@@ -111,6 +116,7 @@ public class DatasqrlTest {
   @SneakyThrows
   private int runInternal(boolean rerunForNewSnapshots) {
     // 1. Init DatasqrlRun
+    flinkConfig.set(MetricOptions.METRIC_FETCHER_UPDATE_INTERVAL, METRICS_REFRESH);
     var run = DatasqrlRun.nonBlocking(planDir, sqrlConfig, flinkConfig, env);
 
     var testConfig = sqrlConfig.getTestConfig();
@@ -255,7 +261,7 @@ public class DatasqrlTest {
       }
       var flinkOperatorStatusChecker =
           new FlinkOperatorStatusChecker(
-              jobClient.get().getJobID().toString(), requiredCheckpoints);
+              jobClient.get().getJobID().toString(), requiredCheckpoints, settleQuietPeriod());
       flinkOperatorStatusChecker.run();
     } else {
       try {
@@ -280,6 +286,13 @@ public class DatasqrlTest {
       } catch (Exception ignored) {
       }
     }
+  }
+
+  private Duration settleQuietPeriod() {
+    return flinkConfig
+        .get(ExecutionConfigOptions.TABLE_EXEC_SOURCE_IDLE_TIMEOUT)
+        .plus(flinkConfig.get(MetricOptions.METRIC_FETCHER_UPDATE_INTERVAL).multipliedBy(2))
+        .plus(SETTLE_MARGIN);
   }
 
   @SneakyThrows

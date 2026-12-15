@@ -17,27 +17,49 @@ package com.datasqrl.util;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import lombok.AllArgsConstructor;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 
-@AllArgsConstructor
+/**
+ * Waits until a Flink job has settled: it reached a terminal state, or every vertex is past
+ * deployment and no vertex read or wrote a record for {@code quietPeriod}. The quiet period must
+ * outlast both the REST metrics refresh interval, during which counters look frozen while records
+ * flow, and the source idle timeout, during which records stop until the watermark advances.
+ *
+ * <p>A two-phase sink's writer hands a committable downstream on every checkpoint, data or not, so
+ * only the rows a writer reads count, and nothing downstream of a writer counts at all.
+ */
+@RequiredArgsConstructor
 public class FlinkOperatorStatusChecker {
 
-  private static final String FLINK_REST_URL =
-      "http://localhost:8081"; // Adjust to your Flink REST URL
-  private String JOB_ID; // Set your Flink job ID
-  private static final long POLLING_INTERVAL_MS = 1000; // Poll every 1 second
-  private int requiredSuccessfulCheckpoints;
+  private static final String FLINK_REST_URL = "http://localhost:8081";
+  private static final long POLLING_INTERVAL_MS = 1000;
+  private static final Set<String> TERMINAL_STATES = Set.of("FINISHED", "FAILED", "CANCELED");
+  private static final Set<String> SETTLED_VERTEX_STATES =
+      Set.of("RUNNING", "FINISHED", "FAILED", "CANCELING", "CANCELED");
+  private static final String SINK_WRITER_SUFFIX = ": Writer";
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+
+  private final String jobId;
+  private final int requiredSuccessfulCheckpoints;
+  private final Duration quietPeriod;
+
+  private final Map<String, OperatorMetrics> previousMetrics = new HashMap<>();
+  private long lastChangeMillis = -1;
 
   public void run() {
     try {
-      var conditionsMet = checkIfOperatorsStoppedAndCheckpointsCompleted(JOB_ID);
+      var conditionsMet = checkIfOperatorsStoppedAndCheckpointsCompleted();
       if (conditionsMet) {
         System.out.println(
             "Operators have stopped propagating data and required checkpoints have been completed.");
@@ -50,104 +72,78 @@ public class FlinkOperatorStatusChecker {
     }
   }
 
-  public boolean checkIfOperatorsStoppedAndCheckpointsCompleted(String jobId) throws Exception {
-    var threshold = 2; // Number of consecutive idle polls required
-    var consecutiveIdlePolls = 0;
-
+  public boolean checkIfOperatorsStoppedAndCheckpointsCompleted() throws Exception {
     while (true) {
-      var isIdle = checkIfAllOperatorsIdle(jobId);
-      var checkpointsCompleted = checkIfRequiredCheckpointsCompleted(jobId);
-
-      if (isIdle && checkpointsCompleted) {
-        consecutiveIdlePolls++;
-        if (consecutiveIdlePolls >= threshold) {
-          return true; // Conditions met
-        }
-      } else {
-        consecutiveIdlePolls = 0; // Reset counter if conditions not met
+      var jobDetails = getResponseFromUrl(FLINK_REST_URL + "/jobs/" + jobId);
+      if (hasSettled(jobDetails, System.currentTimeMillis())
+          && checkIfRequiredCheckpointsCompleted()) {
+        return true;
       }
-
-      // Sleep before the next poll
       Thread.sleep(POLLING_INTERVAL_MS);
     }
   }
 
-  public boolean checkIfAllOperatorsIdle(String jobId) throws Exception {
-    var taskMetricsUrl = FLINK_REST_URL + "/jobs/" + jobId; // Get the job details
-    var jsonResponse = getResponseFromUrl(taskMetricsUrl);
-    // Parse the vertex (operator) metrics
-    return areAllVerticesIdle(jsonResponse);
-  }
-
   @SneakyThrows
-  public static boolean areAllVerticesIdle(String jsonResponse) {
-    ObjectMapper mapper = new ObjectMapper();
-    JsonNode jsonObject = mapper.readTree(jsonResponse);
-    ArrayNode verticesArray = (ArrayNode) jsonObject.get("vertices");
-
-    for (JsonNode vertexElement : verticesArray) {
-      ObjectNode vertex = (ObjectNode) vertexElement;
-      if (!isVertexIdle(vertex)) {
-        System.out.println("Vertex not idle");
-        return false; // If any operator is not idle, return false
+  boolean hasSettled(String jobDetails, long nowMillis) {
+    var job = MAPPER.readTree(jobDetails);
+    if (TERMINAL_STATES.contains(job.path("state").asText())) {
+      return true;
+    }
+    var commitPath = downstreamOfSinkWriters(job);
+    var changed = false;
+    for (var vertex : job.get("vertices")) {
+      if (!SETTLED_VERTEX_STATES.contains(vertex.get("status").asText())) {
+        changed = true;
+      }
+      var id = vertex.get("id").asText();
+      if (commitPath.contains(id)) {
+        continue;
+      }
+      var metrics = vertex.get("metrics");
+      var writes =
+          vertex.path("name").asText().endsWith(SINK_WRITER_SUFFIX)
+              ? 0
+              : metrics.get("write-records").longValue();
+      var current = new OperatorMetrics(metrics.get("read-records").longValue(), writes);
+      if (!current.equals(previousMetrics.put(id, current))) {
+        changed = true;
       }
     }
-    System.out.println("All operators are idle");
-    return true; // All operators are idle
-  }
 
-  public static boolean isVertexIdle(ObjectNode vertex) {
-    var metrics = (ObjectNode) vertex.get("metrics");
-
-    var readRecords = metrics.get("read-records").longValue();
-    var writeRecords = metrics.get("write-records").longValue();
-    //        long idleTime = metrics.get("accumulated-idle-time").longValue();
-    //        long busyTime = metrics.get("accumulated-busy-time").longValue();
-
-    System.out.println(
-        "Vertex: "
-            + vertex.get("name").asText()
-            + ", Read: "
-            + readRecords
-            + ", Write: "
-            + writeRecords);
-
-    // Check if both read and write records have stopped increasing
-    return hasMetricsStopped(vertex.get("id").asText(), readRecords, writeRecords);
-  }
-
-  // Keeps track of the previous values of the operator metrics
-  private static final java.util.Map<String, OperatorMetrics> previousMetrics =
-      new java.util.HashMap<>();
-
-  public static boolean hasMetricsStopped(
-      String vertexId, long currentReadRecords, long currentWriteRecords) {
-    var previous = previousMetrics.getOrDefault(vertexId, new OperatorMetrics(-1, -1));
-    previousMetrics.put(vertexId, new OperatorMetrics(currentReadRecords, currentWriteRecords));
-
-    System.out.printf(
-        "%s %d %d %d %d%n",
-        vertexId,
-        currentReadRecords,
-        previous.readRecords,
-        currentWriteRecords,
-        previous.writeRecords);
-    // If the read or write records haven't changed, we consider the operator idle
-    return currentReadRecords == previous.readRecords
-        && currentWriteRecords == previous.writeRecords;
-  }
-
-  // Data class to store previous operator metrics
-  static class OperatorMetrics {
-
-    long readRecords;
-    long writeRecords;
-
-    OperatorMetrics(long readRecords, long writeRecords) {
-      this.readRecords = readRecords;
-      this.writeRecords = writeRecords;
+    if (changed || lastChangeMillis < 0) {
+      lastChangeMillis = nowMillis;
+      return false;
     }
+    return nowMillis - lastChangeMillis >= quietPeriod.toMillis();
   }
+
+  private static Set<String> downstreamOfSinkWriters(JsonNode job) {
+    Map<String, Set<String>> consumers = new HashMap<>();
+    for (var node : job.path("plan").path("nodes")) {
+      for (var input : node.path("inputs")) {
+        consumers
+            .computeIfAbsent(input.get("id").asText(), k -> new HashSet<>())
+            .add(node.get("id").asText());
+      }
+    }
+    var pending = new ArrayDeque<String>();
+    for (var vertex : job.get("vertices")) {
+      if (vertex.path("name").asText().endsWith(SINK_WRITER_SUFFIX)) {
+        pending.add(vertex.get("id").asText());
+      }
+    }
+    Set<String> downstream = new HashSet<>();
+    while (!pending.isEmpty()) {
+      for (var consumer : consumers.getOrDefault(pending.poll(), Set.of())) {
+        if (downstream.add(consumer)) {
+          pending.add(consumer);
+        }
+      }
+    }
+    return downstream;
+  }
+
+  private record OperatorMetrics(long readRecords, long writeRecords) {}
 
   public String getResponseFromUrl(String urlString) throws Exception {
     var url = new URL(urlString);
@@ -170,20 +166,14 @@ public class FlinkOperatorStatusChecker {
     }
   }
 
-  public boolean checkIfRequiredCheckpointsCompleted(String jobId) throws Exception {
-    var checkpointsUrl =
-        FLINK_REST_URL + "/jobs/" + jobId + "/checkpoints"; // Get the checkpoints info
-    var jsonResponse = getResponseFromUrl(checkpointsUrl);
+  public boolean checkIfRequiredCheckpointsCompleted() throws Exception {
+    var jsonResponse = getResponseFromUrl(FLINK_REST_URL + "/jobs/" + jobId + "/checkpoints");
     var completedCheckpoints = getCompletedCheckpointsCount(jsonResponse);
     System.out.println("Completed checkpoints: " + completedCheckpoints);
     return completedCheckpoints >= requiredSuccessfulCheckpoints;
   }
 
   public int getCompletedCheckpointsCount(String jsonResponse) throws Exception {
-    var mapper = new ObjectMapper();
-    var jsonObject = mapper.readTree(jsonResponse);
-    var countsNode = jsonObject.get("counts");
-    var completedCheckpoints = countsNode.get("completed").asInt();
-    return completedCheckpoints;
+    return MAPPER.readTree(jsonResponse).get("counts").get("completed").asInt();
   }
 }
