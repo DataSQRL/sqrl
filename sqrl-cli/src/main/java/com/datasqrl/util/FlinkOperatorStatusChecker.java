@@ -85,15 +85,18 @@ public class FlinkOperatorStatusChecker {
     JsonNode jsonObject = mapper.readTree(jsonResponse);
     ArrayNode verticesArray = (ArrayNode) jsonObject.get("vertices");
 
+    var busyVertices = 0;
     for (JsonNode vertexElement : verticesArray) {
-      ObjectNode vertex = (ObjectNode) vertexElement;
-      if (!isVertexIdle(vertex)) {
-        System.out.println("Vertex not idle");
-        return false; // If any operator is not idle, return false
+      if (!isVertexIdle((ObjectNode) vertexElement)) {
+        busyVertices++;
       }
     }
+    if (busyVertices > 0) {
+      System.out.println(busyVertices + " of " + verticesArray.size() + " vertices not idle");
+      return false;
+    }
     System.out.println("All operators are idle");
-    return true; // All operators are idle
+    return true;
   }
 
   public static boolean isVertexIdle(ObjectNode vertex) {
@@ -101,17 +104,6 @@ public class FlinkOperatorStatusChecker {
 
     var readRecords = metrics.get("read-records").longValue();
     var writeRecords = metrics.get("write-records").longValue();
-    //        long idleTime = metrics.get("accumulated-idle-time").longValue();
-    //        long busyTime = metrics.get("accumulated-busy-time").longValue();
-
-    System.out.println(
-        "Vertex: "
-            + vertex.get("name").asText()
-            + ", Read: "
-            + readRecords
-            + ", Write: "
-            + writeRecords);
-
     // Check if both read and write records have stopped increasing
     return hasMetricsStopped(vertex.get("id").asText(), readRecords, writeRecords);
   }
@@ -124,14 +116,6 @@ public class FlinkOperatorStatusChecker {
       String vertexId, long currentReadRecords, long currentWriteRecords) {
     var previous = previousMetrics.getOrDefault(vertexId, new OperatorMetrics(-1, -1));
     previousMetrics.put(vertexId, new OperatorMetrics(currentReadRecords, currentWriteRecords));
-
-    System.out.printf(
-        "%s %d %d %d %d%n",
-        vertexId,
-        currentReadRecords,
-        previous.readRecords,
-        currentWriteRecords,
-        previous.writeRecords);
     // If the read or write records haven't changed, we consider the operator idle
     return currentReadRecords == previous.readRecords
         && currentWriteRecords == previous.writeRecords;
