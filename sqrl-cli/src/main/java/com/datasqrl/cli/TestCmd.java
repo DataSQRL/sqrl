@@ -23,9 +23,11 @@ import com.datasqrl.error.ErrorCollector;
 import com.datasqrl.plan.validate.ExecutionGoal;
 import com.datasqrl.util.ConfigLoaderUtils;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import org.apache.flink.configuration.ClusterOptions;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.MetricOptions;
 import org.apache.flink.configuration.RestartStrategyOptions;
 import picocli.CommandLine.Command;
 
@@ -96,6 +98,7 @@ public class TestCmd extends AbstractCompileCmd {
     flinkConfig.set(
         ClusterOptions.UNCAUGHT_EXCEPTION_HANDLING,
         ClusterOptions.UncaughtExceptionHandleMode.FAIL);
+    flinkConfig.set(MetricOptions.METRIC_FETCHER_UPDATE_INTERVAL, Duration.ofSeconds(1));
 
     return flinkConfig;
   }
