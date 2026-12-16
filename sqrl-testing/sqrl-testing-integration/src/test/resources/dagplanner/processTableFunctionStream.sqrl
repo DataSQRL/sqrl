@@ -1,0 +1,15 @@
+IMPORT ecommerceTs.customer;
+IMPORT stdlib.cel.cel_evaluate;
+
+_CustomerWithPolicy := SELECT customerid, email, `timestamp`, 'customerid > 10' AS policy FROM Customer;
+
+_EvaluatedCustomer := SELECT customerid, email, rowtime
+    FROM cel_evaluate(input => TABLE _CustomerWithPolicy, policy => DESCRIPTOR(policy), on_time => DESCRIPTOR(`timestamp`))
+    WHERE cel_output;
+
+CombinedCustomer := SELECT customerid, email, rowtime FROM _EvaluatedCustomer
+    UNION ALL SELECT customerid, email, `timestamp` AS rowtime FROM Customer;
+
+EvaluatedCustomerWindow := SELECT window_start, window_end, COUNT(customerid) AS total
+    FROM TABLE(TUMBLE(TABLE _EvaluatedCustomer, DESCRIPTOR(rowtime), INTERVAL '10' MINUTES))
+    GROUP BY window_start, window_end;

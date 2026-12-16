@@ -109,7 +109,7 @@ Table Applications (postgres):
 
 === DailyUnderwriting
 ID:          default_catalog.default_database.DailyUnderwriting
-Type:        state
+Type:        stream
 Stage:       flink
 Primary key: window_start, window_end
 Timestamp:   -
@@ -131,7 +131,7 @@ Table DailyUnderwriting (postgres):
 
 === UnderwritingJudgments
 ID:          default_catalog.default_database.UnderwritingJudgments
-Type:        relation
+Type:        stream
 Stage:       flink
 Primary key: application_id
 Timestamp:   rowtime

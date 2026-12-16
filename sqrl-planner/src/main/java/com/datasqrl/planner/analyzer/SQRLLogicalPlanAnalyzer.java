@@ -95,6 +95,7 @@ import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.validate.SqlUserDefinedTableFunction;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.flink.table.catalog.ObjectIdentifier;
+import org.apache.flink.table.functions.ChangelogFunction;
 import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.planner.calcite.FlinkPlannerImpl;
 import org.apache.flink.table.planner.calcite.FlinkRelBuilder;
@@ -102,6 +103,7 @@ import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction;
 import org.apache.flink.table.planner.functions.sql.SqlWindowTableFunction;
 import org.apache.flink.table.planner.plan.schema.TableSourceTable;
+import org.apache.flink.table.types.inference.StaticArgumentTrait;
 import org.apache.flink.table.types.logical.utils.LogicalTypeCasts;
 
 /**
@@ -501,16 +503,35 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
       capabilityAnalysis.analyzeFunctionCalls(List.of(call));
       // PTFs carry TABLE arguments as relational inputs that form DAG dependencies.
       var inputs = getInputAnalyses(functionScan);
+      var type =
+          isInsertOnlyRowSemanticFunction(function)
+                  && !inputs.isEmpty()
+                  && inputs.stream().allMatch(in -> in.type == STREAM)
+              ? STREAM
+              : TableType.RELATION;
       return setProcessResult(
           RelNodeAnalysis.builder()
               .relNode(
                   updateRelnode(
                       functionScan, inputs.stream().map(RelNodeAnalysis::getRelNode).toList()))
+              .type(type)
               .build());
     }
     // Generic table function call, such as a Java table function in LATERAL TABLE(...)
     capabilityAnalysis.analyzeFunctionCalls(List.of(call));
     return setProcessResult(RelNodeAnalysis.builder().relNode(functionScan).build());
+  }
+
+  private static boolean isInsertOnlyRowSemanticFunction(BridgingSqlFunction function) {
+    if (function.getDefinition() instanceof ChangelogFunction) {
+      return false;
+    }
+    var tableArgs =
+        function.getTypeInference().getStaticArguments().orElse(List.of()).stream()
+            .filter(arg -> arg.is(StaticArgumentTrait.TABLE))
+            .toList();
+    return !tableArgs.isEmpty()
+        && tableArgs.stream().allMatch(arg -> arg.is(StaticArgumentTrait.ROW_SEMANTIC_TABLE));
   }
 
   @Override
