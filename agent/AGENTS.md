@@ -16,7 +16,7 @@ Use the smallest relevant combination of skills. Typical work proceeds by inspec
 | `manage-connector`        | External source/sink connectors and their formats.                              |
 | `configure-sqrl`          | `*-package.json` configuration, engines, environments, and deployment settings. |
 | `implement-sqrl`          | Any `.sqrl` pipeline, transformation, aggregation, or serving logic.            |
-| `implement-udf`           | Java scalar, aggregate, or table UDFs when SQRL/SQL is insufficient.            |
+| `implement-udf`           | Java scalar, aggregate, table, or process table UDFs, or functions from a jar in the project, when SQRL/SQL is insufficient. |
 | `design-api`              | GraphQL, REST, MCP, authorization, and exposed API schemas.                     |
 | `test-sqrl`               | Adding or updating tests, snapshots, and test fixtures for a pipeline.          |
 
