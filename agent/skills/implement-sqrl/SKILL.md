@@ -14,6 +14,10 @@ This document focuses only on features **unique to SQRL**; when SQRL accepts Fli
 
 Review project examples in `/opt/datasqrl-examples/README.md` before implementing new features to identify related projects and copy features from those reference implementations.
 
+## Look Up Functions First
+
+Read [functions.md](functions.md) before you write logic that SQL alone cannot express. Always read it before you create a user defined function (UDF). Follow the steps in [Functions](#functions).
+
 ## Script Structure
 
 A SQRL script is an **ordered list** of statements separated by semicolons (`;`).  
@@ -83,7 +87,8 @@ Otherwise, imports are available within a namespace that's equal to the name of 
 * `IMPORT my.custom.script AS myNamespace`: Tables are imported into the `myNamespace` namespace and can be referenced as `myNamespace.MyTable`
 * `IMPORT connectors.sources-{{environment}} AS sources`: Imports the connector file selected by the `environment` config variable (`sources-test.sqrl`, `sources-prod.sqrl`, …) into the `sources` namespace
 * `IMPORT connectors.crm-{{environment}} AS crm`: A source with a data contract has its own base file (`crm.sqrl` with `crm.odcs.yaml`) and its own environment files, so the main script has one such import per base file, next to the `sources` import (invoke the `/manage-connector` skill).
-* `IMPORT functions.*` / `IMPORT functions.my_func`: Imports Java UDFs from the project's `functions/` folder (invoke the `/implement-udf` skill); `IMPORT stdlib.math.*` imports built-in functions (see [functions.md](functions.md))
+* `IMPORT stdlib.math.*` / `IMPORT stdlib.cel.cel_evaluate`: Imports functions from a DataSQRL standard library (see [functions.md](functions.md)). Use a standard library function when one does the job.
+* `IMPORT functions.*` / `IMPORT functions.my_func`: Imports Java UDFs from the project's `functions/` folder. Invoke the `/implement-udf` skill only when no system function or standard library function does the job.
 
 ### Import style controls API exposure
 
@@ -471,7 +476,17 @@ Employees.allReports RETURNS (employeeid BIGINT NOT NULL, name STRING NOT NULL, 
 
 ## Functions
 
-SQRL supports the Flink 2.3-compatible built-in functions plus its own scalar, aggregate, and table functions. [Look up the required function](functions.md).
+SQRL supports the Flink 2.3-compatible built-in functions. It adds its own system functions and standard libraries (`stdlib`) of scalar, aggregate, table and process table functions. These functions keep the project code short and easy to read, and they are already tested.
+
+Before you write logic that SQL alone cannot express, do these steps in this order:
+
+1. Read [functions.md](functions.md) in full. It lists every system function group and every standard library with a one-line summary.
+2. Open each `functions/<name>.md` file whose summary is related to the task, and read it in detail: its arguments, its output, and its examples.
+3. Use a system function, or import a standard library function with `IMPORT stdlib.<library>.*`, when one does the job.
+4. Combine these functions in SQL when no single function does the job.
+5. Create a user defined function with the `/implement-udf` skill only when steps 1 to 4 give no solution.
+
+A UDF that copies an available function adds Java code to maintain. It also hides the logic from the reader of the script. If you create a UDF, add a SQL comment above its first use. Name in it the functions that you checked.
 
 ## Interfaces
 

@@ -1,0 +1,20 @@
+{
+  "data" : {
+    "MessagePolicyCheckedTest" : [ {
+      "updated_at" : "2026-01-01T10:00:00.000Z",
+      "rule_set" : "maintenance",
+      "policy" : "installed_on < timestamp(\"2025-06-01T00:00:00Z\") ? \"service due\" : \"no service due\"",
+      "policy_error" : null
+    }, {
+      "updated_at" : "2026-01-01T10:00:00.000Z",
+      "rule_set" : "sensors",
+      "policy" : "temp > 80",
+      "policy_error" : "ERROR: <input>:1:6: expected type 'string' but found 'bool'\n | temp > 80\n | .....^"
+    }, {
+      "updated_at" : "2026-01-01T10:05:00.000Z",
+      "rule_set" : "sensors",
+      "policy" : "!has(location.city) ? \"no location\" : temp > 75 ? \"too hot in \" + location.city : \"ok in \" + location.city",
+      "policy_error" : null
+    } ]
+  }
+}

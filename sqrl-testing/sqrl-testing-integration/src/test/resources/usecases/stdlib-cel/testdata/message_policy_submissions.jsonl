@@ -1,0 +1,3 @@
+{"rule_set": "sensors", "policy": "temp > 80", "updated_at": "2026-01-01T10:00:00.000Z"}
+{"rule_set": "sensors", "policy": "!has(location.city) ? \"no location\" : temp > 75 ? \"too hot in \" + location.city : \"ok in \" + location.city", "updated_at": "2026-01-01T10:05:00.000Z"}
+{"rule_set": "maintenance", "policy": "installed_on < timestamp(\"2025-06-01T00:00:00Z\") ? \"service due\" : \"no service due\"", "updated_at": "2026-01-01T10:00:00.000Z"}
