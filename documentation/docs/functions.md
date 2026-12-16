@@ -87,12 +87,35 @@ With the policy `temp > 80 ? "too hot" : "ok"`, a reading with `temp = 90` gives
 
 - `cel_check(policy, variables_type [, output_type])` returns the compile error of a policy, or NULL when it is valid. List the columns of the `cel_evaluate` input in `variables_type`, without the policy column. Copy each type exactly, also each `NOT NULL` marker: CEL has no nullable flag like Flink, so `INT` and `INT NOT NULL` become different CEL types. `cel_check(policy)` checks only the CEL grammar, so it accepts a policy that reads an unknown column.
 - A rejected policy never reaches `_PolicyCur`, so the last valid policy stays in force.
-- Policies change rarely, so the policy source can hold back the event-time temporal join. Set `table.exec.source.idle-timeout` for the Flink engine, so that the join advances while no new policy arrives.
+- Policies change rarely, so a quiet policy source can hold back the event-time temporal join. See the idle-timeout rules in [Flink configuration](configuration-engine/flink).
 - `cel_evaluate` passes `event_time` through and also appends `rowtime`. Cast the passed-through `event_time` to `TIMESTAMP_LTZ(3)`, so that `rowtime` stays the only event-time attribute.
 - PostgreSQL cannot run `cel_evaluate` or `cel_check`, so PostgreSQL is never a choice for the tables that call them. The compiler computes those tables in Flink without an `engine` hint.
-- A query function and a test table always run in PostgreSQL, so they cannot call `cel_evaluate` or `cel_check`. Call the CEL function in a table, and read its `cel_output` or `policy_error` column in the query function. See [Functions in the Database](#functions-in-the-database).
+- Call `cel_evaluate` and `cel_check` in a table, not in a query function or a test table. A query function and a test table always run in the database. With PostgreSQL, the compile fails for a query function, and the [test command](compiler#test-command) fails for a test table, with `Stage [postgres] does not support capabilities: [cel_check (function)]`. Read the `cel_output` or `policy_error` column of the table in the query function or test table. See [Functions in the Database](#functions-in-the-database).
 
-See the [`cel` library reference](functions-library-generated) for the type mapping from columns to CEL variables, the supported output types and the NULL rules.
+#### Policy Variables and Output Types
+
+Each input column of `cel_evaluate`, except the policy column, is a CEL variable with this type:
+
+| Flink type | CEL type |
+|------------|----------|
+| `CHAR`, `VARCHAR` | `string` |
+| `BOOLEAN` | `bool` |
+| `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT` | `int` |
+| `FLOAT`, `DOUBLE`, `DECIMAL` | `double` (a `DECIMAL` keeps about 15 significant digits) |
+| `BINARY`, `VARBINARY` | `bytes` |
+| `TIMESTAMP`, `TIMESTAMP_LTZ` | `timestamp` (a `TIMESTAMP` is read as UTC) |
+| `DATE` | `timestamp` at midnight UTC |
+| `INTERVAL DAY TO SECOND` | `duration` |
+| `ARRAY<T>` | `list(T)` |
+| `MAP<K, V>` with a string, integer or boolean key | `map(K, V)` |
+| `ROW` | a struct with one typed field for each Flink field: a policy reads `location.city` |
+
+- Test a nullable column before you use it: `temp != null && temp > 80`. Without the test, a NULL value gives an evaluation error in `cel_error`.
+- For a NULL field of a `ROW`, `has(location.city)` is false and `location.city == null` is true.
+- A policy can read a column only if its name is a CEL identifier, such as `temp` or `event_time`. Rename other columns in SQL, for example `` `my-col` AS my_col ``.
+- Convert a column of another type, such as `TIME`, in SQL before `cel_evaluate`.
+- The `output_type` can be any type in the table, also inside an `ARRAY` or `MAP`, except `ROW` and `DATE`. Return a `MAP` for a result with several fields.
+- Use `STRING` and `BYTES` as output types, not `VARCHAR(n)`, `CHAR(n)` or `BINARY(n)`. A type with a length limit fails during planning.
 
 ## Functions in the Database
 

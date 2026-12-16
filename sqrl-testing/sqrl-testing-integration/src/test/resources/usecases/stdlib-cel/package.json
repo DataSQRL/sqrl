@@ -1,6 +1,5 @@
 {
   "version": "1",
-  "enabled-engines": ["flink", "kafka", "postgres", "vertx"],
   "script": {
     "main": "stdlib-cel.sqrl"
   },

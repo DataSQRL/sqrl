@@ -49,6 +49,7 @@ DataSQRL provides the following libraries:
 * [math](functions/math.md): Extended math functions including cbrt, hypot, statistical distributions (binomial, exponential, normal, poisson).
 * [openai](functions/openai.md): OpenAI API integration for completions, JSON extraction, and vector embeddings for any OpenAI compatible LLM provider. Requires `OPENAI_API_KEY` environment variable.
 * [iceberg](functions/iceberg.md): Apache Iceberg table utilities for partition analysis and duplicate data management.
+* typesafe: `typesafe_classify(input, state, noul, choice, score, model, on_error, on_time)` is a process table function. It sends each row of an insert-only table to the TypeSafe AI Jev model, and appends a typed answer column `<question>_answer` for each question column. Requires the `typesafe.api-key` job parameter or the `TYPESAFE_API_KEY` environment variable. This library has no detail page.
 * [cel](functions/cel.md): Evaluate rules stored as data, written in the Common Expression Language (CEL), against each row, with a result of type `BOOLEAN` (default), `STRING`, a number type such as `BIGINT` or `DOUBLE`, `MAP` or `ARRAY` (set by the `output_type` argument), and check a policy before it goes into force.
 
 ## User Defined Functions

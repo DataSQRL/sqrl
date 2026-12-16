@@ -131,9 +131,9 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
 - Return `policy_error` to the user who submits the policy, for example in the API result.
 - Add a `primary_key` hint to the result table. SQRL cannot find the key after a process table function.
 - Cast the passed-through `event_time` to `TIMESTAMP_LTZ(3)`. `cel_evaluate` appends `rowtime`, which stays the only event-time attribute.
-- Set `table.exec.source.idle-timeout` for the Flink engine when the policy source gets few records, so that the temporal join advances.
+- Policies change rarely, so a quiet policy source can hold back the event-time temporal join. Read the idle-timeout rules in the `/configure-sqrl` skill, `flink.md`.
 - Write no `engine` hint for a table that calls `cel_evaluate` or `cel_check`. PostgreSQL cannot run these functions, so the compiler computes those tables in Flink. Add `/*+ engine(flink) */` only for a reason that the compiler cannot see, such as an index, see "Where a table runs" in [SKILL.md](../SKILL.md).
-- Call `cel_evaluate` and `cel_check` in a table, not in a query function or a test table. A query function and a test table always run in PostgreSQL, so the compile fails with `Stage [postgres] does not support capabilities: [cel_check (function)]`. Read the `cel_output` or `policy_error` column of the table in the query function.
+- Call `cel_evaluate` and `cel_check` in a table, not in a query function or a test table. A query function and a test table always run in the database. With PostgreSQL, the `compile` command fails for a query function, and the `test` command fails for a test table, with `Stage [postgres] does not support capabilities: [cel_check (function)]`. For a test table, `compile` succeeds, so run `test` to find the error. Read the `cel_output` or `policy_error` column of the table in the query function or test table.
 
 ## Policy variables
 
