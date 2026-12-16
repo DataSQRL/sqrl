@@ -1,0 +1,15 @@
+IMPORT ecommerceTs.customer;
+IMPORT functions.EchoFunction;
+IMPORT functions.RowEchoFunction;
+
+-- stream: a row-semantic function that declares its table argument with an annotation, over a stream
+RowSemanticEcho := SELECT * FROM RowEchoFunction(input => TABLE Customer);
+
+-- relation: a set-semantic function can keep state for each partition key
+/*+ primary_key(customerid, echo) */
+SetSemanticEcho := SELECT * FROM EchoFunction(input => TABLE Customer PARTITION BY customerid);
+
+-- relation: the input is a state, so its rows can change
+_CustomerCur := DISTINCT Customer ON customerid ORDER BY `timestamp` DESC;
+/*+ primary_key(echo) */
+StateInputEcho := SELECT * FROM RowEchoFunction(input => TABLE _CustomerCur);
