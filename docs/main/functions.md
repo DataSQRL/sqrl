@@ -27,6 +27,91 @@ Imports a single function `hypot` from the `math` library under the name `hypote
 
 Check out the [full list of function libraries](https://docs.datasqrl.com/docs/main/functions-library-generated.md).
 
+### Evaluating Rules with CEL
+
+The `cel` library evaluates rules that users add or change at runtime, such as access grants, approval rules, alert conditions or alert messages. A rule is a [Common Expression Language (CEL)](https://cel.dev) policy, an expression stored as data, for example `temp > 80 && status == "ACTIVE"` (returns a `BOOLEAN`) or `temp > 80 ? "too hot" : "ok"` (returns a `STRING`). A rule change needs no new deployment.
+
+The pattern has three steps: check each submitted policy, keep the policy in force at each event's time, and evaluate it against the event.
+
+```sql
+IMPORT stdlib.cel.*;
+
+-- 1. Check each submitted policy against the columns that cel_evaluate reads in step 3
+PolicyChecked := SELECT rule_set, policy, updated_at,
+    cel_check(policy, 'ROW<device STRING NOT NULL, temp INT, status STRING, event_time TIMESTAMP_LTZ(3) NOT NULL>') AS policy_error
+  FROM PolicySubmissions;
+
+-- 2. Keep the latest valid policy for each rule set, and give each reading the policy in force at its time
+_AcceptedPolicies := SELECT rule_set, policy, updated_at FROM PolicyChecked WHERE policy_error IS NULL;
+_PolicyCur := DISTINCT _AcceptedPolicies ON rule_set ORDER BY updated_at DESC;
+
+_ReadingsWithPolicy := SELECT r.device, r.temp, r.status, r.event_time, p.policy
+  FROM Readings r
+  LEFT JOIN _PolicyCur FOR SYSTEM_TIME AS OF r.event_time AS p ON p.rule_set = r.rule_set;
+
+-- 3. Evaluate the policy of each reading against the same reading. A device sends many readings,
+--    so the key is the device and the event time.
+/*+ primary_key(device, event_time) */
+ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, cel_output, cel_error
+  FROM cel_evaluate(
+    input   => TABLE _ReadingsWithPolicy,
+    policy  => DESCRIPTOR(policy),
+    on_time => DESCRIPTOR(event_time));
+```
+
+`cel_evaluate` makes every input column except the policy column a CEL variable of the same name and type. It passes all input columns through and appends two columns:
+
+| Column | Value |
+|--------|-------|
+| `cel_output` | The result of the policy. Its type is the `output_type` argument, `BOOLEAN` by default. NULL when the policy fails or the row has no policy. |
+| `cel_error` | Why the policy failed to compile or to evaluate. NULL otherwise. A failed policy never stops the job. |
+
+A policy can also return a value other than a boolean, for example a message that explains a decision. Give the type of the result in the `output_type` argument:
+
+```sql
+/*+ primary_key(device, event_time) */
+ReadingMessage := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, cel_output AS message, cel_error
+  FROM cel_evaluate(
+    input       => TABLE _ReadingsWithMessagePolicy,
+    policy      => DESCRIPTOR(policy),
+    output_type => 'STRING',
+    on_time     => DESCRIPTOR(event_time));
+```
+
+With the policy `temp > 80 ? "too hot" : "ok"`, a reading with `temp = 90` gives `message = 'too hot'`. A policy whose result has another type fails to compile, and `cel_check(policy, variables_type, 'STRING')` rejects it when it is submitted.
+
+- `cel_check(policy, variables_type [, output_type])` returns the compile error of a policy, or NULL when it is valid. List the columns of the `cel_evaluate` input in `variables_type`, without the policy column. Copy each type exactly, also each `NOT NULL` marker: CEL has no nullable flag like Flink, so `INT` and `INT NOT NULL` become different CEL types. `cel_check(policy)` checks only the CEL grammar, so it accepts a policy that reads an unknown column.
+- A rejected policy never reaches `_PolicyCur`, so the last valid policy stays in force.
+- Policies change rarely, so a quiet policy source can hold back the event-time temporal join. See the idle-timeout rules in [Flink configuration](https://docs.datasqrl.com/docs/main/configuration-engine/flink.md).
+- `cel_evaluate` passes `event_time` through and also appends `rowtime`. Cast the passed-through `event_time` to `TIMESTAMP_LTZ(3)`, so that `rowtime` stays the only event-time attribute.
+- PostgreSQL cannot run `cel_evaluate` or `cel_check`, so PostgreSQL is never a choice for the tables that call them. The compiler computes those tables in Flink without an `engine` hint.
+- Call `cel_evaluate` and `cel_check` in a table, not in a query function or a test table. A query function and a test table always run in the database. With PostgreSQL, the compile fails for a query function, and the [test command](https://docs.datasqrl.com/docs/main/compiler.md#test-command) fails for a test table, with `Stage [postgres] does not support capabilities: [cel_check (function)]`. Read the `cel_output` or `policy_error` column of the table in the query function or test table. See [Functions in the Database](#functions-in-the-database).
+
+#### Policy Variables and Output Types
+
+Each input column of `cel_evaluate`, except the policy column, is a CEL variable with this type:
+
+| Flink type | CEL type |
+|------------|----------|
+| `CHAR`, `VARCHAR` | `string` |
+| `BOOLEAN` | `bool` |
+| `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT` | `int` |
+| `FLOAT`, `DOUBLE`, `DECIMAL` | `double` (a `DECIMAL` keeps about 15 significant digits) |
+| `BINARY`, `VARBINARY` | `bytes` |
+| `TIMESTAMP`, `TIMESTAMP_LTZ` | `timestamp` (a `TIMESTAMP` is read as UTC) |
+| `DATE` | `timestamp` at midnight UTC |
+| `INTERVAL DAY TO SECOND` | `duration` |
+| `ARRAY<T>` | `list(T)` |
+| `MAP<K, V>` with a string, integer or boolean key | `map(K, V)` |
+| `ROW` | a struct with one typed field for each Flink field: a policy reads `location.city` |
+
+- Test a nullable column before you use it: `temp != null && temp > 80`. Without the test, a NULL value gives an evaluation error in `cel_error`.
+- For a NULL field of a `ROW`, `has(location.city)` is false and `location.city == null` is true.
+- A policy can read a column only if its name is a CEL identifier, such as `temp` or `event_time`. Rename other columns in SQL, for example `` `my-col` AS my_col ``.
+- Convert a column of another type, such as `TIME`, in SQL before `cel_evaluate`.
+- The `output_type` can be any type in the table, also inside an `ARRAY` or `MAP`, except `ROW` and `DATE`. Return a `MAP` for a result with several fields.
+- Use `STRING` and `BYTES` as output types, not `VARCHAR(n)`, `CHAR(n)` or `BINARY(n)`. A type with a length limit fails during planning.
+
 ## Functions in the Database
 
 The compiler computes a table in the database only if the database can run every function that the table calls. PostgreSQL runs the SQL standard functions, such as `UPPER`, and the functions that DataSQRL translates for PostgreSQL, such as `TRANSLATE`. It cannot run other functions, such as user-defined functions (scalar, aggregate, table and process table functions) or `JSON_QUOTE`, so the compiler computes a table that calls one in Flink. With Iceberg, every engine that queries the table, such as DuckDB, has to run the function.
