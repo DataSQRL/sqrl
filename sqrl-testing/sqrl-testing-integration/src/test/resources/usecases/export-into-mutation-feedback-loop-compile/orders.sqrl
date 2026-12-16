@@ -1,0 +1,12 @@
+/*+engine(kafka) */
+CREATE TABLE OrderEvents (
+    order_id STRING NOT NULL,
+    status STRING NOT NULL,
+    event_time TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp'
+);
+
+-- A feedback loop that stops: the export reads PLACED events and writes CONFIRMED events
+-- into the same mutation table, and its filter does not select the CONFIRMED events
+_Confirmed := SELECT order_id, 'CONFIRMED' AS status, event_time
+              FROM OrderEvents WHERE status = 'PLACED';
+EXPORT _Confirmed TO OrderEvents;
