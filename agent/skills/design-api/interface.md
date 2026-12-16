@@ -46,7 +46,8 @@ Each object maps to a type or input and each relationship maps to a relationship
 
 Specifically, tables and functions are exposed as query endpoints of the same name and argument signature (i.e. the argument names and types match).
 Tables/functions defined with the `SUBSCRIBE` keyword are exposed as subscriptions.
-Internal table sources are exposed as mutations with the input type identical to the columns in the table excluding computed columns.
+Kafka internal table sources are exposed as mutations with the input type identical to the columns in the table excluding computed columns.
+Iceberg internal tables are not exposed: only an `EXPORT` or `INSERT INTO` in the pipeline writes them.
 
 In addition, the result type of the endpoint matches the schema of the table or function. That means, each field of the result type matches a column of the table/function or a relationship by name (see [Schema Customization](#schema-customization) for how relationship fields resolve) and the field type is compatible.
 The field type is compatible with the column/relationship type iff:

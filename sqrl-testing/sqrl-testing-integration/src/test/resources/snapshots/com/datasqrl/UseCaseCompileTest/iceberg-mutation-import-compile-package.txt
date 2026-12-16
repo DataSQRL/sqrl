@@ -1,0 +1,473 @@
+>>>inferred_schema.graphqls
+"An RFC-3339 compliant Full Date Scalar"
+scalar Date
+
+"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats"
+scalar DateTime
+
+"A JSON scalar"
+scalar JSON
+
+"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`."
+scalar LocalTime
+
+"A 64-bit signed integer"
+scalar Long
+
+type MetricTotals {
+  tenantId: String!
+  name: String!
+  total: Float!
+}
+
+type Metrics {
+  tenantId: String!
+  name: String!
+  val: Float!
+  event_time: DateTime!
+}
+
+input MetricsInput {
+  tenantId: String!
+  name: String!
+  val: Float!
+}
+
+type MetricsResultOutput {
+  tenantId: String!
+  name: String!
+  val: Float!
+  event_time: DateTime!
+}
+
+type Mutation {
+  Metrics(event: MetricsInput!): MetricsResultOutput!
+}
+
+type Query {
+  MetricTotals(limit: Int = 10, offset: Int = 0): [MetricTotals!]
+  Metrics(limit: Int = 10, offset: Int = 0): [Metrics!]
+}
+
+enum _McpMethodType {
+  NONE
+  TOOL
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
+}
+
+enum _RestMethodType {
+  NONE
+  GET
+  POST
+}
+
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
+
+>>>pipeline_explain.txt
+=== _MetricsCapture
+ID:          _MetricsCapture
+Type:        export
+Stage:       flink
+Connector:   iceberg
+--- definition ---
+Inputs:
+ - default_catalog.default_database._MetricsRollup
+
+=== MetricTotals
+ID:          default_catalog.default_database.MetricTotals
+Type:        state
+Stage:       flink
+Primary key: tenantId, name
+Timestamp:   -
+Row count:   ~2e7
+--- definition ---
+Schema:
+ - tenantId: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - total: DOUBLE NOT NULL
+Inputs:
+ - default_catalog.default_database._MetricsRollup
+--- physical ---
+Table MetricTotals (postgres):
+ - primary key: tenantId, name
+
+=== Metrics
+ID:          default_catalog.default_database.Metrics
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   event_time
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - tenantId: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - val: DOUBLE NOT NULL
+ - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Metrics__base
+--- physical ---
+Table Metrics (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== _MetricsRollup
+ID:          default_catalog.default_database._MetricsRollup
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - tenantId: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - val: DOUBLE NOT NULL
+Inputs:
+ - default_catalog.default_database.Metrics
+
+>>>flink-sql-no-functions.sql
+CREATE TABLE `Metrics` (
+  `tenantId` STRING NOT NULL,
+  `name` STRING NOT NULL,
+  `val` DOUBLE NOT NULL,
+  `event_time` TIMESTAMP_LTZ(3) NOT NULL METADATA FROM 'timestamp',
+  WATERMARK FOR `event_time` AS `event_time` - INTERVAL '0.0' SECOND
+)
+WITH (
+  'connector' = 'kafka-safe',
+  'flexible-json.timestamp-format.standard' = 'ISO-8601',
+  'format' = 'flexible-json',
+  'properties.auto.offset.reset' = 'earliest',
+  'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_SERVERS}',
+  'properties.compression.type' = 'zstd',
+  'properties.group.id' = '${KAFKA_GROUP_ID}',
+  'topic' = 'Metrics'
+);
+CREATE TABLE `_MetricsCapture` (
+  `tenantId` STRING NOT NULL,
+  `name` STRING NOT NULL,
+  `val` DOUBLE NOT NULL
+)
+PARTITIONED BY (`tenantId`)
+WITH (
+  'catalog-name' = 'default_catalog',
+  'catalog-table' = '_MetricsCapture',
+  'catalog-type' = 'hadoop',
+  'commit.retry.max-wait-ms' = '5000',
+  'commit.retry.min-wait-ms' = '100',
+  'commit.retry.num-retries' = '20',
+  'connector' = 'iceberg',
+  'format-version' = '2',
+  'warehouse' = 'sqrl_iceberg_data',
+  'write.distribution-mode' = 'hash',
+  'write.upsert.enabled' = 'false'
+);
+CREATE VIEW `_MetricsRollup`
+AS
+SELECT `tenantId`, `name`, `val`
+FROM `Metrics`;
+CREATE VIEW `MetricTotals`
+AS
+SELECT `tenantId`, `name`, SUM(`val`) AS `total`
+FROM `Metrics`
+GROUP BY `tenantId`, `name`;
+CREATE TABLE `MetricTotals_1` (
+  `tenantId` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `total` DOUBLE NOT NULL,
+  PRIMARY KEY (`tenantId`, `name`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'MetricTotals',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `Metrics_2` (
+  `tenantId` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `val` DOUBLE NOT NULL,
+  `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'Metrics',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`MetricTotals_1`
+SELECT *
+FROM `default_catalog`.`default_database`.`MetricTotals`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`Metrics_2`
+SELECT `tenantId`, `name`, `val`, `event_time`, `hash_key`(`tenantId`, `name`, `val`, `event_time`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`Metrics`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`_MetricsCapture`
+SELECT *
+FROM `default_catalog`.`default_database`.`_MetricsRollup`
+;
+END
+>>>iceberg-duckdb-schema.sql
+CREATE TABLE IF NOT EXISTS "_MetricsCapture" ("tenantId" VARCHAR(65536) NOT NULL, "name" VARCHAR(65536) NOT NULL, "val" DOUBLE PRECISION NOT NULL)
+>>>iceberg-schema.sql
+CREATE TABLE IF NOT EXISTS "_MetricsCapture" ("tenantId" TEXT NOT NULL, "name" TEXT NOT NULL, "val" DOUBLE PRECISION NOT NULL)
+>>>kafka.json
+{
+  "topics" : [
+    {
+      "topicName" : "Metrics",
+      "tableName" : "Metrics",
+      "logicalName" : "Metrics",
+      "format" : "flexible-json",
+      "numPartitions" : 1,
+      "replicationFactor" : 3,
+      "type" : "MUTATION",
+      "messageKeys" : [ ],
+      "messageSchema" : "",
+      "config" : { }
+    }
+  ],
+  "testRunnerTopics" : [ ]
+}
+>>>postgres-schema.sql
+CREATE TABLE IF NOT EXISTS "MetricTotals" ("tenantId" TEXT NOT NULL, "name" TEXT NOT NULL, "total" DOUBLE PRECISION NOT NULL, PRIMARY KEY ("tenantId","name"));
+CREATE TABLE IF NOT EXISTS "Metrics" ("tenantId" TEXT NOT NULL, "name" TEXT NOT NULL, "val" DOUBLE PRECISION NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"))
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "MetricTotals",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"MetricTotals\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Metrics",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"tenantId\", \"name\", \"val\", \"event_time\"\nFROM \"Metrics\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        }
+      ],
+      "mutations" : [
+        {
+          "type" : "kafka",
+          "fieldName" : "Metrics",
+          "returnList" : false,
+          "topic" : "Metrics",
+          "keyColumns" : [ ],
+          "computedColumns" : {
+            "event_time" : {
+              "metadataType" : "TIMESTAMP",
+              "name" : "",
+              "required" : true
+            }
+          },
+          "transactional" : false,
+          "sinkConfig" : { }
+        }
+      ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetMetricTotals",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query MetricTotals($limit: Int = 10, $offset: Int = 0) {\nMetricTotals(limit: $limit, offset: $offset) {\ntenantId\nname\ntotal\n}\n\n}",
+            "queryName" : "MetricTotals",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/MetricTotals{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "tenantId" : {
+                  "type" : "string"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "total" : {
+                  "type" : "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetMetrics",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Metrics($limit: Int = 10, $offset: Int = 0) {\nMetrics(limit: $limit, offset: $offset) {\ntenantId\nname\nval\nevent_time\n}\n\n}",
+            "queryName" : "Metrics",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Metrics{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "tenantId" : {
+                  "type" : "string"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "val" : {
+                  "type" : "number"
+                },
+                "event_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "AddMetrics",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "val" : {
+                  "type" : "number"
+                },
+                "tenantId" : {
+                  "type" : "string"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "tenantId",
+                "name",
+                "val"
+              ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "mutation Metrics($tenantId: String!, $name: String!, $val: Float!) {\nMetrics(event: { tenantId: $tenantId, name: $name, val: $val }) {\ntenantId\nname\nval\nevent_time\n}\n\n}",
+            "queryName" : "Metrics",
+            "operationType" : "MUTATION"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "POST",
+          "uriTemplate" : "mutations/Metrics",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "object",
+            "properties" : {
+              "tenantId" : {
+                "type" : "string"
+              },
+              "name" : {
+                "type" : "string"
+              },
+              "val" : {
+                "type" : "number"
+              },
+              "event_time" : {
+                "type" : "string",
+                "format" : "date-time"
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype MetricTotals {\n  tenantId: String!\n  name: String!\n  total: Float!\n}\n\ntype Metrics {\n  tenantId: String!\n  name: String!\n  val: Float!\n  event_time: DateTime!\n}\n\ninput MetricsInput {\n  tenantId: String!\n  name: String!\n  val: Float!\n}\n\ntype MetricsResultOutput {\n  tenantId: String!\n  name: String!\n  val: Float!\n  event_time: DateTime!\n}\n\ntype Mutation {\n  Metrics(event: MetricsInput!): MetricsResultOutput!\n}\n\ntype Query {\n  MetricTotals(limit: Int = 10, offset: Int = 0): [MetricTotals!]\n  Metrics(limit: Int = 10, offset: Int = 0): [Metrics!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+/*+engine(iceberg) */
+CREATE TABLE _MetricsCapture (
+  tenantId STRING NOT NULL,
+  name STRING NOT NULL,
+  val DOUBLE NOT NULL
+) PARTITIONED BY (tenantId) WITH ('write.upsert.enabled'='false');
+
+_MetricsRollup := SELECT tenantId, name, val FROM Metrics;
+
+EXPORT _MetricsRollup TO _MetricsCapture;
