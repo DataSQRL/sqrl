@@ -391,8 +391,21 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
           .ifPresent(
               function -> {
                 var definition = function.getDefinition();
-                definition
-                    .getTypeInference(catalogManager.getDataTypeFactory())
+                var inference = definition.getTypeInference(catalogManager.getDataTypeFactory());
+                // A function with one fixed signature, like most user-defined functions, declares
+                // its arguments, and its input type strategy is only a wildcard
+                var arguments = inference.getStaticArguments();
+                if (arguments.isPresent()) {
+                  signatures.add(
+                      arguments.get().stream()
+                          .map(
+                              argument ->
+                                  argument.getName()
+                                      + argument.getDataType().map(type -> " " + type).orElse(""))
+                          .toList());
+                  return;
+                }
+                inference
                     .getInputTypeStrategy()
                     .getExpectedSignatures(definition)
                     .forEach(

@@ -32,7 +32,6 @@ import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.errors.SchemaProblem;
 import jakarta.annotation.Nullable;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -251,6 +250,7 @@ public class GraphqlSourceLoader {
       throw new IllegalArgumentException("Failed to find file: " + file);
     }
 
-    return new ApiSource(Path.of(file), Files.readString(path));
+    // The path that was read, as for scripts, so that errors in the file can name it
+    return new ApiSource(path, Files.readString(path));
   }
 }

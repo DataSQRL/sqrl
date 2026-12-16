@@ -374,6 +374,32 @@ class GraphqlSourceLoaderTest {
   }
 
   @Test
+  void givenSchemaAndOperationInProject_whenLoad_thenTheirErrorsNameTheBuildCopiesThatWereRead()
+      throws IOException {
+    var projectDir = Files.createDirectories(tempDir.resolve("project"));
+    var schema = writeFile("project/build/api/schema.graphqls", "type Query { foo: String }");
+    var operation = writeFile("project/build/api/op.graphql", "query Foo { foo }");
+    when(scriptFiles.getApiConfigs()).thenReturn(List.of());
+    when(scriptFiles.getGraphql()).thenReturn(Optional.of("api/schema.graphqls"));
+    when(scriptFiles.getOperations()).thenReturn(List.of("api/op.graphql"));
+
+    var loader =
+        new GraphqlSourceLoader(
+            scriptFiles,
+            new WorkspacePaths(tempDir, projectDir.resolve("build"), tempDir, projectDir),
+            graphqlSchemaHandler,
+            config,
+            ExecutionGoal.COMPILE,
+            ErrorCollector.root());
+    var api = loader.load(serverPlan).apiVersions().get(0);
+
+    assertThat(errorSourcePath(api.schema())).contains(schema.toString());
+    assertThat(api.operations())
+        .extracting(GraphqlSourceLoaderTest::errorSourcePath)
+        .containsExactly(Optional.of(operation.toString()));
+  }
+
+  @Test
   void givenSchemaOutsideWorkspace_whenLoad_thenFailsNamingKeyAndValue() {
     when(scriptFiles.getApiConfigs()).thenReturn(List.of(apiConfig("../outside.graphqls")));
 
@@ -604,6 +630,14 @@ class GraphqlSourceLoaderTest {
   private GraphqlSourceLoader loader(ExecutionGoal goal, ErrorCollector errors) {
     return new GraphqlSourceLoader(
         scriptFiles, workspacePaths(), graphqlSchemaHandler, config, goal, errors);
+  }
+
+  /** The source path of an error in the file, as the schema handler and validator record it. */
+  private static Optional<String> errorSourcePath(ApiSource source) {
+    return ErrorCollector.root()
+        .withScript(source.getPath(), source.getDefinition())
+        .getLocation()
+        .getSourcePath();
   }
 
   private static List<ErrorMessage> misplacedDescriptionWarnings(ErrorCollector errors) {
