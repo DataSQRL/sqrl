@@ -47,7 +47,8 @@ class FilePreprocessingPipelineTest {
         new FilePreprocessingPipeline(
             new WorkspacePaths(tempDir, buildDir, buildDir.resolve("deploy"), projectDir),
             buildDir,
-            Set.of());
+            Set.of(),
+            new SourceFiles());
 
     pipeline.run(projectDir, ErrorCollector.root());
 
@@ -166,7 +167,8 @@ class FilePreprocessingPipelineTest {
     return new FilePreprocessingPipeline(
         new WorkspacePaths(workspaceDir, buildDir, buildDir.resolve("deploy"), projectDir),
         buildDir,
-        Set.of());
+        Set.of(),
+        new SourceFiles());
   }
 
   private static List<String> warnings(ErrorCollector errors) {
