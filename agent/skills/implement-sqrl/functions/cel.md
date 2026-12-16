@@ -129,7 +129,7 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
 
 - A rejected policy never reaches `_PolicyCur`, so the last valid policy stays in force.
 - Return `policy_error` to the user who submits the policy, for example in the API result.
-- Add a `primary_key` hint to the result table. SQRL cannot find the key after a process table function.
+- Over a `STREAM`, such as the result of a temporal join, the `cel_evaluate` result is a `STREAM`. It needs no `primary_key` hint: without one, the database export uses a hash of all columns as the key. Add a hint, such as `device, event_time`, to give the result a key with a meaning: one row for each device and event time.
 - Cast the passed-through `event_time` to `TIMESTAMP_LTZ(3)`. `cel_evaluate` appends `rowtime`, which stays the only event-time attribute.
 - Policies change rarely, so a quiet policy source can hold back the event-time temporal join. Read the idle-timeout rules in the `/configure-sqrl` skill, `flink.md`.
 - Write no `engine` hint for a table that calls `cel_evaluate` or `cel_check`. PostgreSQL cannot run these functions, so the compiler computes those tables in Flink. Add `/*+ engine(flink) */` only for a reason that the compiler cannot see, such as an index, see "Where a table runs" in [SKILL.md](../SKILL.md).
