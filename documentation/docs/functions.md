@@ -34,7 +34,7 @@ Check out the [full list of function libraries](functions-library-generated).
 
 ### Evaluating Rules with CEL
 
-The `cel` library evaluates rules that users add or change at runtime, such as access grants, approval rules or alert conditions. A rule is a [CEL](https://cel.dev) expression that returns a boolean, stored as data, for example `temp > 80 && status == "ACTIVE"`. A rule change needs no new deployment.
+The `cel` library evaluates rules that users add or change at runtime, such as access grants, approval rules, alert conditions or alert messages. A rule is a [Common Expression Language (CEL)](https://cel.dev) policy, an expression stored as data, for example `temp > 80 && status == "ACTIVE"` (returns a `BOOLEAN`) or `temp > 80 ? "too hot" : "ok"` (returns a `STRING`). A rule change needs no new deployment.
 
 The pattern has three steps: check each submitted policy, keep the policy in force at each event's time, and evaluate it against the event.
 
@@ -43,7 +43,7 @@ IMPORT stdlib.cel.*;
 
 -- 1. Check each submitted policy against the columns that cel_evaluate reads in step 3
 PolicyChecked := SELECT rule_set, policy, updated_at,
-    cel_check(policy, 'ROW<device STRING, temp INT, status STRING>') AS policy_error
+    cel_check(policy, 'ROW<device STRING NOT NULL, temp INT, status STRING, event_time TIMESTAMP_LTZ(3) NOT NULL>') AS policy_error
   FROM PolicySubmissions;
 
 -- 2. Keep the latest valid policy for each rule set, and give each reading the policy in force at its time
@@ -57,22 +57,42 @@ _ReadingsWithPolicy := SELECT r.device, r.temp, r.status, r.event_time, p.policy
 -- 3. Evaluate the policy of each reading against the same reading. A device sends many readings,
 --    so the key is the device and the event time.
 /*+ primary_key(device, event_time) */
-ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, matched, error
+ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, cel_output, cel_error
   FROM cel_evaluate(
     input   => TABLE _ReadingsWithPolicy,
     policy  => DESCRIPTOR(policy),
     on_time => DESCRIPTOR(event_time));
 ```
 
-- `cel_evaluate` makes every input column except the policy column a CEL variable of the same name and type. It appends `matched`, the result of the policy, and `error`, the reason when the policy fails to compile or to evaluate. A failed policy never stops the job.
-- `cel_check(policy, variables_type)` returns the compile error of a policy, or NULL when it is valid. List the columns of the `cel_evaluate` input in `variables_type`, without the policy column. `cel_check(policy)` checks only the CEL grammar, so it accepts a policy that reads an unknown column.
+`cel_evaluate` makes every input column except the policy column a CEL variable of the same name and type. It passes all input columns through and appends two columns:
+
+| Column | Value |
+|--------|-------|
+| `cel_output` | The result of the policy. Its type is the `output_type` argument, `BOOLEAN` by default. NULL when the policy fails or the row has no policy. |
+| `cel_error` | Why the policy failed to compile or to evaluate. NULL otherwise. A failed policy never stops the job. |
+
+A policy can also return a value other than a boolean, for example a message that explains a decision. Give the type of the result in the `output_type` argument:
+
+```sql
+/*+ primary_key(device, event_time) */
+ReadingMessage := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_time, cel_output AS message, cel_error
+  FROM cel_evaluate(
+    input       => TABLE _ReadingsWithMessagePolicy,
+    policy      => DESCRIPTOR(policy),
+    output_type => 'STRING',
+    on_time     => DESCRIPTOR(event_time));
+```
+
+With the policy `temp > 80 ? "too hot" : "ok"`, a reading with `temp = 90` gives `message = 'too hot'`. A policy whose result has another type fails to compile, and `cel_check(policy, variables_type, 'STRING')` rejects it when it is submitted.
+
+- `cel_check(policy, variables_type [, output_type])` returns the compile error of a policy, or NULL when it is valid. List the columns of the `cel_evaluate` input in `variables_type`, without the policy column. Copy each type exactly, also each `NOT NULL` marker: CEL has no nullable flag like Flink, so `INT` and `INT NOT NULL` become different CEL types. `cel_check(policy)` checks only the CEL grammar, so it accepts a policy that reads an unknown column.
 - A rejected policy never reaches `_PolicyCur`, so the last valid policy stays in force.
 - Policies change rarely, so the policy source can hold back the event-time temporal join. Set `table.exec.source.idle-timeout` for the Flink engine, so that the join advances while no new policy arrives.
 - `cel_evaluate` passes `event_time` through and also appends `rowtime`. Cast the passed-through `event_time` to `TIMESTAMP_LTZ(3)`, so that `rowtime` stays the only event-time attribute.
 - PostgreSQL cannot run `cel_evaluate` or `cel_check`, so PostgreSQL is never a choice for the tables that call them. The compiler computes those tables in Flink without an `engine` hint.
-- A query function and a test table always run in PostgreSQL, so they cannot call `cel_evaluate` or `cel_check`. Call the CEL function in a table, and read its `matched` or `policy_error` column in the query function. See [Functions in the Database](#functions-in-the-database).
+- A query function and a test table always run in PostgreSQL, so they cannot call `cel_evaluate` or `cel_check`. Call the CEL function in a table, and read its `cel_output` or `policy_error` column in the query function. See [Functions in the Database](#functions-in-the-database).
 
-See the [`cel` library reference](functions-library-generated) for the type mapping from columns to CEL variables and the NULL rules.
+See the [`cel` library reference](functions-library-generated) for the type mapping from columns to CEL variables, the supported output types and the NULL rules.
 
 ## Functions in the Database
 

@@ -1,13 +1,19 @@
 ---
 name: implement-udf
-description: Use when SQRL/SQL alone cannot implement required logic. Use to create custom scalar, aggregate, or table functions in Java.
+description: Use when SQRL/SQL, the system functions and the standard library functions (stdlib) together cannot implement required logic. Use to create custom scalar, aggregate, or table functions in Java.
 ---
 
 # Implement User Defined Function
 
 ## Implement New UDF 
 
-Only implement a UDF if the functionality cannot be implemented with existing Flink SQL or DataSQRL functions. Look up existing functions first.
+Look up the available functions before you implement a UDF:
+
+1. Read [functions.md](../implement-sqrl/functions.md) of the `implement-sqrl` skill in full.
+2. Read in detail each `functions/<name>.md` file that is related to the task.
+3. Use a Flink SQL function, a DataSQRL system function or a standard library function (`IMPORT stdlib.<library>.*`) when one does the job. A combination of them in SQL is also good.
+
+Implement a UDF only when step 3 gives no solution. The available functions keep the project code short and easy to read, and they are already tested.
 
 Follow these steps:
 - Initialize function with `/opt/agent/cmd.sh add-func -r <project-root> <function-name>` to create a scalar UDF. Append `--aggregate` to create an aggregate function. `-r` is the project root relative to `/workspace`, the same value you pass to `compile` and `test`, and not the current directory. It must stay inside `/workspace`: a root such as `../other` is rejected with `Project root must be inside the workspace`. Without `-r` the project root is `/workspace`.

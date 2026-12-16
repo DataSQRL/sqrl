@@ -14,6 +14,19 @@ scalar LocalTime
 "A 64-bit signed integer"
 scalar Long
 
+type MessagePolicyChecked {
+  rule_set: String!
+  policy: String!
+  updated_at: DateTime!
+  policy_error: String
+}
+
+type MessagePolicySubmissions {
+  rule_set: String!
+  policy: String!
+  updated_at: DateTime!
+}
+
 type PolicyChecked {
   rule_set: String!
   policy: String!
@@ -29,11 +42,23 @@ type PolicySubmissions {
 }
 
 type Query {
+  MessagePolicyChecked(limit: Int = 10, offset: Int = 0): [MessagePolicyChecked!]
+  MessagePolicySubmissions(limit: Int = 10, offset: Int = 0): [MessagePolicySubmissions!]
   PolicyChecked(limit: Int = 10, offset: Int = 0): [PolicyChecked!]
   PolicySubmissions(limit: Int = 10, offset: Int = 0): [PolicySubmissions!]
+  ReadingMessage(limit: Int = 10, offset: Int = 0): [ReadingMessage!]
   ReadingResult(limit: Int = 10, offset: Int = 0): [ReadingResult!]
   Readings(limit: Int = 10, offset: Int = 0): [Readings!]
   UncheckedReadingResult(limit: Int = 10, offset: Int = 0): [UncheckedReadingResult!]
+}
+
+type ReadingMessage {
+  device: String!
+  event_time: DateTime!
+  policy: String
+  message: String
+  cel_error: String
+  rowtime: DateTime!
 }
 
 type ReadingResult {
@@ -41,7 +66,7 @@ type ReadingResult {
   event_time: DateTime!
   policy: String
   matched: Boolean
-  error: String
+  cel_error: String
   rowtime: DateTime!
 }
 
@@ -52,7 +77,12 @@ type Readings {
   status: String
   installed_on: Date
   opens_at: String
+  location: Readings_locationOutput
   event_time: DateTime!
+}
+
+type Readings_locationOutput {
+  city: String
 }
 
 type UncheckedReadingResult {
@@ -60,7 +90,7 @@ type UncheckedReadingResult {
   event_time: DateTime!
   policy: String
   matched: Boolean
-  error: String
+  cel_error: String
   rowtime: DateTime!
 }
 
@@ -83,6 +113,43 @@ enum _RestMethodType {
 directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
 
 >>>pipeline_explain.txt
+=== MessagePolicyChecked
+ID:          default_catalog.default_database.MessagePolicyChecked
+Type:        stream
+Stage:       flink
+Primary key: rule_set, updated_at
+Timestamp:   updated_at
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+ - policy_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.MessagePolicySubmissions
+--- physical ---
+Table MessagePolicyChecked (postgres):
+ - primary key: rule_set, updated_at
+
+=== MessagePolicySubmissions
+ID:          default_catalog.default_database.MessagePolicySubmissions
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   updated_at
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.MessagePolicySubmissions__base
+--- physical ---
+Table MessagePolicySubmissions (postgres):
+ - primary key: __pk_hash (generated hash key)
+
 === PolicyChecked
 ID:          default_catalog.default_database.PolicyChecked
 Type:        stream
@@ -121,6 +188,27 @@ Inputs:
 Table PolicySubmissions (postgres):
  - primary key: __pk_hash (generated hash key)
 
+=== ReadingMessage
+ID:          default_catalog.default_database.ReadingMessage
+Type:        relation
+Stage:       flink
+Primary key: device, event_time
+Timestamp:   rowtime
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - device: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - event_time: TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - message: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - cel_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - rowtime: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database._ReadingsWithMessagePolicy
+--- physical ---
+Table ReadingMessage (postgres):
+ - primary key: device, event_time
+
 === ReadingResult
 ID:          default_catalog.default_database.ReadingResult
 Type:        relation
@@ -134,7 +222,7 @@ Schema:
  - event_time: TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL
  - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - matched: BOOLEAN
- - error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - cel_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - rowtime: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
 Inputs:
  - default_catalog.default_database._ReadingsWithAcceptedPolicy
@@ -157,9 +245,12 @@ Schema:
  - status: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - installed_on: DATE
  - opens_at: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - location: RecordType:peek_no_expand(VARCHAR(2147483647) CHARACTER SET "UTF-16LE" city)
  - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
 Inputs:
  - default_catalog.default_database.Readings__base
+Annotations:
+ - features: DENORMALIZE (feature)
 --- physical ---
 Table Readings (postgres):
  - primary key: __pk_hash (generated hash key)
@@ -177,13 +268,45 @@ Schema:
  - event_time: TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) NOT NULL
  - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - matched: BOOLEAN
- - error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - cel_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - rowtime: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
 Inputs:
  - default_catalog.default_database._ReadingsWithSubmittedPolicy
 --- physical ---
 Table UncheckedReadingResult (postgres):
  - primary key: device, event_time
+
+=== _AcceptedMessagePolicies
+ID:          default_catalog.default_database._AcceptedMessagePolicies
+Type:        stream
+Stage:       flink
+Primary key: rule_set, updated_at
+Timestamp:   updated_at
+Row count:   ~3e7
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.MessagePolicyChecked
+
+=== _AcceptedMessagePolicyCur
+ID:          default_catalog.default_database._AcceptedMessagePolicyCur
+Type:        state
+Stage:       flink
+Primary key: rule_set
+Timestamp:   updated_at
+Row count:   ~2e7
+--- definition ---
+Schema:
+ - rule_set: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - updated_at: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database._AcceptedMessagePolicies
+Annotations:
+ - mostRecentDistinct: true
 
 === _AcceptedPolicies
 ID:          default_catalog.default_database._AcceptedPolicies
@@ -231,11 +354,33 @@ Schema:
  - status: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - installed_on: DATE
  - opens_at: TIME(0)
+ - location: RecordType:peek_no_expand(VARCHAR(2147483647) CHARACTER SET "UTF-16LE" city)
  - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
  - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
 Inputs:
  - default_catalog.default_database.Readings
  - default_catalog.default_database._AcceptedPolicyCur
+
+=== _ReadingsWithMessagePolicy
+ID:          default_catalog.default_database._ReadingsWithMessagePolicy
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   event_time
+Row count:   ~9e7
+--- definition ---
+Schema:
+ - device: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - temp: INTEGER
+ - status: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - installed_on: DATE
+ - opens_at: TIME(0)
+ - location: RecordType:peek_no_expand(VARCHAR(2147483647) CHARACTER SET "UTF-16LE" city)
+ - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+ - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.Readings
+ - default_catalog.default_database._AcceptedMessagePolicyCur
 
 === _ReadingsWithSubmittedPolicy
 ID:          default_catalog.default_database._ReadingsWithSubmittedPolicy
@@ -251,6 +396,7 @@ Schema:
  - status: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - installed_on: DATE
  - opens_at: TIME(0)
+ - location: RecordType:peek_no_expand(VARCHAR(2147483647) CHARACTER SET "UTF-16LE" city)
  - event_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
  - policy: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
 Inputs:
@@ -288,6 +434,19 @@ WITH (
   'path' = '${DATA_PATH}/policy_submissions.jsonl',
   'source.monitor-interval' = '10 min'
 );
+CREATE TABLE `MessagePolicySubmissions` (
+  `rule_set` STRING NOT NULL,
+  `policy` STRING NOT NULL,
+  `updated_at` TIMESTAMP_LTZ(3) NOT NULL,
+  WATERMARK FOR `updated_at` AS `updated_at` - INTERVAL '0.001' SECOND
+)
+WITH (
+  'connector' = 'filesystem',
+  'format' = 'json',
+  'json.timestamp-format.standard' = 'ISO-8601',
+  'path' = '${DATA_PATH}/message_policy_submissions.jsonl',
+  'source.monitor-interval' = '10 min'
+);
 CREATE TABLE `Readings` (
   `device` STRING NOT NULL,
   `rule_set` STRING NOT NULL,
@@ -295,6 +454,7 @@ CREATE TABLE `Readings` (
   `status` STRING,
   `installed_on` DATE,
   `opens_at` STRING,
+  `location` ROW< `city` STRING >,
   `event_time` TIMESTAMP_LTZ(3) NOT NULL,
   WATERMARK FOR `event_time` AS `event_time` - INTERVAL '0.001' SECOND
 )
@@ -307,8 +467,12 @@ WITH (
 );
 CREATE VIEW `PolicyChecked`
 AS
-SELECT `rule_set`, `policy`, `updated_at`, `cel_check`(`policy`, 'ROW<device STRING, temp INT, status STRING, installed_on DATE, opens_at TIME(0), event_time TIMESTAMP_LTZ(3)>') AS `policy_error`, `cel_check`(`policy`) AS `grammar_error`
+SELECT `rule_set`, `policy`, `updated_at`, `cel_check`(`policy`, 'ROW<device STRING NOT NULL, temp INT, status STRING, installed_on DATE, opens_at TIME(0), location ROW<city STRING>, event_time TIMESTAMP_LTZ(3) NOT NULL>') AS `policy_error`, `cel_check`(`policy`) AS `grammar_error`
 FROM `PolicySubmissions`;
+CREATE VIEW `MessagePolicyChecked`
+AS
+SELECT `rule_set`, `policy`, `updated_at`, `cel_check`(`policy`, 'ROW<device STRING NOT NULL, temp INT, status STRING, installed_on DATE, opens_at TIME(0), location ROW<city STRING>, event_time TIMESTAMP_LTZ(3) NOT NULL>', 'STRING') AS `policy_error`
+FROM `MessagePolicySubmissions`;
 CREATE VIEW `_AcceptedPolicies`
 AS
 SELECT `rule_set`, `policy`, `updated_at`
@@ -326,25 +490,75 @@ SELECT `rule_set`, `policy`, `updated_at`
 FROM (SELECT `rule_set`, `policy`, `updated_at`, ROW_NUMBER() OVER (PARTITION BY `rule_set` ORDER BY `updated_at` DESC NULLS LAST) AS `__sqrlinternal_rownum`
   FROM `default_catalog`.`default_database`.`PolicySubmissions`) AS `t`
 WHERE `__sqrlinternal_rownum` = 1;
+CREATE VIEW `_AcceptedMessagePolicies`
+AS
+SELECT `rule_set`, `policy`, `updated_at`
+FROM `MessagePolicyChecked`
+WHERE `policy_error` IS NULL;
+CREATE VIEW `_AcceptedMessagePolicyCur`
+AS
+SELECT `rule_set`, `policy`, `updated_at`
+FROM (SELECT `rule_set`, `policy`, `updated_at`, ROW_NUMBER() OVER (PARTITION BY `rule_set` ORDER BY `updated_at` DESC NULLS LAST) AS `__sqrlinternal_rownum`
+  FROM `default_catalog`.`default_database`.`_AcceptedMessagePolicies`) AS `t`
+WHERE `__sqrlinternal_rownum` = 1;
 CREATE VIEW `_ReadingsWithAcceptedPolicy`
 AS
-SELECT `r`.`device`, `r`.`temp`, `r`.`status`, `r`.`installed_on`, CAST(`r`.`opens_at` AS TIME(0)) AS `opens_at`, `r`.`event_time`, `p`.`policy`
+SELECT `r`.`device`, `r`.`temp`, `r`.`status`, `r`.`installed_on`, CAST(`r`.`opens_at` AS TIME(0)) AS `opens_at`, `r`.`location`, `r`.`event_time`, `p`.`policy`
 FROM `Readings` AS `r`
  LEFT JOIN `_AcceptedPolicyCur` FOR SYSTEM_TIME AS OF `r`.`event_time` AS `p` ON `p`.`rule_set` = `r`.`rule_set`;
 CREATE VIEW `_ReadingsWithSubmittedPolicy`
 AS
-SELECT `r`.`device`, `r`.`temp`, `r`.`status`, `r`.`installed_on`, CAST(`r`.`opens_at` AS TIME(0)) AS `opens_at`, `r`.`event_time`, `p`.`policy`
+SELECT `r`.`device`, `r`.`temp`, `r`.`status`, `r`.`installed_on`, CAST(`r`.`opens_at` AS TIME(0)) AS `opens_at`, `r`.`location`, `r`.`event_time`, `p`.`policy`
 FROM `Readings` AS `r`
  LEFT JOIN `_SubmittedPolicyCur` FOR SYSTEM_TIME AS OF `r`.`event_time` AS `p` ON `p`.`rule_set` = `r`.`rule_set`;
+CREATE VIEW `_ReadingsWithMessagePolicy`
+AS
+SELECT `r`.`device`, `r`.`temp`, `r`.`status`, `r`.`installed_on`, CAST(`r`.`opens_at` AS TIME(0)) AS `opens_at`, `r`.`location`, `r`.`event_time`, `p`.`policy`
+FROM `Readings` AS `r`
+ LEFT JOIN `_AcceptedMessagePolicyCur` FOR SYSTEM_TIME AS OF `r`.`event_time` AS `p` ON `p`.`rule_set` = `r`.`rule_set`;
 CREATE VIEW `ReadingResult`
 AS
-SELECT `device`, CAST(`event_time` AS TIMESTAMP_LTZ(3)) AS `event_time`, `policy`, `matched`, `error`, `rowtime`
+SELECT `device`, CAST(`event_time` AS TIMESTAMP_LTZ(3)) AS `event_time`, `policy`, `cel_output` AS `matched`, `cel_error`, `rowtime`
 FROM TABLE(`cel_evaluate`(`input` => (TABLE `_ReadingsWithAcceptedPolicy`), `policy` => DESCRIPTOR(`policy`), `on_time` => DESCRIPTOR(`event_time`)));
 CREATE VIEW `UncheckedReadingResult`
 AS
-SELECT `device`, CAST(`event_time` AS TIMESTAMP_LTZ(3)) AS `event_time`, `policy`, `matched`, `error`, `rowtime`
+SELECT `device`, CAST(`event_time` AS TIMESTAMP_LTZ(3)) AS `event_time`, `policy`, `cel_output` AS `matched`, `cel_error`, `rowtime`
 FROM TABLE(`cel_evaluate`(`input` => (TABLE `_ReadingsWithSubmittedPolicy`), `policy` => DESCRIPTOR(`policy`), `on_time` => DESCRIPTOR(`event_time`)));
-CREATE TABLE `PolicyChecked_1` (
+CREATE VIEW `ReadingMessage`
+AS
+SELECT `device`, CAST(`event_time` AS TIMESTAMP_LTZ(3)) AS `event_time`, `policy`, `cel_output` AS `message`, `cel_error`, `rowtime`
+FROM TABLE(`cel_evaluate`(`input` => (TABLE `_ReadingsWithMessagePolicy`), `policy` => DESCRIPTOR(`policy`), `output_type` => 'STRING', `on_time` => DESCRIPTOR(`event_time`)));
+CREATE TABLE `MessagePolicyChecked_1` (
+  `rule_set` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `updated_at` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `policy_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`rule_set`, `updated_at`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'MessagePolicyChecked',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `MessagePolicySubmissions_2` (
+  `rule_set` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `updated_at` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'MessagePolicySubmissions',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `PolicyChecked_3` (
   `rule_set` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `updated_at` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
@@ -360,7 +574,7 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `PolicySubmissions_2` (
+CREATE TABLE `PolicySubmissions_4` (
   `rule_set` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `updated_at` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
@@ -375,12 +589,29 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `ReadingResult_3` (
+CREATE TABLE `ReadingMessage_5` (
+  `device` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `message` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `cel_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `rowtime` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  PRIMARY KEY (`device`, `event_time`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'ReadingMessage',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `ReadingResult_6` (
   `device` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
   `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `matched` BOOLEAN,
-  `error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `cel_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `rowtime` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
   PRIMARY KEY (`device`, `event_time`) NOT ENFORCED
 )
@@ -392,13 +623,14 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `Readings_4` (
+CREATE TABLE `Readings_7` (
   `device` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `rule_set` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `temp` INTEGER,
   `status` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `installed_on` DATE,
   `opens_at` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `location` RAW('com.datasqrl.flinkrunner.stdlib.json.FlinkJsonType', 'AERjb20uZGF0YXNxcmwuZmxpbmtydW5uZXIuc3RkbGliLmpzb24uRmxpbmtKc29uVHlwZVNlcmlhbGl6ZXJTbmFwc2hvdAAAAAM='),
   `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
   `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
   PRIMARY KEY (`__pk_hash`) NOT ENFORCED
@@ -411,12 +643,12 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `UncheckedReadingResult_5` (
+CREATE TABLE `UncheckedReadingResult_8` (
   `device` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
   `event_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
   `policy` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `matched` BOOLEAN,
-  `error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `cel_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `rowtime` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
   PRIMARY KEY (`device`, `event_time`) NOT ENFORCED
 )
@@ -429,27 +661,42 @@ WITH (
   'username' = '${POSTGRES_USERNAME}'
 );
 EXECUTE STATEMENT SET BEGIN
-INSERT INTO `default_catalog`.`default_database`.`PolicyChecked_1`
+INSERT INTO `default_catalog`.`default_database`.`MessagePolicyChecked_1`
+SELECT *
+FROM `default_catalog`.`default_database`.`MessagePolicyChecked`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`MessagePolicySubmissions_2`
+SELECT `rule_set`, `policy`, `updated_at`, `hash_key`(`rule_set`, `policy`, `updated_at`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`MessagePolicySubmissions`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`PolicyChecked_3`
 SELECT *
 FROM `default_catalog`.`default_database`.`PolicyChecked`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`PolicySubmissions_2`
+INSERT INTO `default_catalog`.`default_database`.`PolicySubmissions_4`
 SELECT `rule_set`, `policy`, `updated_at`, `hash_key`(`rule_set`, `policy`, `updated_at`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`PolicySubmissions`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`ReadingResult_3`
+INSERT INTO `default_catalog`.`default_database`.`ReadingMessage_5`
+SELECT *
+FROM `default_catalog`.`default_database`.`ReadingMessage`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`ReadingResult_6`
 SELECT *
 FROM `default_catalog`.`default_database`.`ReadingResult`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`Readings_4`
-SELECT `device`, `rule_set`, `temp`, `status`, `installed_on`, `opens_at`, `event_time`, `hash_key`(`device`, `rule_set`, `temp`, `status`, `installed_on`, `opens_at`, `event_time`) AS `__pk_hash`
+INSERT INTO `default_catalog`.`default_database`.`Readings_7`
+SELECT `device`, `rule_set`, `temp`, `status`, `installed_on`, `opens_at`, `to_jsonb`(`location`) AS `location`, `event_time`, `hash_key`(`device`, `rule_set`, `temp`, `status`, `installed_on`, `opens_at`, `location`, `event_time`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`Readings`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`UncheckedReadingResult_5`
+INSERT INTO `default_catalog`.`default_database`.`UncheckedReadingResult_8`
 SELECT *
 FROM `default_catalog`.`default_database`.`UncheckedReadingResult`
 ON CONFLICT DO DEDUPLICATE
@@ -461,16 +708,69 @@ END
   "testRunnerTopics" : [ ]
 }
 >>>postgres-schema.sql
+CREATE TABLE IF NOT EXISTS "MessagePolicyChecked" ("rule_set" TEXT NOT NULL, "policy" TEXT NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "policy_error" TEXT, PRIMARY KEY ("rule_set","updated_at"));
+CREATE TABLE IF NOT EXISTS "MessagePolicySubmissions" ("rule_set" TEXT NOT NULL, "policy" TEXT NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
 CREATE TABLE IF NOT EXISTS "PolicyChecked" ("rule_set" TEXT NOT NULL, "policy" TEXT NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "policy_error" TEXT, "grammar_error" TEXT, PRIMARY KEY ("rule_set","updated_at"));
 CREATE TABLE IF NOT EXISTS "PolicySubmissions" ("rule_set" TEXT NOT NULL, "policy" TEXT NOT NULL, "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
-CREATE TABLE IF NOT EXISTS "ReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device","event_time"));
-CREATE TABLE IF NOT EXISTS "Readings" ("device" TEXT NOT NULL, "rule_set" TEXT NOT NULL, "temp" INTEGER, "status" TEXT, "installed_on" DATE, "opens_at" TEXT, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
-CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device","event_time"))
+CREATE TABLE IF NOT EXISTS "ReadingMessage" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "message" TEXT, "cel_error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device","event_time"));
+CREATE TABLE IF NOT EXISTS "ReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "cel_error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device","event_time"));
+CREATE TABLE IF NOT EXISTS "Readings" ("device" TEXT NOT NULL, "rule_set" TEXT NOT NULL, "temp" INTEGER, "status" TEXT, "installed_on" DATE, "opens_at" TEXT, "location" JSONB, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
+CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "event_time" TIMESTAMP WITH TIME ZONE NOT NULL, "policy" TEXT, "matched" BOOLEAN, "cel_error" TEXT, "rowtime" TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY ("device","event_time"))
 >>>vertx.json
 {
   "models" : {
     "v1" : {
       "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "MessagePolicyChecked",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"MessagePolicyChecked\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "MessagePolicySubmissions",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"rule_set\", \"policy\", \"updated_at\"\nFROM \"MessagePolicySubmissions\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
         {
           "type" : "args",
           "parentType" : "Query",
@@ -524,6 +824,31 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
         {
           "type" : "args",
           "parentType" : "Query",
+          "fieldName" : "ReadingMessage",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"ReadingMessage\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
           "fieldName" : "ReadingResult",
           "exec" : {
             "arguments" : [
@@ -563,7 +888,7 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"device\", \"rule_set\", \"temp\", \"status\", \"installed_on\", \"opens_at\", \"event_time\"\nFROM \"Readings\"",
+              "sql" : "SELECT \"device\", \"rule_set\", \"temp\", \"status\", \"installed_on\", \"opens_at\", \"location\", \"event_time\"\nFROM \"Readings\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -600,6 +925,97 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
       "mutations" : [ ],
       "subscriptions" : [ ],
       "operations" : [
+        {
+          "function" : {
+            "name" : "GetMessagePolicyChecked",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query MessagePolicyChecked($limit: Int = 10, $offset: Int = 0) {\nMessagePolicyChecked(limit: $limit, offset: $offset) {\nrule_set\npolicy\nupdated_at\npolicy_error\n}\n\n}",
+            "queryName" : "MessagePolicyChecked",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/MessagePolicyChecked{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "rule_set" : {
+                  "type" : "string"
+                },
+                "policy" : {
+                  "type" : "string"
+                },
+                "updated_at" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                },
+                "policy_error" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetMessagePolicySubmissions",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query MessagePolicySubmissions($limit: Int = 10, $offset: Int = 0) {\nMessagePolicySubmissions(limit: $limit, offset: $offset) {\nrule_set\npolicy\nupdated_at\n}\n\n}",
+            "queryName" : "MessagePolicySubmissions",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/MessagePolicySubmissions{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "rule_set" : {
+                  "type" : "string"
+                },
+                "policy" : {
+                  "type" : "string"
+                },
+                "updated_at" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
         {
           "function" : {
             "name" : "GetPolicyChecked",
@@ -696,6 +1112,60 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
         },
         {
           "function" : {
+            "name" : "GetReadingMessage",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query ReadingMessage($limit: Int = 10, $offset: Int = 0) {\nReadingMessage(limit: $limit, offset: $offset) {\ndevice\nevent_time\npolicy\nmessage\ncel_error\nrowtime\n}\n\n}",
+            "queryName" : "ReadingMessage",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/ReadingMessage{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "device" : {
+                  "type" : "string"
+                },
+                "event_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                },
+                "policy" : {
+                  "type" : "string"
+                },
+                "message" : {
+                  "type" : "string"
+                },
+                "cel_error" : {
+                  "type" : "string"
+                },
+                "rowtime" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
             "name" : "GetReadingResult",
             "parameters" : {
               "type" : "object",
@@ -711,7 +1181,7 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
             }
           },
           "apiQuery" : {
-            "query" : "query ReadingResult($limit: Int = 10, $offset: Int = 0) {\nReadingResult(limit: $limit, offset: $offset) {\ndevice\nevent_time\npolicy\nmatched\nerror\nrowtime\n}\n\n}",
+            "query" : "query ReadingResult($limit: Int = 10, $offset: Int = 0) {\nReadingResult(limit: $limit, offset: $offset) {\ndevice\nevent_time\npolicy\nmatched\ncel_error\nrowtime\n}\n\n}",
             "queryName" : "ReadingResult",
             "operationType" : "QUERY"
           },
@@ -737,7 +1207,7 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
                 "matched" : {
                   "type" : "boolean"
                 },
-                "error" : {
+                "cel_error" : {
                   "type" : "string"
                 },
                 "rowtime" : {
@@ -765,7 +1235,7 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
             }
           },
           "apiQuery" : {
-            "query" : "query Readings($limit: Int = 10, $offset: Int = 0) {\nReadings(limit: $limit, offset: $offset) {\ndevice\nrule_set\ntemp\nstatus\ninstalled_on\nopens_at\nevent_time\n}\n\n}",
+            "query" : "query Readings($limit: Int = 10, $offset: Int = 0) {\nReadings(limit: $limit, offset: $offset) {\ndevice\nrule_set\ntemp\nstatus\ninstalled_on\nopens_at\nlocation {\ncity\n}\nevent_time\n}\n\n}",
             "queryName" : "Readings",
             "operationType" : "QUERY"
           },
@@ -797,6 +1267,14 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
                 "opens_at" : {
                   "type" : "string"
                 },
+                "location" : {
+                  "type" : "object",
+                  "properties" : {
+                    "city" : {
+                      "type" : "string"
+                    }
+                  }
+                },
                 "event_time" : {
                   "type" : "string",
                   "format" : "date-time"
@@ -822,7 +1300,7 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
             }
           },
           "apiQuery" : {
-            "query" : "query UncheckedReadingResult($limit: Int = 10, $offset: Int = 0) {\nUncheckedReadingResult(limit: $limit, offset: $offset) {\ndevice\nevent_time\npolicy\nmatched\nerror\nrowtime\n}\n\n}",
+            "query" : "query UncheckedReadingResult($limit: Int = 10, $offset: Int = 0) {\nUncheckedReadingResult(limit: $limit, offset: $offset) {\ndevice\nevent_time\npolicy\nmatched\ncel_error\nrowtime\n}\n\n}",
             "queryName" : "UncheckedReadingResult",
             "operationType" : "QUERY"
           },
@@ -848,7 +1326,7 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
                 "matched" : {
                   "type" : "boolean"
                 },
-                "error" : {
+                "cel_error" : {
                   "type" : "string"
                 },
                 "rowtime" : {
@@ -862,7 +1340,7 @@ CREATE TABLE IF NOT EXISTS "UncheckedReadingResult" ("device" TEXT NOT NULL, "ev
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype PolicyChecked {\n  rule_set: String!\n  policy: String!\n  updated_at: DateTime!\n  policy_error: String\n  grammar_error: String\n}\n\ntype PolicySubmissions {\n  rule_set: String!\n  policy: String!\n  updated_at: DateTime!\n}\n\ntype Query {\n  PolicyChecked(limit: Int = 10, offset: Int = 0): [PolicyChecked!]\n  PolicySubmissions(limit: Int = 10, offset: Int = 0): [PolicySubmissions!]\n  ReadingResult(limit: Int = 10, offset: Int = 0): [ReadingResult!]\n  Readings(limit: Int = 10, offset: Int = 0): [Readings!]\n  UncheckedReadingResult(limit: Int = 10, offset: Int = 0): [UncheckedReadingResult!]\n}\n\ntype ReadingResult {\n  device: String!\n  event_time: DateTime!\n  policy: String\n  matched: Boolean\n  error: String\n  rowtime: DateTime!\n}\n\ntype Readings {\n  device: String!\n  rule_set: String!\n  temp: Int\n  status: String\n  installed_on: Date\n  opens_at: String\n  event_time: DateTime!\n}\n\ntype UncheckedReadingResult {\n  device: String!\n  event_time: DateTime!\n  policy: String\n  matched: Boolean\n  error: String\n  rowtime: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype MessagePolicyChecked {\n  rule_set: String!\n  policy: String!\n  updated_at: DateTime!\n  policy_error: String\n}\n\ntype MessagePolicySubmissions {\n  rule_set: String!\n  policy: String!\n  updated_at: DateTime!\n}\n\ntype PolicyChecked {\n  rule_set: String!\n  policy: String!\n  updated_at: DateTime!\n  policy_error: String\n  grammar_error: String\n}\n\ntype PolicySubmissions {\n  rule_set: String!\n  policy: String!\n  updated_at: DateTime!\n}\n\ntype Query {\n  MessagePolicyChecked(limit: Int = 10, offset: Int = 0): [MessagePolicyChecked!]\n  MessagePolicySubmissions(limit: Int = 10, offset: Int = 0): [MessagePolicySubmissions!]\n  PolicyChecked(limit: Int = 10, offset: Int = 0): [PolicyChecked!]\n  PolicySubmissions(limit: Int = 10, offset: Int = 0): [PolicySubmissions!]\n  ReadingMessage(limit: Int = 10, offset: Int = 0): [ReadingMessage!]\n  ReadingResult(limit: Int = 10, offset: Int = 0): [ReadingResult!]\n  Readings(limit: Int = 10, offset: Int = 0): [Readings!]\n  UncheckedReadingResult(limit: Int = 10, offset: Int = 0): [UncheckedReadingResult!]\n}\n\ntype ReadingMessage {\n  device: String!\n  event_time: DateTime!\n  policy: String\n  message: String\n  cel_error: String\n  rowtime: DateTime!\n}\n\ntype ReadingResult {\n  device: String!\n  event_time: DateTime!\n  policy: String\n  matched: Boolean\n  cel_error: String\n  rowtime: DateTime!\n}\n\ntype Readings {\n  device: String!\n  rule_set: String!\n  temp: Int\n  status: String\n  installed_on: Date\n  opens_at: String\n  location: Readings_locationOutput\n  event_time: DateTime!\n}\n\ntype Readings_locationOutput {\n  city: String\n}\n\ntype UncheckedReadingResult {\n  device: String!\n  event_time: DateTime!\n  policy: String\n  matched: Boolean\n  cel_error: String\n  rowtime: DateTime!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

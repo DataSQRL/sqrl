@@ -1,6 +1,8 @@
 # Functions
 
 Look up available functions for data processing that cannot be accomplished with SQL alone.
+Read this file before you create a user defined function (UDF). See functions that are related to the task.
+A system function or a standard library function keeps the project code short and easy to read, and it is already tested. Use one whenever it does the job.
 DataSQRL supports the following types of Flink functions: (async) scalar functions, aggregate functions, (async) table functions, and process table functions.
 
 ## System Functions
@@ -47,8 +49,9 @@ DataSQRL provides the following libraries:
 * [math](functions/math.md): Extended math functions including cbrt, hypot, statistical distributions (binomial, exponential, normal, poisson).
 * [openai](functions/openai.md): OpenAI API integration for completions, JSON extraction, and vector embeddings for any OpenAI compatible LLM provider. Requires `OPENAI_API_KEY` environment variable.
 * [iceberg](functions/iceberg.md): Apache Iceberg table utilities for partition analysis and duplicate data management.
-* [cel](functions/cel.md): Evaluate rules stored as data (CEL policies) against each row, and check a policy before it goes into force.
+* [cel](functions/cel.md): Evaluate rules stored as data, written in the Common Expression Language (CEL), against each row, with a result of type `BOOLEAN` (default), `STRING`, a number type such as `BIGINT` or `DOUBLE`, `MAP` or `ARRAY` (set by the `output_type` argument), and check a policy before it goes into force.
 
 ## User Defined Functions
 
-If the required functionality cannot be achieved with available system or library functions, use the `/implement-udf` skill to implement a user defined function.
+Use the `/implement-udf` skill only when no system function, library function or combination of them in SQL does the job.
+Read the related `functions/<name>.md` files in detail before you decide. A library function can have optional arguments that cover more cases than its summary shows, such as `output_type` in [cel](functions/cel.md).

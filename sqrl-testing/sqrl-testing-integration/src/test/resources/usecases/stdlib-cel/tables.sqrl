@@ -1,4 +1,4 @@
--- Policies that admins submit. A policy is a CEL expression that returns a boolean.
+-- Boolean policies that admins submit. Each policy decides whether a reading is in order.
 CREATE TABLE PolicySubmissions (
   rule_set STRING NOT NULL,
   policy STRING NOT NULL,
@@ -12,7 +12,22 @@ CREATE TABLE PolicySubmissions (
   'json.timestamp-format.standard' = 'ISO-8601'
 );
 
--- Sensor readings. Each reading names the rule set whose policy checks it.
+-- Message policies that admins submit. Each policy returns a STRING that explains the state of a
+-- reading.
+CREATE TABLE MessagePolicySubmissions (
+  rule_set STRING NOT NULL,
+  policy STRING NOT NULL,
+  updated_at TIMESTAMP_LTZ(3) NOT NULL,
+  WATERMARK FOR updated_at AS updated_at - INTERVAL '0.001' SECOND
+) WITH (
+  'connector' = 'filesystem',
+  'path' = '${DATA_PATH}/message_policy_submissions.jsonl',
+  'source.monitor-interval' = '10 min',
+  'format' = 'json',
+  'json.timestamp-format.standard' = 'ISO-8601'
+);
+
+-- Sensor readings. Each reading names the rule set whose policies check it.
 CREATE TABLE Readings (
   device STRING NOT NULL,
   rule_set STRING NOT NULL,
@@ -20,6 +35,7 @@ CREATE TABLE Readings (
   status STRING,
   installed_on DATE,
   opens_at STRING,
+  location ROW<city STRING>,
   event_time TIMESTAMP_LTZ(3) NOT NULL,
   WATERMARK FOR event_time AS event_time - INTERVAL '0.001' SECOND
 ) WITH (
