@@ -41,6 +41,30 @@ WITH (
 Table Customer_1 (postgres):
  - primary key: customerid, lastUpdated
 
+=== FromChangelogResult
+ID:          default_catalog.default_database.FromChangelogResult
+Type:        relation
+Stage:       flink
+Primary key: customerid
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - customerid: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database._CustomerOps
+Plan:
+LogicalProject(customerid=[$0], name=[$1])
+  LogicalTableFunctionScan(invocation=[FROM_CHANGELOG(TABLE(#0), DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], rowType=[RecordType(BIGINT customerid, VARCHAR(2147483647) name)])
+    LogicalProject(customerid=[$0], name=[$1], op=[$2])
+      LogicalTableScan(table=[[default_catalog, default_database, _CustomerOps]])
+SQL:
+CREATE VIEW `FromChangelogResult` AS  SELECT * FROM FROM_CHANGELOG(input => TABLE _CustomerOps);
+--- physical ---
+Table FromChangelogResult_2 (postgres):
+ - primary key: customerid
+
 === RowSemanticEcho
 ID:          default_catalog.default_database.RowSemanticEcho
 Type:        stream
@@ -61,7 +85,7 @@ LogicalProject(echo=[$0])
 SQL:
 CREATE VIEW `RowSemanticEcho` AS  SELECT * FROM RowEchoFunction(input => TABLE Customer);
 --- physical ---
-Table RowSemanticEcho_2 (postgres):
+Table RowSemanticEcho_3 (postgres):
  - primary key: __pk_hash (generated hash key)
 
 === SetSemanticEcho
@@ -85,7 +109,7 @@ LogicalProject(customerid=[$0], echo=[$1])
 SQL:
 CREATE VIEW `SetSemanticEcho` AS  SELECT * FROM EchoFunction(input => TABLE Customer PARTITION BY customerid);
 --- physical ---
-Table SetSemanticEcho_3 (postgres):
+Table SetSemanticEcho_4 (postgres):
  - primary key: __pk_hash (generated hash key)
 
 === StateInputEcho
@@ -108,7 +132,7 @@ LogicalProject(echo=[$0])
 SQL:
 CREATE VIEW `StateInputEcho` AS  SELECT * FROM RowEchoFunction(input => TABLE _CustomerCur);
 --- physical ---
-Table StateInputEcho_4 (postgres):
+Table StateInputEcho_5 (postgres):
  - primary key: __pk_hash (generated hash key)
 
 === _CustomerCur
@@ -142,6 +166,28 @@ SELECT `customerid`, `email`, `name`, `lastUpdated`, `timestamp`
 FROM (SELECT `customerid`, `email`, `name`, `lastUpdated`, `timestamp`, ROW_NUMBER() OVER (PARTITION BY `customerid` ORDER BY `timestamp` DESC NULLS LAST) AS `__sqrlinternal_rownum`
   FROM `default_catalog`.`default_database`.`Customer`) AS `t`
 WHERE `__sqrlinternal_rownum` = 1
+=== _CustomerOps
+ID:          default_catalog.default_database._CustomerOps
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - customerid: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - op: CHAR(6) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database.Customer
+Annotations:
+ - stream-root: Customer
+Plan:
+LogicalProject(customerid=[$0], name=[$2], op=['INSERT'])
+  LogicalTableScan(table=[[default_catalog, default_database, Customer]])
+SQL:
+CREATE VIEW `_CustomerOps` AS  SELECT customerid, name, 'INSERT' AS op FROM Customer;
+
 >>>flink-sql-no-functions.sql
 CREATE TABLE `Customer` (
   `customerid` BIGINT NOT NULL,
@@ -176,6 +222,14 @@ CREATE VIEW `StateInputEcho`
 AS
 SELECT *
 FROM TABLE(`RowEchoFunction`(`input` => (TABLE `_CustomerCur`)));
+CREATE VIEW `_CustomerOps`
+AS
+SELECT `customerid`, `name`, 'INSERT' AS `op`
+FROM `Customer`;
+CREATE VIEW `FromChangelogResult`
+AS
+SELECT *
+FROM TABLE(`FROM_CHANGELOG`(`input` => (TABLE `_CustomerOps`)));
 CREATE TABLE `Customer_1` (
   `customerid` BIGINT NOT NULL,
   `email` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
@@ -192,7 +246,20 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `RowSemanticEcho_2` (
+CREATE TABLE `FromChangelogResult_2` (
+  `customerid` BIGINT NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  PRIMARY KEY (`customerid`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'FromChangelogResult_2',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `RowSemanticEcho_3` (
   `echo` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
   PRIMARY KEY (`__pk_hash`) NOT ENFORCED
@@ -201,11 +268,11 @@ WITH (
   'connector' = 'jdbc-sqrl',
   'driver' = 'org.postgresql.Driver',
   'password' = '${POSTGRES_PASSWORD}',
-  'table-name' = 'RowSemanticEcho_2',
+  'table-name' = 'RowSemanticEcho_3',
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `SetSemanticEcho_3` (
+CREATE TABLE `SetSemanticEcho_4` (
   `customerid` BIGINT NOT NULL,
   `echo` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
@@ -215,11 +282,11 @@ WITH (
   'connector' = 'jdbc-sqrl',
   'driver' = 'org.postgresql.Driver',
   'password' = '${POSTGRES_PASSWORD}',
-  'table-name' = 'SetSemanticEcho_3',
+  'table-name' = 'SetSemanticEcho_4',
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `StateInputEcho_4` (
+CREATE TABLE `StateInputEcho_5` (
   `echo` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
   PRIMARY KEY (`__pk_hash`) NOT ENFORCED
@@ -228,7 +295,7 @@ WITH (
   'connector' = 'jdbc-sqrl',
   'driver' = 'org.postgresql.Driver',
   'password' = '${POSTGRES_PASSWORD}',
-  'table-name' = 'StateInputEcho_4',
+  'table-name' = 'StateInputEcho_5',
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
@@ -237,17 +304,22 @@ INSERT INTO `default_catalog`.`default_database`.`Customer_1`
 SELECT *
 FROM `default_catalog`.`default_database`.`Customer`
 ;
-INSERT INTO `default_catalog`.`default_database`.`RowSemanticEcho_2`
+INSERT INTO `default_catalog`.`default_database`.`FromChangelogResult_2`
+SELECT *
+FROM `default_catalog`.`default_database`.`FromChangelogResult`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`RowSemanticEcho_3`
 SELECT `echo`, `hash_key`(`echo`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`RowSemanticEcho`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`SetSemanticEcho_3`
+INSERT INTO `default_catalog`.`default_database`.`SetSemanticEcho_4`
 SELECT `customerid`, `echo`, `hash_key`(`customerid`, `echo`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`SetSemanticEcho`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`StateInputEcho_4`
+INSERT INTO `default_catalog`.`default_database`.`StateInputEcho_5`
 SELECT `echo`, `hash_key`(`echo`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`StateInputEcho`
 ON CONFLICT DO DEDUPLICATE
@@ -304,9 +376,35 @@ END
       "role" : "MATERIALIZATION"
     },
     {
-      "name" : "RowSemanticEcho_2",
+      "name" : "FromChangelogResult_2",
       "type" : "TABLE",
-      "sql" : "CREATE TABLE IF NOT EXISTS \"RowSemanticEcho_2\" (\"echo\" TEXT, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"FromChangelogResult_2\" (\"customerid\" BIGINT NOT NULL, \"name\" TEXT NOT NULL, PRIMARY KEY (\"customerid\"))",
+      "fields" : [
+        {
+          "name" : "customerid",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        }
+      ],
+      "primaryKey" : [
+        "customerid"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "FromChangelogResult",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "RowSemanticEcho_3",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"RowSemanticEcho_3\" (\"echo\" TEXT, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
       "fields" : [
         {
           "name" : "echo",
@@ -330,9 +428,9 @@ END
       "role" : "MATERIALIZATION"
     },
     {
-      "name" : "SetSemanticEcho_3",
+      "name" : "SetSemanticEcho_4",
       "type" : "TABLE",
-      "sql" : "CREATE TABLE IF NOT EXISTS \"SetSemanticEcho_3\" (\"customerid\" BIGINT NOT NULL, \"echo\" TEXT, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"SetSemanticEcho_4\" (\"customerid\" BIGINT NOT NULL, \"echo\" TEXT, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
       "fields" : [
         {
           "name" : "customerid",
@@ -361,9 +459,9 @@ END
       "role" : "MATERIALIZATION"
     },
     {
-      "name" : "StateInputEcho_4",
+      "name" : "StateInputEcho_5",
       "type" : "TABLE",
-      "sql" : "CREATE TABLE IF NOT EXISTS \"StateInputEcho_4\" (\"echo\" TEXT, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"StateInputEcho_5\" (\"echo\" TEXT, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
       "fields" : [
         {
           "name" : "echo",
@@ -422,9 +520,29 @@ END
       ]
     },
     {
+      "name" : "FromChangelogResult",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"FromChangelogResult\"(\"customerid\", \"name\") AS SELECT *\nFROM \"FromChangelogResult_2\"",
+      "fields" : [
+        {
+          "name" : "customerid",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "FromChangelogResult_2"
+      ]
+    },
+    {
       "name" : "RowSemanticEcho",
       "type" : "VIEW",
-      "sql" : "CREATE OR REPLACE VIEW \"RowSemanticEcho\"(\"echo\") AS SELECT \"echo\"\nFROM \"RowSemanticEcho_2\"",
+      "sql" : "CREATE OR REPLACE VIEW \"RowSemanticEcho\"(\"echo\") AS SELECT \"echo\"\nFROM \"RowSemanticEcho_3\"",
       "fields" : [
         {
           "name" : "echo",
@@ -433,13 +551,13 @@ END
         }
       ],
       "referencedTables" : [
-        "RowSemanticEcho_2"
+        "RowSemanticEcho_3"
       ]
     },
     {
       "name" : "SetSemanticEcho",
       "type" : "VIEW",
-      "sql" : "CREATE OR REPLACE VIEW \"SetSemanticEcho\"(\"customerid\", \"echo\") AS SELECT \"customerid\", \"echo\"\nFROM \"SetSemanticEcho_3\"",
+      "sql" : "CREATE OR REPLACE VIEW \"SetSemanticEcho\"(\"customerid\", \"echo\") AS SELECT \"customerid\", \"echo\"\nFROM \"SetSemanticEcho_4\"",
       "fields" : [
         {
           "name" : "customerid",
@@ -453,13 +571,13 @@ END
         }
       ],
       "referencedTables" : [
-        "SetSemanticEcho_3"
+        "SetSemanticEcho_4"
       ]
     },
     {
       "name" : "StateInputEcho",
       "type" : "VIEW",
-      "sql" : "CREATE OR REPLACE VIEW \"StateInputEcho\"(\"echo\") AS SELECT \"echo\"\nFROM \"StateInputEcho_4\"",
+      "sql" : "CREATE OR REPLACE VIEW \"StateInputEcho\"(\"echo\") AS SELECT \"echo\"\nFROM \"StateInputEcho_5\"",
       "fields" : [
         {
           "name" : "echo",
@@ -468,7 +586,7 @@ END
         }
       ],
       "referencedTables" : [
-        "StateInputEcho_4"
+        "StateInputEcho_5"
       ]
     }
   ],
@@ -507,6 +625,31 @@ END
         {
           "type" : "args",
           "parentType" : "Query",
+          "fieldName" : "FromChangelogResult",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"FromChangelogResult_2\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
           "fieldName" : "RowSemanticEcho",
           "exec" : {
             "arguments" : [
@@ -521,7 +664,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"echo\"\nFROM \"RowSemanticEcho_2\"",
+              "sql" : "SELECT \"echo\"\nFROM \"RowSemanticEcho_3\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -546,7 +689,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"customerid\", \"echo\"\nFROM \"SetSemanticEcho_3\"",
+              "sql" : "SELECT \"customerid\", \"echo\"\nFROM \"SetSemanticEcho_4\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -571,7 +714,7 @@ END
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"echo\"\nFROM \"StateInputEcho_4\"",
+              "sql" : "SELECT \"echo\"\nFROM \"StateInputEcho_5\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -628,6 +771,46 @@ END
                 "timestamp" : {
                   "type" : "string",
                   "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetFromChangelogResult",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query FromChangelogResult($limit: Int = 10, $offset: Int = 0) {\nFromChangelogResult(limit: $limit, offset: $offset) {\ncustomerid\nname\n}\n\n}",
+            "queryName" : "FromChangelogResult",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/FromChangelogResult{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customerid" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
                 }
               }
             }
@@ -750,7 +933,7 @@ END
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  RowSemanticEcho(limit: Int = 10, offset: Int = 0): [RowSemanticEcho!]\n  SetSemanticEcho(limit: Int = 10, offset: Int = 0): [SetSemanticEcho!]\n  StateInputEcho(limit: Int = 10, offset: Int = 0): [StateInputEcho!]\n}\n\ntype RowSemanticEcho {\n  echo: String\n}\n\ntype SetSemanticEcho {\n  customerid: Long!\n  echo: String\n}\n\ntype StateInputEcho {\n  echo: String\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type Customer {\n  customerid: Long!\n  email: String!\n  name: String!\n  lastUpdated: Long!\n  timestamp: DateTime!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\ntype FromChangelogResult {\n  customerid: Long!\n  name: String!\n}\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  Customer(limit: Int = 10, offset: Int = 0): [Customer!]\n  FromChangelogResult(limit: Int = 10, offset: Int = 0): [FromChangelogResult!]\n  RowSemanticEcho(limit: Int = 10, offset: Int = 0): [RowSemanticEcho!]\n  SetSemanticEcho(limit: Int = 10, offset: Int = 0): [SetSemanticEcho!]\n  StateInputEcho(limit: Int = 10, offset: Int = 0): [StateInputEcho!]\n}\n\ntype RowSemanticEcho {\n  echo: String\n}\n\ntype SetSemanticEcho {\n  customerid: Long!\n  echo: String\n}\n\ntype StateInputEcho {\n  echo: String\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

@@ -13,3 +13,8 @@ SetSemanticEcho := SELECT * FROM EchoFunction(input => TABLE Customer PARTITION 
 _CustomerCur := DISTINCT Customer ON customerid ORDER BY `timestamp` DESC;
 /*+ primary_key(echo) */
 StateInputEcho := SELECT * FROM RowEchoFunction(input => TABLE _CustomerCur);
+
+-- relation: a built-in function whose changelog mode strategy declares updates and deletes
+_CustomerOps := SELECT customerid, name, 'INSERT' AS op FROM Customer;
+/*+ primary_key(customerid) */
+FromChangelogResult := SELECT * FROM FROM_CHANGELOG(input => TABLE _CustomerOps);

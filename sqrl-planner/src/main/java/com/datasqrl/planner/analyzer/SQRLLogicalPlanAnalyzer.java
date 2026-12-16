@@ -95,6 +95,7 @@ import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.validate.SqlUserDefinedTableFunction;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.flink.table.catalog.ObjectIdentifier;
+import org.apache.flink.table.functions.BuiltInFunctionDefinition;
 import org.apache.flink.table.functions.ChangelogFunction;
 import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.planner.calcite.FlinkPlannerImpl;
@@ -523,7 +524,12 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
   }
 
   private static boolean isInsertOnlyRowSemanticFunction(BridgingSqlFunction function) {
-    if (function.getDefinition() instanceof ChangelogFunction) {
+    // A function can declare updating output in two ways, and Flink checks both: a user-defined
+    // ChangelogFunction, or a built-in function with a changelog mode strategy (FROM_CHANGELOG).
+    var definition = function.getDefinition();
+    if (definition instanceof ChangelogFunction
+        || (definition instanceof BuiltInFunctionDefinition builtIn
+            && builtIn.getChangelogModeStrategy().isPresent())) {
       return false;
     }
     var tableArgs =
