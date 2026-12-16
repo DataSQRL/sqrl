@@ -72,11 +72,8 @@ Choose the table of the loop from what the design needs:
 
 A mutation table has no column for the Kafka offset. Its `METADATA FROM` columns accept only `uuid`, `timestamp` and `auth.<claim>`, so `METADATA FROM 'offset'` fails the compile. Use an external `kafka-safe` table when the design needs the offset.
 
-The `timestamp` column of a mutation table holds the Kafka record timestamp. Its value depends on where the topic runs:
+The `timestamp` column of a mutation table holds the Kafka record timestamp. DataSQRL Cloud and the local `run` and `test` commands create mutation topics with `LogAppendTime`. The broker sets the timestamp when it stores the record, also for the rows that an `EXPORT` writes, so each step gets a later time than the row that it reads. A topic that existed before `run` or `test` started keeps its timestamp type. With `CreateTime`, the writer sets the timestamp, and an `EXPORT` that selects `event_time` gives the new row the time of the row that it reads.
 
-* In DataSQRL Cloud, mutation topics use `LogAppendTime`. The broker sets the timestamp when it stores the record, also for the rows that an `EXPORT` writes.
-* In the local `run` and `test` commands, the topics use the broker default, usually `CreateTime`. The writer sets the timestamp. An `EXPORT` that selects `event_time` gives the new row the time of the row that it reads.
-
-A mutation table uses the `kafka-safe` connector, so `use-source-watermark` and idle advance also work on it.
+A mutation table uses the `kafka-safe` connector, or the `upsert-kafka-safe` connector when it has a `PRIMARY KEY`. Both connectors generate source watermarks, so `use-source-watermark` works on the table of the loop. A loop runs only while records come in. To move the watermark when the table gets no records, set `scan.source-watermark.idle-advance-timeout` and, if the default of `10 s` is too small for the clock skew, `scan.source-watermark.idle-advance-safety-margin`. Put these options in the `WITH` clause of the mutation table, or in the `kafka-mutation` [connector template](connector-templates.md) for every mutation table. Idle advance needs a `LogAppendTime` topic. For all options, see the `/manage-connector` skill, `connectors/kafka-safe.md`, Source watermarks.
 
 Record this choice and its reason where the project records its design decisions.
