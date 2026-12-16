@@ -230,7 +230,7 @@ public class TitleCase extends ScalarFunction {
 
 JBang does not support provided dependencies, so DataSQRL treats the Flink artifacts that its runtime ships, such as `flink-table-common`, and the Iceberg Flink runtime, `iceberg-flink-runtime-<Flink minor>`, as provided: the deployed JAR bundles neither them nor the libraries that only they pull in. The runtime's versions of them, listed in the [compatibility table](compatibility.md), are what run. To use Iceberg classes in a UDF, declare `iceberg-flink-runtime-<Flink minor>` and not `iceberg-core` or `iceberg-api`, which the JAR would bundle. Declare every library that your UDF imports, even if Flink already depends on it, like `commons-text` above, as the Flink runtime might not provide it. The compiler warns when a UDF uses a library that it only gets through Flink.
 
-DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. A change to a [helper file](#shared-code) alone does not trigger a rebuild. Delete `jbang-udfs.jar` to force a rebuild. An [included project](configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
+DataSQRL compiles all eligible JBang scripts in the project into a deployable JAR and discovers their functions automatically. No `@AutoService` annotation or manual JAR build is required. It caches the result as `jbang-udfs.jar` in the deepest directory that contains all JBang scripts of the project and rebuilds it when a script changes, or when a newer DataSQRL version builds it differently. Delete `jbang-udfs.jar` to force a rebuild. An [included project](configuration.md#include-other-sources) with JBang scripts gets its own JAR, deployed as `jbang-udfs-<namespace>.jar`. Since each JAR bundles its own dependencies, the compiler warns when the project and its included projects outside of the project folder deploy more than one JBang JAR, as different versions of the same dependency can cause failures at runtime. The compilation fails if two projects define different JBang UDFs with the same class name, because only one of them can be loaded at runtime, so give them distinct names or packages.
 
 #### Shared Code
 
@@ -238,7 +238,7 @@ To share code between JBang UDFs, put it in a helper `.java` file next to the sc
 
 ```java
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//DEPS org.apache.flink:flink-table-common:2.3.0
+//DEPS org.apache.flink:flink-table-common:2.3.1
 //SOURCES TextUtils.java
 
 import org.apache.flink.table.functions.ScalarFunction;
@@ -271,7 +271,7 @@ The output has the partition columns, then the columns of the PTF, then the even
 
 ### Java Projects
 
-Use a standard Java project when your UDF has a more involved build, shared code, or dependencies that are better managed with Maven or Gradle. Place the built JAR in a directory within the SQRL project. The directory containing the JAR becomes the import namespace.
+Use a standard Java project when your UDF has a more involved build, or dependencies that are better managed with Maven or Gradle. Place the built JAR in a directory within the SQRL project. The directory containing the JAR becomes the import namespace.
 
 For example, this project layout imports `MyScalarFunction` from the Maven `target` directory:
 

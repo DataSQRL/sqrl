@@ -146,17 +146,18 @@ _Decisions := SELECT * FROM FirstStartReady(
 
 ## Where a Java Function Runs
 
-Only Flink can run a Java function. The database cannot. Call a scalar, aggregate or table function in a table that Flink computes, and set `/*+engine(flink) */` on that table. A PTF call always runs in Flink, so it needs no engine hint. Then select the result column in queries and `/*+test */` tables.
+Only Flink can run a Java function. The compiler computes a table that calls a UDF in Flink, so the table needs no engine hint. This applies to every UDF kind, a PTF included.
+
+A query function, a relationship and a `/*+test */` table always run in the database, so they cannot call a UDF. A UDF call in one of them stops the build with `Could not find execution stage for [...]` and `Stage [postgres] does not support capabilities: [<Function> (function)]`. For a query function or a relationship, `compile` stops. For a test table, only `test` stops, because `compile` skips test tables. Call the UDF in a table, and select the result column in the query function or test table:
 
 ```sql
-/*+engine(flink) */
 _CheckedDecisions := SELECT workflow_id, step_id = WfHash(workflow_id, 'start') AS step_id_ok
                      FROM _Decisions;
 /*+test */
 DecisionsTest := SELECT workflow_id, step_id_ok FROM _CheckedDecisions ORDER BY workflow_id;
 ```
 
-A query or test table that calls a UDF compiles, but fails at run time with `cross-database references are not implemented: default_catalog.default_database.<Function>`.
+The `/implement-sqrl` skill gives the full rule in "Where a table runs".
 
 ## Use a Jar from the User
 
