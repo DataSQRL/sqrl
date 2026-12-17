@@ -31,6 +31,8 @@ import lombok.SneakyThrows;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
+import org.reactivestreams.Subscription;
+import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Flux;
 
 class KafkaDataFetcherFactoryTest {
@@ -75,6 +77,33 @@ class KafkaDataFetcherFactoryTest {
     assertThat(firstClientRecords).containsExactly("alert");
     assertThat(secondClientRecords).containsExactly("alert");
     assertThat(sinkConsumer.listenCallCount).isEqualTo(1);
+  }
+
+  @Test
+  void givenClientWithDemandForOneRecord_whenThreeRecordsArrive_thenClientGetsAllThreeLater() {
+    var receivedRecords = new ArrayList<Object>();
+    var slowClient =
+        new BaseSubscriber<Object>() {
+          @Override
+          protected void hookOnSubscribe(Subscription subscription) {
+            request(1);
+          }
+
+          @Override
+          protected void hookOnNext(Object record) {
+            receivedRecords.add(record);
+          }
+        };
+    Flux.from(fetchPublisher()).subscribe(slowClient);
+
+    sinkConsumer.recordListener.accept("first");
+    sinkConsumer.recordListener.accept("second");
+    sinkConsumer.recordListener.accept("third");
+    assertThat(receivedRecords).containsExactly("first");
+
+    slowClient.request(2);
+
+    assertThat(receivedRecords).containsExactly("first", "second", "third");
   }
 
   @Test
