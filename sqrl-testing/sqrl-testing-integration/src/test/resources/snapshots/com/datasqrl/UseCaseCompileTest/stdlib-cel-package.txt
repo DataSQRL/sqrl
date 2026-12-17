@@ -190,7 +190,7 @@ Table PolicySubmissions (postgres):
 
 === ReadingMessage
 ID:          default_catalog.default_database.ReadingMessage
-Type:        relation
+Type:        stream
 Stage:       flink
 Primary key: device, event_time
 Timestamp:   rowtime
@@ -211,7 +211,7 @@ Table ReadingMessage (postgres):
 
 === ReadingResult
 ID:          default_catalog.default_database.ReadingResult
-Type:        relation
+Type:        stream
 Stage:       flink
 Primary key: device, event_time
 Timestamp:   rowtime
@@ -257,7 +257,7 @@ Table Readings (postgres):
 
 === UncheckedReadingResult
 ID:          default_catalog.default_database.UncheckedReadingResult
-Type:        relation
+Type:        stream
 Stage:       flink
 Primary key: device, event_time
 Timestamp:   rowtime

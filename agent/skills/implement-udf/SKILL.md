@@ -139,10 +139,13 @@ _Decisions := SELECT * FROM FirstStartReady(
                  on_time => DESCRIPTOR(log_time));
 ```
 
-- `TABLE ... PARTITION BY <key>` gives the input table and the state key. The argument needs `SET_SEMANTIC_TABLE`.
+- `TABLE ... PARTITION BY <key>` gives the input table and the state key. The argument needs set semantics (`ArgumentTrait.SET_SEMANTIC_TABLE`): the PTF reads the rows of each key as a group, and can keep state and set timers for each key.
 - `on_time => DESCRIPTOR(<time-column>)` names the event-time column. The argument needs `REQUIRE_ON_TIME` for timers.
 - The output starts with the partition column, then the PTF columns, then the time column `rowtime`. The `on_time` column (`log_time` in the example) is not in the output under its own name.
-- Add a `primary_key` hint on the output, with columns that are unique for each output row. The planner cannot infer a key for PTF output, and a table without a key cannot be stored in the database. The partition column alone is unique only when the PTF emits at most one row for each key, as in the example. Otherwise, give the PTF output a column that tells the rows of one key apart, such as the id of the input row, and add it to the key. Rows with the same key replace each other with no error. `rowtime` alone does not tell the rows apart, because two rows can have the same time.
+- The table type of the output (see "Type System" in the `implement-sqrl` skill) decides if the output needs a `primary_key` hint:
+  - **`STREAM`, no hint necessary:** the table argument has row semantics (`ArgumentTrait.ROW_SEMANTIC_TABLE`): the PTF reads one row at a time and keeps no state. The PTF only emits new rows: it does not implement `ChangelogFunction`. Each input table is a `STREAM`. Example: `eval(@ArgumentHint(ArgumentTrait.ROW_SEMANTIC_TABLE) Row input)`, called with `input => TABLE Orders`, where `Orders` is a `STREAM`. Each output row is a new event, and the database export uses a hash of all columns as the key. The database then keeps every output row, as a history. For the latest row of each key, such as each sensor, add `DISTINCT ... ON <key> ORDER BY <time> DESC` after the PTF.
+  - **`RELATION`, hint necessary:** any other PTF. Example: `FirstStartReady` above, with set semantics and `PARTITION BY workflow_id`. The planner cannot infer a key, and without the hint the compile fails with `Could not determine primary key`.
+- For a `RELATION` output, give the `primary_key` hint columns that are unique for each output row. The partition column alone is unique only when the PTF emits at most one row for each key, as in the example. Otherwise, give the PTF output a column that tells the rows of one key apart, such as the id of the input row, and add it to the key. Rows with the same key replace each other with no error. `rowtime` alone does not tell the rows apart, because two rows can have the same time.
 
 ## Where a Java Function Runs
 

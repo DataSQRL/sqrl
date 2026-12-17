@@ -267,7 +267,36 @@ Decisions := SELECT * FROM FirstStartReady(
                on_time => DESCRIPTOR(log_time));
 ```
 
-The output has the partition columns, then the columns of the PTF, then the event-time column `rowtime`. The planner cannot infer a primary key for the output, so add a `primary_key` hint with columns that are unique for each output row. The partition key alone is unique only when the PTF emits at most one row for each key. Otherwise, add a column of the PTF output that tells the rows of one key apart, such as the id of the input row. Rows with the same key replace each other in the database. `rowtime` alone does not tell the rows apart, because two rows can have the same time.
+The output has the partition columns, then the columns of the PTF, then the event-time column `rowtime`.
+
+The planner gives the output a [table type](sqrl-language#type-system), and the type decides if the output needs a `primary_key` hint:
+
+| PTF and input | Output type | `primary_key` hint |
+|---------------|-------------|--------------------|
+| The table argument has row semantics (`ArgumentTrait.ROW_SEMANTIC_TABLE`), the PTF does not implement `ChangelogFunction`, and each input table is a `STREAM` | `STREAM` | Not necessary. Each row is a new event. Without a key, the database export uses a hash of all columns as the key. The database then keeps every output row, as a history. For the latest row of each key, such as each sensor, add `DISTINCT ... ON <key> ORDER BY <time> DESC` after the PTF. |
+| Any other PTF, such as a PTF with set semantics (`ArgumentTrait.SET_SEMANTIC_TABLE`) and `PARTITION BY` | `RELATION` | Necessary. The output rows can change, and the planner cannot infer a key. Without the hint, the compile fails with `Could not determine primary key`. |
+
+A PTF with row semantics reads one row at a time and keeps no state. A PTF that does not implement `ChangelogFunction` only emits new rows. Over a `STREAM`, the output of such a PTF needs no hint:
+
+```java
+// ScoreOrder reads one row at a time and keeps no state: its table argument has row semantics
+@DataTypeHint("ROW<risk STRING>")
+public class ScoreOrder extends ProcessTableFunction<Row> {
+  public void eval(@ArgumentHint(ArgumentTrait.ROW_SEMANTIC_TABLE) Row input) {
+    Double amount = input.getFieldAs("amount");
+    collect(Row.of(amount != null && amount > 100 ? "high" : "low"));
+  }
+}
+```
+
+```sql
+IMPORT usrlib.ScoreOrder;
+
+-- Orders is a STREAM, so ScoredOrders is a STREAM
+ScoredOrders := SELECT * FROM ScoreOrder(input => TABLE Orders, on_time => DESCRIPTOR(`time`));
+```
+
+`FirstStartReady` above has set semantics and keeps state for each `workflow_id`, so its output is a `RELATION` and needs the hint. For such a PTF, use columns that are unique for each output row. The partition key alone is unique only when the PTF emits at most one row for each key. Otherwise, add a column of the PTF output that tells the rows of one key apart, such as the id of the input row. Rows with the same key replace each other in the database. `rowtime` alone does not tell the rows apart, because two rows can have the same time.
 
 ### Java Projects
 
