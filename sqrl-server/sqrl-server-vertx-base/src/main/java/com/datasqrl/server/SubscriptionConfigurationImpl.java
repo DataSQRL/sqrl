@@ -22,10 +22,13 @@ import com.datasqrl.server.kafka.KafkaDataFetcherFactory;
 import com.datasqrl.server.kafka.KafkaSinkConsumer;
 import graphql.schema.DataFetcher;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
+import io.vertx.kafka.client.common.TopicPartition;
 import io.vertx.kafka.client.consumer.KafkaConsumer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -49,22 +52,48 @@ public class SubscriptionConfigurationImpl implements SubscriptionConfiguration<
   public SubscriptionCoordsVisitor<DataFetcher<?>, ServerContext>
       createSubscriptionFetcherVisitor() {
     return (coords, context) -> {
+      var topic = coords.getTopic();
       KafkaConsumer<String, String> consumer =
           KafkaConsumer.create(vertx, config.getKafkaSubscriptionConfig().asMap());
+
+      // The consumer group is new on every start, so the consumer gets its partitions only after
+      // the broker's initial rebalance delay, and "latest" then skips every record written before.
+      // The server starts only after the starting offsets are fixed, so no client can subscribe
+      // inside that gap.
+      Promise<Void> startingOffsetsResolvedPromise = Promise.promise();
+      consumer.partitionsAssignedHandler(
+          assignedPartitions ->
+              resolveStartingOffsets(consumer, assignedPartitions)
+                  .onSuccess(v -> startingOffsetsResolvedPromise.tryComplete())
+                  .onFailure(startingOffsetsResolvedPromise::tryFail));
+
+      var dataFetcher =
+          KafkaDataFetcherFactory.create(new KafkaSinkConsumer<>(consumer), coords, context);
       var subscriptionFuture =
           consumer
-              .subscribe(coords.getTopic())
-              .onSuccess(v -> log.info("Subscribed to topic: {}", coords.getTopic()))
-              .onFailure(
-                  err -> log.error("Failed to subscribe to topic: {}", coords.getTopic(), err));
+              .subscribe(topic)
+              .compose(subscribed -> startingOffsetsResolvedPromise.future())
+              .onSuccess(v -> log.info("Subscribed to topic: {}", topic))
+              .onFailure(err -> log.error("Failed to subscribe to topic: {}", topic, err));
       subscriptionFutures.add(subscriptionFuture);
-      return KafkaDataFetcherFactory.create(new KafkaSinkConsumer<>(consumer), coords, context);
+      return dataFetcher;
     };
   }
 
   /**
-   * Returns a composite future that completes when all subscriptions have been set up successfully,
-   * or fails if any subscription fails.
+   * Asks the consumer for its position on each assigned partition. The consumer resolves the
+   * position from the "auto.offset.reset" policy, so after this call every record written later is
+   * delivered.
+   */
+  private static Future<Void> resolveStartingOffsets(
+      KafkaConsumer<String, String> consumer, Set<TopicPartition> assignedPartitions) {
+    var positionFutures = assignedPartitions.stream().map(consumer::position).toList();
+    return Future.all(positionFutures).mapEmpty();
+  }
+
+  /**
+   * Returns a composite future that completes when every subscription consumer has its partitions
+   * and its starting offsets, or fails if any subscription fails.
    *
    * @return a future that tracks all subscription setups
    */
