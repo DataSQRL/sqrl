@@ -1,18 +1,27 @@
 IMPORT ecommerceTs.customer;
+IMPORT functions.ChangelogEchoFunction;
 IMPORT functions.EchoFunction;
 IMPORT functions.RowEchoFunction;
 
--- stream: a row-semantic function that declares its table argument with an annotation, over a stream
+-- stream: a function that does not implement ChangelogFunction only inserts rows
 RowSemanticEcho := SELECT * FROM RowEchoFunction(input => TABLE Customer);
 
--- relation: a set-semantic function can keep state for each partition key
-/*+ primary_key(customerid, echo) */
+-- stream: a set-semantic function only inserts rows too, also when it keeps state for each key
 SetSemanticEcho := SELECT * FROM EchoFunction(input => TABLE Customer PARTITION BY customerid);
 
--- relation: the input is a state, so its rows can change
+-- stream: the input is a state, but the function inserts one row for each change of the input
 _CustomerCur := DISTINCT Customer ON customerid ORDER BY `timestamp` DESC;
-/*+ primary_key(echo) */
 StateInputEcho := SELECT * FROM RowEchoFunction(input => TABLE _CustomerCur);
+
+-- stream: a ChangelogFunction that declares the changelog mode of its input, over a stream
+ChangelogEchoOverStream := SELECT * FROM ChangelogEchoFunction(input => TABLE Customer);
+
+-- relation: the same ChangelogFunction over a state declares updates
+/*+ primary_key(echo) */
+ChangelogEchoOverState := SELECT * FROM ChangelogEchoFunction(input => TABLE _CustomerCur);
+
+-- stream: a built-in function without a changelog mode strategy only inserts rows
+ToChangelogResult := SELECT * FROM TO_CHANGELOG(input => TABLE _CustomerCur);
 
 -- relation: a built-in function whose changelog mode strategy declares updates and deletes
 _CustomerOps := SELECT customerid, name, 'INSERT' AS op FROM Customer;
