@@ -50,6 +50,9 @@ SQRL assigns one of the following types to tables based on the definition:
 - **STATE**: Similar to VERSIONED_STATE but without tracking the history of changes. Each record is uniquely identified by its natural primary key.
 - **LOOKUP**: Supports lookup operations using a primary key against external data systems but does not allow further processing of the data.
 - **STATIC**: For data that does not change over time, such as constants.
+- **RELATION**: The planner cannot infer the type, so it does not know if records change. A RELATION has no primary key and no timestamp. Add a `primary_key` hint to store it in a database.
+
+**Note**: `pipeline_explain.txt` shows the types in lower case, and shows VERSIONED_STATE, STATE, LOOKUP and STATIC as `state`.
 
 The table type determines what operators a table supports and how those operators are applied.
 
