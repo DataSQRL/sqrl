@@ -95,8 +95,13 @@ import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.validate.SqlUserDefinedTableFunction;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.flink.table.catalog.ObjectIdentifier;
+import org.apache.flink.table.connector.ChangelogMode;
+import org.apache.flink.table.connector.source.ScanTableSource;
 import org.apache.flink.table.functions.BuiltInFunctionDefinition;
 import org.apache.flink.table.functions.ChangelogFunction;
+import org.apache.flink.table.functions.ChangelogFunction.ChangelogContext;
+import org.apache.flink.table.functions.ChangelogModeStrategy;
+import org.apache.flink.table.functions.FunctionDefinition;
 import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.planner.calcite.FlinkPlannerImpl;
 import org.apache.flink.table.planner.calcite.FlinkRelBuilder;
@@ -104,8 +109,8 @@ import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction;
 import org.apache.flink.table.planner.functions.sql.SqlWindowTableFunction;
 import org.apache.flink.table.planner.plan.schema.TableSourceTable;
-import org.apache.flink.table.types.inference.StaticArgumentTrait;
 import org.apache.flink.table.types.logical.utils.LogicalTypeCasts;
+import org.apache.flink.types.RowKind;
 
 /**
  * Analyzes a view to produce a {@link ViewAnalysis} which includes the {@link TableAnalysis} that
@@ -460,11 +465,26 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
   public RelNode visit(TableScan tableScan) {
     var table = tableScan.getTable();
     Preconditions.checkArgument(table instanceof TableSourceTable);
-    var tablePath = ((TableSourceTable) table).contextResolvedTable().getIdentifier();
+    var scannedTable = (TableSourceTable) table;
+    var tablePath = scannedTable.contextResolvedTable().getIdentifier();
     var tableAnalysis = tableLookup.lookupSourceTable(tablePath);
     errors.checkFatal(tableAnalysis != null, "Could not find table: %s", tablePath);
     sourceTables.add(tableAnalysis);
-    return sourceTable(tableAnalysis.toRelNode(tableScan));
+    var analysis = tableAnalysis.toRelNode(tableScan);
+    if (analysis.getType() == STREAM && emitsChanges(scannedTable)) {
+      analysis = analysis.toBuilder().type(TableType.RELATION).streamRoot(Optional.empty()).build();
+    }
+    return sourceTable(analysis);
+  }
+
+  /**
+   * The connector gives the table type of a source, but the format decides if its rows change: a
+   * Kafka source with the format {@code debezium-json} reads inserts, updates and deletes. So the
+   * planner asks the source for its changelog mode, as Flink does.
+   */
+  private static boolean emitsChanges(TableSourceTable sourceTable) {
+    return sourceTable.tableSource() instanceof ScanTableSource scanSource
+        && !scanSource.getChangelogMode().containsOnly(RowKind.INSERT);
   }
 
   private RelNode sourceTable(RelNodeAnalysis tableAnalysis) {
@@ -504,10 +524,12 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
       capabilityAnalysis.analyzeFunctionCalls(List.of(call));
       // PTFs carry TABLE arguments as relational inputs that form DAG dependencies.
       var inputs = getInputAnalyses(functionScan);
+      var changelogContext =
+          new ProcessTableFunctionChangelogContext(
+              call.getOperands(), inputs.stream().map(RelNodeAnalysis::getType).toList());
       var type =
-          isInsertOnlyRowSemanticFunction(function)
-                  && !inputs.isEmpty()
-                  && inputs.stream().allMatch(in -> in.type == STREAM)
+          inferChangelogMode(function.getDefinition(), changelogContext)
+                  .containsOnly(RowKind.INSERT)
               ? STREAM
               : TableType.RELATION;
       return setProcessResult(
@@ -523,21 +545,23 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
     return setProcessResult(RelNodeAnalysis.builder().relNode(functionScan).build());
   }
 
-  private static boolean isInsertOnlyRowSemanticFunction(BridgingSqlFunction function) {
-    // A function can declare updating output in two ways, and Flink checks both: a user-defined
-    // ChangelogFunction, or a built-in function with a changelog mode strategy (FROM_CHANGELOG).
-    var definition = function.getDefinition();
-    if (definition instanceof ChangelogFunction
-        || (definition instanceof BuiltInFunctionDefinition builtIn
-            && builtIn.getChangelogModeStrategy().isPresent())) {
-      return false;
+  /**
+   * Infers the changelog mode of a process table function as Flink does in {@code
+   * FlinkChangelogModeInferenceProgram#queryPtfChangelogMode}, so that the table type agrees with
+   * the changes that Flink produces: a {@link ChangelogFunction} declares its changelog mode, a
+   * built-in function can declare it with a {@link ChangelogModeStrategy} (FROM_CHANGELOG), and any
+   * other function only inserts rows.
+   */
+  private static ChangelogMode inferChangelogMode(
+      FunctionDefinition definition, ChangelogContext changelogContext) {
+    if (definition instanceof ChangelogFunction changelogFunction) {
+      return changelogFunction.getChangelogMode(changelogContext);
     }
-    var tableArgs =
-        function.getTypeInference().getStaticArguments().orElse(List.of()).stream()
-            .filter(arg -> arg.is(StaticArgumentTrait.TABLE))
-            .toList();
-    return !tableArgs.isEmpty()
-        && tableArgs.stream().allMatch(arg -> arg.is(StaticArgumentTrait.ROW_SEMANTIC_TABLE));
+    if (definition instanceof BuiltInFunctionDefinition builtIn
+        && builtIn.getChangelogModeStrategy().isPresent()) {
+      return builtIn.getChangelogModeStrategy().get().inferChangelogMode(changelogContext);
+    }
+    return ChangelogMode.insertOnly();
   }
 
   @Override

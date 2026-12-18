@@ -1,0 +1,33 @@
+-- The format of a source decides if its rows change. The same connector gives a stream for a
+-- format that only inserts rows, and a relation for a change-log format.
+
+-- A JSON message is a new row: stream
+CREATE TABLE UserEvents (
+    user_id INT NOT NULL,
+    name STRING
+) WITH (
+    'connector' = 'kafka',
+    'topic' = 'user-events',
+    'properties.bootstrap.servers' = 'localhost:9092',
+    'properties.group.id' = 'user-events-group',
+    'scan.startup.mode' = 'earliest-offset',
+    'format' = 'json'
+);
+
+-- A Debezium JSON message is an insert, an update or a delete: relation
+CREATE TABLE UserChanges (
+    user_id INT NOT NULL,
+    name STRING,
+    PRIMARY KEY (user_id) NOT ENFORCED
+) WITH (
+    'connector' = 'kafka',
+    'topic' = 'user-changes',
+    'properties.bootstrap.servers' = 'localhost:9092',
+    'properties.group.id' = 'user-changes-group',
+    'scan.startup.mode' = 'earliest-offset',
+    'format' = 'debezium-json'
+);
+
+-- A query keeps the type of its source
+NamedUserEvents := SELECT user_id, name FROM UserEvents WHERE name IS NOT NULL;
+NamedUserChanges := SELECT user_id, name FROM UserChanges WHERE name IS NOT NULL;

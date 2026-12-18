@@ -45,7 +45,7 @@ directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName:
 >>>pipeline_explain.txt
 === AppendStream
 ID:          default_catalog.default_database.AppendStream
-Type:        relation
+Type:        stream
 Stage:       flink
 Primary key: k, v_sum
 Timestamp:   -
