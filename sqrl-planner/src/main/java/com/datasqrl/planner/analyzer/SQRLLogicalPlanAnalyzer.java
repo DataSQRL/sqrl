@@ -96,6 +96,7 @@ import org.apache.calcite.sql.validate.SqlUserDefinedTableFunction;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.connector.ChangelogMode;
+import org.apache.flink.table.connector.source.ScanTableSource;
 import org.apache.flink.table.functions.BuiltInFunctionDefinition;
 import org.apache.flink.table.functions.ChangelogFunction;
 import org.apache.flink.table.functions.ChangelogFunction.ChangelogContext;
@@ -464,11 +465,26 @@ public class SQRLLogicalPlanAnalyzer implements SqrlRelShuttle {
   public RelNode visit(TableScan tableScan) {
     var table = tableScan.getTable();
     Preconditions.checkArgument(table instanceof TableSourceTable);
-    var tablePath = ((TableSourceTable) table).contextResolvedTable().getIdentifier();
+    var scannedTable = (TableSourceTable) table;
+    var tablePath = scannedTable.contextResolvedTable().getIdentifier();
     var tableAnalysis = tableLookup.lookupSourceTable(tablePath);
     errors.checkFatal(tableAnalysis != null, "Could not find table: %s", tablePath);
     sourceTables.add(tableAnalysis);
-    return sourceTable(tableAnalysis.toRelNode(tableScan));
+    var analysis = tableAnalysis.toRelNode(tableScan);
+    if (analysis.getType() == STREAM && emitsChanges(scannedTable)) {
+      analysis = analysis.toBuilder().type(TableType.RELATION).streamRoot(Optional.empty()).build();
+    }
+    return sourceTable(analysis);
+  }
+
+  /**
+   * The connector gives the table type of a source, but the format decides if its rows change: a
+   * Kafka source with the format {@code debezium-json} reads inserts, updates and deletes. So the
+   * planner asks the source for its changelog mode, as Flink does.
+   */
+  private static boolean emitsChanges(TableSourceTable sourceTable) {
+    return sourceTable.tableSource() instanceof ScanTableSource scanSource
+        && !scanSource.getChangelogMode().containsOnly(RowKind.INSERT);
   }
 
   private RelNode sourceTable(RelNodeAnalysis tableAnalysis) {

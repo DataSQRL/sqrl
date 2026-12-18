@@ -1,0 +1,14 @@
+-- A Debezium JSON source is a relation, so a query over it needs a primary key
+CREATE TABLE UserChanges (
+    user_id INT NOT NULL,
+    name STRING
+) WITH (
+    'connector' = 'kafka',
+    'topic' = 'user-changes',
+    'properties.bootstrap.servers' = 'localhost:9092',
+    'properties.group.id' = 'user-changes-group',
+    'scan.startup.mode' = 'earliest-offset',
+    'format' = 'debezium-json'
+);
+
+NamedUserChanges := SELECT user_id, name FROM UserChanges WHERE name IS NOT NULL;
