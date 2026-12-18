@@ -1,0 +1,17 @@
+{
+  "data" : {
+    "ProductTest" : [ {
+      "id" : 1,
+      "name" : "apple",
+      "price" : 1.5
+    }, {
+      "id" : 2,
+      "name" : "pear",
+      "price" : 2.25
+    }, {
+      "id" : 3,
+      "name" : "plum",
+      "price" : 0.75
+    } ]
+  }
+}

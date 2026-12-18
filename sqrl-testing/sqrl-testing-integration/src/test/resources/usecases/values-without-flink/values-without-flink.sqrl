@@ -1,0 +1,12 @@
+-- Without Flink, DuckDB computes every table from the VALUES on each query
+Products := SELECT * FROM (VALUES (1, 'apple', 1.5), (2, 'pear', 2.25), (3, 'plum', 0.75)) AS t(id, name, price);
+
+ProductById(id INT NOT NULL) := SELECT * FROM Products WHERE id = :id;
+
+Cheap := SELECT id, name FROM Products WHERE price < 2;
+
+/*+test */
+ProductTest := SELECT * FROM Products ORDER BY id;
+
+/*+test */
+CheapTest := SELECT * FROM Cheap ORDER BY id;

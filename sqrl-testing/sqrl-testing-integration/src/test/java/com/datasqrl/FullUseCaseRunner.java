@@ -138,10 +138,16 @@ public final class FullUseCaseRunner {
     }
   }
 
-  /** Loads Flink configuration for a local mini-cluster test run. */
+  /**
+   * Loads Flink configuration for a local mini-cluster test run, which is empty for a plan without
+   * a Flink job.
+   */
   @SneakyThrows
   public static Configuration loadInternalTestFlinkConfig(Path planDir, Map<String, String> env) {
-    var flinkConfig = ConfigLoaderUtils.loadFlinkConfig(planDir);
+    var flinkConfig =
+        ConfigLoaderUtils.hasFlinkJob(planDir)
+            ? ConfigLoaderUtils.loadFlinkConfig(planDir)
+            : new Configuration();
 
     flinkConfig.set(DeploymentOptions.TARGET, "local");
     if (env.get("FLINK_RESTART_STRATEGY") != null) {

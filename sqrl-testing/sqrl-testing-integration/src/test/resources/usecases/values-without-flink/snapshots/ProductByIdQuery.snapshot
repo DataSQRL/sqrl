@@ -1,0 +1,9 @@
+{
+  "data" : {
+    "ProductById" : [ {
+      "id" : 2,
+      "name" : "pear",
+      "price" : 2.25
+    } ]
+  }
+}

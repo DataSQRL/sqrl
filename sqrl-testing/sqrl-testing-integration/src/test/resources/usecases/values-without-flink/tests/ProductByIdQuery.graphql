@@ -1,0 +1,7 @@
+query {
+  ProductById(id: 2) {
+    id
+    name
+    price
+  }
+}
