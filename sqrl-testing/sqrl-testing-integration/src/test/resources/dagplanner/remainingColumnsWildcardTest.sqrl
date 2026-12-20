@@ -1,0 +1,37 @@
+CREATE TABLE Users (
+  `userId` BIGINT NOT NULL,
+  `name` STRING NOT NULL,
+  `email` STRING NOT NULL
+) WITH (
+  'connector' = 'filesystem',
+  'format' = 'flexible-json',
+  'path' = 'file:/mock',
+  'source.monitor-interval' = '10 sec'
+);
+
+CREATE TABLE Bookings (
+  `bookingId` BIGINT NOT NULL,
+  `userId` BIGINT NOT NULL,
+  `amount` DOUBLE NOT NULL
+) WITH (
+  'connector' = 'filesystem',
+  'format' = 'flexible-json',
+  'path' = 'file:/mock',
+  'source.monitor-interval' = '10 sec'
+);
+
+/** All user columns but userId, which the booking already provides */
+UserBookings := SELECT b.userId, u.+ FROM Users u JOIN Bookings b ON u.userId = b.userId;
+
+/** Only output names count, so a column picked under another name comes back */
+RenamedUser := SELECT u.name AS username, u.+ FROM Users u;
+
+/** A later wildcard skips the columns an earlier one produced */
+BookingUsers := SELECT b.+, u.+ FROM Bookings b JOIN Users u ON u.userId = b.userId;
+
+/** A column only used in an expression is still included */
+NextUserId := SELECT u.userId + 1 AS nextId, u.+ FROM Users u;
+
+/** The wildcard inside a literal is left alone, and CTEs stay in scope */
+CteUser := WITH Named AS (SELECT userId, name FROM Users)
+           SELECT 'n.+' AS label, n.+ FROM Named n;

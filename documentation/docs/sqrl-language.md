@@ -267,6 +267,19 @@ OrderWithCustomer := SELECT o.id, c AS customer
 The `customer` field is a nested structure with the column names and types of `Customer`, which the
 API exposes as a nested object. A column of the same name takes precedence over the relation alias.
 
+### Remaining Columns Wildcard
+
+`alias.+` works like `alias.*` but selects only the columns of that relation that the `SELECT` list
+does not already produce:
+
+```sql
+UserBookings := SELECT b.userId, u.+ FROM Users u JOIN Bookings b ON u.userId = b.userId;
+```
+
+This selects every column of `Users` except `userId`, which `b.userId` already provides. Only
+output names count: with `u.name AS username`, `u.+` still selects `name`. Several wildcards in one
+`SELECT` skip the columns an earlier one produced.
+
 ### Passthrough Definitions
 
 Passthrough definitions allow you to bypass SQRL's analysis and translation, passing SQL queries directly to the underlying database engine.

@@ -318,9 +318,11 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     return new SqrlRexUtil(typeFactory);
   }
 
-  /** Parses a SQL statement and expands bare relation aliases in SELECT lists. */
+  /** Parses a SQL statement and expands bare relation aliases and {@code alias.+} in SELECTs. */
   public SqlNode parseSQL(String sqlStatement) {
-    var sqlNode = FlinkCalciteParser.parseSql(sqlStatement, tEnv);
+    var sqlNode =
+        FlinkCalciteParser.parseSql(
+            RelationAliasExpander.quoteRemainingColumnsWildcards(sqlStatement), tEnv);
 
     return relationAliasExpander.expand(sqlNode);
   }

@@ -52,6 +52,10 @@ import org.apache.calcite.sql.validate.SqlValidatorUtil;
  * in scope. A column of the same name takes precedence over the relation alias. A FROM clause that
  * does not validate on its own - a correlated or LATERAL join referencing the enclosing query - is
  * left untouched, so that the regular validation reports the error.
+ *
+ * <p>It also expands the remaining-columns wildcard {@code alias.+}: like {@code alias.*}, but
+ * without the columns whose names the SELECT list already produces. {@code SELECT b.userId, u.+
+ * FROM User u JOIN B b ...} selects every column of {@code u} except {@code userId}.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -96,10 +100,71 @@ public final class RelationAliasExpander {
     }
   }
 
+  /**
+   * Quotes the {@code +} of every {@code alias.+} outside literals and comments, so that the Flink
+   * parser reads it as the column identifier {@code alias.`+`}.
+   */
+  public static String quoteRemainingColumnsWildcards(String sql) {
+    var result = new StringBuilder(sql.length());
+    var i = 0;
+    while (i < sql.length()) {
+      var c = sql.charAt(i);
+      var end = i + 1;
+      var isIdentifier = false;
+      if (c == '\'' || c == '"' || c == '`') {
+        end = skipQuoted(sql, i);
+        isIdentifier = c == '`';
+      } else if (sql.startsWith("--", i)) {
+        end = sql.indexOf('\n', i);
+        end = end < 0 ? sql.length() : end;
+      } else if (sql.startsWith("/*", i)) {
+        end = sql.indexOf("*/", i + 2);
+        end = end < 0 ? sql.length() : end + 2;
+      } else if (Character.isLetterOrDigit(c) || c == '_' || c == '$') {
+        while (end < sql.length() && isWordPart(sql.charAt(end))) {
+          end++;
+        }
+        isIdentifier = !Character.isDigit(c);
+      }
+
+      result.append(sql, i, end);
+      if (isIdentifier && sql.startsWith(".+", end)) {
+        result.append(".`+`");
+        end += 2;
+      }
+      i = end;
+    }
+
+    return result.toString();
+  }
+
+  private static boolean isWordPart(char c) {
+    return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+  }
+
+  private static int skipQuoted(String sql, int start) {
+    var quote = sql.charAt(start);
+    var i = start + 1;
+    while (i < sql.length()) {
+      if (sql.charAt(i) == quote) {
+        if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) {
+          i += 2;
+          continue;
+        }
+        return i + 1;
+      }
+      i++;
+    }
+
+    return sql.length();
+  }
+
   private void expandSelect(SqlSelect select, Deque<SqlNodeList> visibleWithLists) {
     if (select.getFrom() == null) {
       return;
     }
+    expandRemainingColumns(select, visibleWithLists);
+
     var relationAliases = new HashSet<String>();
     collectAliases(select.getFrom(), relationAliases);
     var selectList = select.getSelectList();
@@ -129,6 +194,66 @@ public final class RelationAliasExpander {
         selectList.set(i, expandedNode);
       }
     }
+  }
+
+  /**
+   * Replaces each {@code alias.+} with the columns of that relation whose names no other output
+   * column of the SELECT list takes.
+   */
+  private void expandRemainingColumns(SqlSelect select, Deque<SqlNodeList> visibleWithLists) {
+    var selectList = select.getSelectList();
+    if (selectList.stream().noneMatch(RelationAliasExpander::isRemainingColumnsWildcard)) {
+      return;
+    }
+
+    var taken = new HashSet<String>();
+    for (var item : selectList) {
+      if (isRemainingColumnsWildcard(item)) {
+        continue;
+      }
+      if (item instanceof SqlIdentifier id && id.isStar()) {
+        var rowType = resolveType(id, select, visibleWithLists);
+        if (rowType != null) {
+          taken.addAll(rowType.getFieldNames());
+        }
+        continue;
+      }
+
+      var name = SqlValidatorUtil.alias(item);
+      if (name != null) {
+        taken.add(name);
+      }
+    }
+
+    var expanded = new SqlNodeList(selectList.getParserPosition());
+    for (var item : selectList) {
+      if (!isRemainingColumnsWildcard(item)) {
+        expanded.add(item);
+        continue;
+      }
+
+      var alias = ((SqlIdentifier) item).names.get(0);
+      var rowType =
+          resolveType(
+              new SqlIdentifier(alias, SqlParserPos.ZERO).plusStar(), select, visibleWithLists);
+      if (rowType == null) {
+        expanded.add(item);
+        continue;
+      }
+
+      for (var field : rowType.getFieldNames()) {
+        if (taken.add(field)) {
+          expanded.add(new SqlIdentifier(List.of(alias, field), item.getParserPosition()));
+        }
+      }
+    }
+    select.setSelectList(expanded);
+  }
+
+  private static boolean isRemainingColumnsWildcard(SqlNode selectItem) {
+    return selectItem instanceof SqlIdentifier id
+        && id.names.size() == 2
+        && id.names.get(1).equals("+");
   }
 
   /**

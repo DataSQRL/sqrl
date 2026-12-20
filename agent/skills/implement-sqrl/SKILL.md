@@ -433,6 +433,16 @@ The `FOR SYSTEM_TIME AS OF` clause selects the customer version valid at `o.even
 
 Read the [Stream Enrichment](guides/stream-enrichment.md) guide to choose between the whole-row alias, copied scalar columns, and a relationship.
 
+### Remaining columns wildcard
+
+`alias.+` is `alias.*` without the columns the `SELECT` list already produces. Use it on a join to avoid duplicate column names:
+```sql
+UserBookings := SELECT b.userId, u.+ FROM Users u JOIN Bookings b ON u.userId = b.userId;
+```
+
+* `u.+` skips only a column whose output name is already taken (`b.userId` above). A column picked under another name, `u.name AS username`, or used in an expression, `u.userId + 1 AS nextId`, is still included.
+* Only the prefixed form exists: a bare `+` is not a wildcard.
+
 ### Passthrough definitions
 
 Passthrough definitions allow you to bypass SQRL's analysis and translation, passing SQL queries directly to the underlying database engine.
