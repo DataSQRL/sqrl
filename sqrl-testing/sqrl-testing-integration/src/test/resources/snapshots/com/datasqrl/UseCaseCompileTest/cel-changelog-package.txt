@@ -15,6 +15,15 @@ scalar DateTime
 "A JSON scalar"
 scalar JSON
 
+type LatestTier {
+  op: String
+  customer_id: Int!
+  total: Int!
+  last_order_time: DateTime!
+  tier: String
+  cel_error: String
+}
+
 "24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`."
 scalar LocalTime
 
@@ -30,6 +39,7 @@ type Orders {
 
 type Query {
   CustomerTier(limit: Int = 10, offset: Int = 0): [CustomerTier!]
+  LatestTier(limit: Int = 10, offset: Int = 0): [LatestTier!]
   Orders(limit: Int = 10, offset: Int = 0): [Orders!]
   TierChangelog(limit: Int = 10, offset: Int = 0): [TierChangelog!]
   TierCount(limit: Int = 10, offset: Int = 0): [TierCount!]
@@ -53,6 +63,7 @@ type TierEvent {
   op: String
   customer_id: Int!
   total: Int!
+  last_order_time: DateTime!
   tier: String
   cel_error: String
 }
@@ -93,6 +104,29 @@ Inputs:
  - default_catalog.default_database.TierChangelog
 --- physical ---
 Table CustomerTier (postgres):
+ - primary key: customer_id
+
+=== LatestTier
+ID:          default_catalog.default_database.LatestTier
+Type:        state
+Stage:       flink
+Primary key: customer_id
+Timestamp:   last_order_time
+Row count:   ~2e7
+--- definition ---
+Schema:
+ - op: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - customer_id: INTEGER NOT NULL
+ - total: INTEGER NOT NULL
+ - last_order_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+ - tier: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - cel_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.TierEvent
+Annotations:
+ - mostRecentDistinct: true
+--- physical ---
+Table LatestTier (postgres):
  - primary key: customer_id
 
 === Orders
@@ -156,13 +190,14 @@ ID:          default_catalog.default_database.TierEvent
 Type:        stream
 Stage:       flink
 Primary key: -
-Timestamp:   -
+Timestamp:   last_order_time
 Row count:   ~1e8
 --- definition ---
 Schema:
  - op: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - customer_id: INTEGER NOT NULL
  - total: INTEGER NOT NULL
+ - last_order_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
  - tier: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - cel_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
 Inputs:
@@ -176,13 +211,14 @@ ID:          default_catalog.default_database._NewTotals
 Type:        stream
 Stage:       flink
 Primary key: -
-Timestamp:   -
+Timestamp:   last_order_time
 Row count:   ~1e8
 --- definition ---
 Schema:
  - op: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - customer_id: INTEGER NOT NULL
  - total: INTEGER NOT NULL
+ - last_order_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
  - policy: CHAR(60) CHARACTER SET "UTF-16LE" NOT NULL
 Inputs:
  - default_catalog.default_database._TotalsWithPolicy
@@ -192,12 +228,13 @@ ID:          default_catalog.default_database._Totals
 Type:        state
 Stage:       flink
 Primary key: customer_id
-Timestamp:   -
+Timestamp:   last_order_time
 Row count:   ~1e7
 --- definition ---
 Schema:
  - customer_id: INTEGER NOT NULL
  - total: INTEGER NOT NULL
+ - last_order_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
 Inputs:
  - default_catalog.default_database.Orders
 
@@ -206,13 +243,14 @@ ID:          default_catalog.default_database._TotalsChangelog
 Type:        stream
 Stage:       flink
 Primary key: -
-Timestamp:   -
+Timestamp:   last_order_time
 Row count:   ~1e8
 --- definition ---
 Schema:
  - op: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
  - customer_id: INTEGER NOT NULL
  - total: INTEGER NOT NULL
+ - last_order_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
  - policy: CHAR(60) CHARACTER SET "UTF-16LE" NOT NULL
 Inputs:
  - default_catalog.default_database._TotalsWithPolicy
@@ -222,12 +260,13 @@ ID:          default_catalog.default_database._TotalsWithPolicy
 Type:        state
 Stage:       flink
 Primary key: customer_id
-Timestamp:   -
+Timestamp:   last_order_time
 Row count:   ~5e7
 --- definition ---
 Schema:
  - customer_id: INTEGER NOT NULL
  - total: INTEGER NOT NULL
+ - last_order_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
  - policy: CHAR(60) CHARACTER SET "UTF-16LE" NOT NULL
 Inputs:
  - default_catalog.default_database._Totals
@@ -249,12 +288,12 @@ WITH (
 );
 CREATE VIEW `_Totals`
 AS
-SELECT `customer_id`, SUM(`amount`) AS `total`
+SELECT `customer_id`, SUM(`amount`) AS `total`, MAX(`order_time`) AS `last_order_time`
 FROM `Orders`
 GROUP BY `customer_id`;
 CREATE VIEW `_TotalsWithPolicy`
 AS
-SELECT `customer_id`, `total`, 'total >= 1000 ? "gold" : (total >= 100 ? "silver" : "basic")' AS `policy`
+SELECT `customer_id`, `total`, `last_order_time`, 'total >= 1000 ? "gold" : (total >= 100 ? "silver" : "basic")' AS `policy`
 FROM `_Totals`
 WHERE `total` > 0;
 CREATE VIEW `_NewTotals`
@@ -263,8 +302,14 @@ SELECT *
 FROM TABLE(`TO_CHANGELOG`(`input` => (TABLE `_TotalsWithPolicy`), `op_mapping` => MAP['INSERT', 'INSERT', 'UPDATE_AFTER', 'UPDATE_AFTER']));
 CREATE VIEW `TierEvent`
 AS
-SELECT `op`, `customer_id`, `total`, `cel_output` AS `tier`, `cel_error`
-FROM TABLE(`cel_evaluate`(`input` => (TABLE `_NewTotals`), `policy` => DESCRIPTOR(`policy`), `output_type` => 'STRING'));
+SELECT `op`, `customer_id`, `total`, `last_order_time`, `cel_output` AS `tier`, `cel_error`
+FROM TABLE(`cel_evaluate`(`input` => (TABLE `_NewTotals`), `policy` => DESCRIPTOR(`policy`), `output_type` => 'STRING', `on_time` => DESCRIPTOR(`last_order_time`)));
+CREATE VIEW `LatestTier`
+AS
+SELECT `op`, `customer_id`, `total`, `last_order_time`, `tier`, `cel_error`
+FROM (SELECT `op`, `customer_id`, `total`, `last_order_time`, `tier`, `cel_error`, ROW_NUMBER() OVER (PARTITION BY `customer_id` ORDER BY `last_order_time` DESC NULLS LAST) AS `__sqrlinternal_rownum`
+  FROM `default_catalog`.`default_database`.`TierEvent`) AS `t`
+WHERE `__sqrlinternal_rownum` = 1;
 CREATE VIEW `_TotalsChangelog`
 AS
 SELECT *
@@ -272,7 +317,7 @@ FROM TABLE(`TO_CHANGELOG`(`input` => (TABLE `_TotalsWithPolicy`)));
 CREATE VIEW `TierChangelog`
 AS
 SELECT `op`, `customer_id`, `total`, `cel_output` AS `tier`, `cel_error`
-FROM TABLE(`cel_evaluate`(`input` => (TABLE `_TotalsChangelog`), `policy` => DESCRIPTOR(`policy`), `output_type` => 'STRING'));
+FROM TABLE(`cel_evaluate`(`input` => (TABLE `_TotalsChangelog`), `policy` => DESCRIPTOR(`policy`), `output_type` => 'STRING', `on_time` => DESCRIPTOR(`last_order_time`)));
 CREATE VIEW `CustomerTier`
 AS
 SELECT *
@@ -297,7 +342,26 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `Orders_2` (
+CREATE TABLE `LatestTier_2` (
+  `op` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `customer_id` INTEGER NOT NULL,
+  `total` INTEGER NOT NULL,
+  `last_order_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `tier` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `cel_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`customer_id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'sink.on-conflict.action' = 'TIMESTAMP',
+  'sink.on-conflict.timestamp-column' = 'last_order_time',
+  'table-name' = 'LatestTier',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `Orders_3` (
   `order_id` INTEGER NOT NULL,
   `customer_id` INTEGER NOT NULL,
   `amount` INTEGER NOT NULL,
@@ -313,7 +377,7 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `TierChangelog_3` (
+CREATE TABLE `TierChangelog_4` (
   `op` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `customer_id` INTEGER NOT NULL,
   `total` INTEGER NOT NULL,
@@ -330,7 +394,7 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `TierCount_4` (
+CREATE TABLE `TierCount_5` (
   `tier` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `customers` BIGINT NOT NULL,
   `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
@@ -344,10 +408,11 @@ WITH (
   'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
   'username' = '${POSTGRES_USERNAME}'
 );
-CREATE TABLE `TierEvent_5` (
+CREATE TABLE `TierEvent_6` (
   `op` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `customer_id` INTEGER NOT NULL,
   `total` INTEGER NOT NULL,
+  `last_order_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
   `tier` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `cel_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
   `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
@@ -367,23 +432,28 @@ SELECT *
 FROM `default_catalog`.`default_database`.`CustomerTier`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`Orders_2`
+INSERT INTO `default_catalog`.`default_database`.`LatestTier_2`
+SELECT *
+FROM `default_catalog`.`default_database`.`TierEvent`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`Orders_3`
 SELECT `order_id`, `customer_id`, `amount`, `order_time`, `hash_key`(`order_id`, `customer_id`, `amount`, `order_time`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`Orders`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`TierChangelog_3`
+INSERT INTO `default_catalog`.`default_database`.`TierChangelog_4`
 SELECT `op`, `customer_id`, `total`, `tier`, `cel_error`, `hash_key`(`op`, `customer_id`, `total`, `tier`, `cel_error`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`TierChangelog`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`TierCount_4`
+INSERT INTO `default_catalog`.`default_database`.`TierCount_5`
 SELECT `tier`, `customers`, `hash_key`(`tier`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`TierCount`
 ON CONFLICT DO DEDUPLICATE
 ;
-INSERT INTO `default_catalog`.`default_database`.`TierEvent_5`
-SELECT `op`, `customer_id`, `total`, `tier`, `cel_error`, `hash_key`(`op`, `customer_id`, `total`, `tier`, `cel_error`) AS `__pk_hash`
+INSERT INTO `default_catalog`.`default_database`.`TierEvent_6`
+SELECT `op`, `customer_id`, `total`, `last_order_time`, `tier`, `cel_error`, `hash_key`(`op`, `customer_id`, `total`, `last_order_time`, `tier`, `cel_error`) AS `__pk_hash`
 FROM `default_catalog`.`default_database`.`TierEvent`
 ON CONFLICT DO DEDUPLICATE
 ;
@@ -395,10 +465,11 @@ END
 }
 >>>postgres-schema.sql
 CREATE TABLE IF NOT EXISTS "CustomerTier" ("customer_id" INTEGER NOT NULL, "total" INTEGER NOT NULL, "tier" TEXT, "cel_error" TEXT, PRIMARY KEY ("customer_id"));
+CREATE TABLE IF NOT EXISTS "LatestTier" ("op" TEXT, "customer_id" INTEGER NOT NULL, "total" INTEGER NOT NULL, "last_order_time" TIMESTAMP WITH TIME ZONE NOT NULL, "tier" TEXT, "cel_error" TEXT, PRIMARY KEY ("customer_id"));
 CREATE TABLE IF NOT EXISTS "Orders" ("order_id" INTEGER NOT NULL, "customer_id" INTEGER NOT NULL, "amount" INTEGER NOT NULL, "order_time" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
 CREATE TABLE IF NOT EXISTS "TierChangelog" ("op" TEXT, "customer_id" INTEGER NOT NULL, "total" INTEGER NOT NULL, "tier" TEXT, "cel_error" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
 CREATE TABLE IF NOT EXISTS "TierCount" ("tier" TEXT, "customers" BIGINT NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
-CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NULL, "total" INTEGER NOT NULL, "tier" TEXT, "cel_error" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"))
+CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NULL, "total" INTEGER NOT NULL, "last_order_time" TIMESTAMP WITH TIME ZONE NOT NULL, "tier" TEXT, "cel_error" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"))
 >>>vertx.json
 {
   "models" : {
@@ -422,6 +493,31 @@ CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NUL
             "query" : {
               "type" : "SqlQuery",
               "sql" : "SELECT *\nFROM \"CustomerTier\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "LatestTier",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"LatestTier\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -521,7 +617,7 @@ CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NUL
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"op\", \"customer_id\", \"total\", \"tier\", \"cel_error\"\nFROM \"TierEvent\"",
+              "sql" : "SELECT \"op\", \"customer_id\", \"total\", \"last_order_time\", \"tier\", \"cel_error\"\nFROM \"TierEvent\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -568,6 +664,59 @@ CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NUL
                 },
                 "total" : {
                   "type" : "integer"
+                },
+                "tier" : {
+                  "type" : "string"
+                },
+                "cel_error" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetLatestTier",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query LatestTier($limit: Int = 10, $offset: Int = 0) {\nLatestTier(limit: $limit, offset: $offset) {\nop\ncustomer_id\ntotal\nlast_order_time\ntier\ncel_error\n}\n\n}",
+            "queryName" : "LatestTier",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/LatestTier{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "op" : {
+                  "type" : "string"
+                },
+                "customer_id" : {
+                  "type" : "integer"
+                },
+                "total" : {
+                  "type" : "integer"
+                },
+                "last_order_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
                 },
                 "tier" : {
                   "type" : "string"
@@ -732,7 +881,7 @@ CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NUL
             }
           },
           "apiQuery" : {
-            "query" : "query TierEvent($limit: Int = 10, $offset: Int = 0) {\nTierEvent(limit: $limit, offset: $offset) {\nop\ncustomer_id\ntotal\ntier\ncel_error\n}\n\n}",
+            "query" : "query TierEvent($limit: Int = 10, $offset: Int = 0) {\nTierEvent(limit: $limit, offset: $offset) {\nop\ncustomer_id\ntotal\nlast_order_time\ntier\ncel_error\n}\n\n}",
             "queryName" : "TierEvent",
             "operationType" : "QUERY"
           },
@@ -754,6 +903,10 @@ CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NUL
                 "total" : {
                   "type" : "integer"
                 },
+                "last_order_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                },
                 "tier" : {
                   "type" : "string"
                 },
@@ -767,7 +920,7 @@ CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NUL
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "type CustomerTier {\n  customer_id: Int!\n  total: Int!\n  tier: String\n  cel_error: String\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Orders {\n  order_id: Int!\n  customer_id: Int!\n  amount: Int!\n  order_time: DateTime!\n}\n\ntype Query {\n  CustomerTier(limit: Int = 10, offset: Int = 0): [CustomerTier!]\n  Orders(limit: Int = 10, offset: Int = 0): [Orders!]\n  TierChangelog(limit: Int = 10, offset: Int = 0): [TierChangelog!]\n  TierCount(limit: Int = 10, offset: Int = 0): [TierCount!]\n  TierEvent(limit: Int = 10, offset: Int = 0): [TierEvent!]\n}\n\ntype TierChangelog {\n  op: String\n  customer_id: Int!\n  total: Int!\n  tier: String\n  cel_error: String\n}\n\ntype TierCount {\n  tier: String\n  customers: Long!\n}\n\ntype TierEvent {\n  op: String\n  customer_id: Int!\n  total: Int!\n  tier: String\n  cel_error: String\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "type CustomerTier {\n  customer_id: Int!\n  total: Int!\n  tier: String\n  cel_error: String\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\ntype LatestTier {\n  op: String\n  customer_id: Int!\n  total: Int!\n  last_order_time: DateTime!\n  tier: String\n  cel_error: String\n}\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Orders {\n  order_id: Int!\n  customer_id: Int!\n  amount: Int!\n  order_time: DateTime!\n}\n\ntype Query {\n  CustomerTier(limit: Int = 10, offset: Int = 0): [CustomerTier!]\n  LatestTier(limit: Int = 10, offset: Int = 0): [LatestTier!]\n  Orders(limit: Int = 10, offset: Int = 0): [Orders!]\n  TierChangelog(limit: Int = 10, offset: Int = 0): [TierChangelog!]\n  TierCount(limit: Int = 10, offset: Int = 0): [TierCount!]\n  TierEvent(limit: Int = 10, offset: Int = 0): [TierEvent!]\n}\n\ntype TierChangelog {\n  op: String\n  customer_id: Int!\n  total: Int!\n  tier: String\n  cel_error: String\n}\n\ntype TierCount {\n  tier: String\n  customers: Long!\n}\n\ntype TierEvent {\n  op: String\n  customer_id: Int!\n  total: Int!\n  last_order_time: DateTime!\n  tier: String\n  cel_error: String\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

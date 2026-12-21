@@ -143,18 +143,22 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
 StreamPhysicalProcessTableFunction doesn't support consuming update changes which is produced by node GroupAggregate(...)
 ```
 
-Put the Flink function `TO_CHANGELOG` in front. It turns each change into an inserted row, and a new column `op` holds the kind of the change: `INSERT`, `UPDATE_BEFORE` (the old row), `UPDATE_AFTER` (the new row) or `DELETE`. Then choose by the result that you need:
+Put the Flink function `TO_CHANGELOG` in front. It turns each change into an inserted row, and a new column `op` holds the kind of the change: `INSERT`, `UPDATE_BEFORE` (the old row), `UPDATE_AFTER` (the new row) or `DELETE`.
 
-| Result | Pattern | Table type |
-|--------|---------|------------|
-| One event for each new value, such as an alert or a decision log | `TO_CHANGELOG` with an `op_mapping`, then `cel_evaluate` | `STREAM` |
-| The current policy result of each row, such as the tier of each customer | `TO_CHANGELOG`, then `cel_evaluate`, then `FROM_CHANGELOG` | `RELATION` |
+The result of `cel_evaluate` is then a stream. In many cases you can use this stream as it is. Converting it back to a table that changes is optional. Choose by the result that you need:
 
-Example: each order updates the total of its customer, and the CEL policy gives the customer a tier, `gold` or `basic`. Both patterns start from this table, which changes and has a policy column:
+| Result | After `cel_evaluate` | Table type |
+|--------|----------------------|------------|
+| One event for each new value, such as an alert or a decision log | Nothing, use the stream | `STREAM` |
+| The latest policy result of each key, when deletes do not matter | `DISTINCT ... ON` | `STATE` |
+| The current policy result of each key, without the deleted rows | `FROM_CHANGELOG` | `RELATION` |
+
+Example: each order updates the total of its customer, and the CEL policy gives the customer a tier, `gold` or `basic`. All three results start from this table, which changes and has a policy column:
 
 ```sql
-_Totals := SELECT customer_id, SUM(amount) AS total FROM Orders GROUP BY customer_id;
-_TotalsWithPolicy := SELECT customer_id, total,
+_Totals := SELECT customer_id, SUM(amount) AS total, MAX(order_time) AS last_order_time
+  FROM Orders GROUP BY customer_id;
+_TotalsWithPolicy := SELECT customer_id, total, last_order_time,
     'total >= 1000 ? "gold" : "basic"' AS policy
   FROM _Totals;
 ```
@@ -165,24 +169,35 @@ _TotalsWithPolicy := SELECT customer_id, total,
 _NewTotals := SELECT * FROM TO_CHANGELOG(
     input      => TABLE _TotalsWithPolicy,
     op_mapping => MAP['INSERT', 'INSERT', 'UPDATE_AFTER', 'UPDATE_AFTER']);
-TierEvent := SELECT customer_id, total, cel_output AS tier, cel_error
-  FROM cel_evaluate(input => TABLE _NewTotals, policy => DESCRIPTOR(policy), output_type => 'STRING');
+TierEvent := SELECT customer_id, total, last_order_time, cel_output AS tier, cel_error
+  FROM cel_evaluate(input => TABLE _NewTotals, policy => DESCRIPTOR(policy), output_type => 'STRING',
+                    on_time => DESCRIPTOR(last_order_time));
 ```
 
-**Current table.** Keep every kind of change, and pass `op` on to `FROM_CHANGELOG`, which turns the rows back into a table that changes:
+**Latest result.** Start from the events, and keep the newest row of each key. A key never disappears: when its row leaves the source table, the key keeps its last result:
+
+```sql
+LatestTier := DISTINCT TierEvent ON customer_id ORDER BY last_order_time DESC;
+```
+
+**Current table.** `FROM_CHANGELOG` also applies the deletes, so a deleted key disappears from the result. It is useful when you need only the rows that are in the source table now. Keep every kind of change, and pass `op` on to `FROM_CHANGELOG`, which turns the rows back into a table that changes:
 
 ```sql
 _TotalsChangelog := SELECT * FROM TO_CHANGELOG(input => TABLE _TotalsWithPolicy);
 _TierChangelog := SELECT op, customer_id, total, cel_output AS tier, cel_error
-  FROM cel_evaluate(input => TABLE _TotalsChangelog, policy => DESCRIPTOR(policy), output_type => 'STRING');
+  FROM cel_evaluate(input => TABLE _TotalsChangelog, policy => DESCRIPTOR(policy), output_type => 'STRING',
+                    on_time => DESCRIPTOR(last_order_time));
 /*+ primary_key(customer_id) */
 CustomerTier := SELECT * FROM FROM_CHANGELOG(input => TABLE _TierChangelog);
 ```
 
 - Call `cel_evaluate` directly on a `STREAM`. It is insert-only already.
+- `on_time` is necessary only when the input of `cel_evaluate` has an event-time column, because `cel_evaluate` then fails to compile without it. `TO_CHANGELOG` keeps the event-time column without `on_time`, and Flink rejects `on_time` there when the input table changes. The maximum of an event-time column is also an event-time column, such as `last_order_time` in the example.
+- `on_time` adds a second event-time column, `rowtime`. A table with two event-time columns fails to compile, so select only one of them, or cast the other one to a regular timestamp.
+- For `DISTINCT ... ON`, an event-time column that never decreases for a key gives the newest row, such as `last_order_time` in the example. For two rows with the same event time, `DISTINCT` keeps the later one. With a regular timestamp it keeps the first one, and with a value that can decrease, such as a total, it can keep an old row.
 - Keep `UPDATE_BEFORE` in front of `FROM_CHANGELOG`. An `op_mapping` with `UPDATE_AFTER` and without `UPDATE_BEFORE` fails to compile with `Invalid input arguments`.
 - Add a `primary_key` hint to the `FROM_CHANGELOG` result with the key of the original table. A database export without it fails with `Could not determine primary key`.
-- Use the current-table pattern when rows can leave the table. A row that a `WHERE` filter removes can give only an `UPDATE_BEFORE` row and no `DELETE` row, so a filter on `op = 'DELETE'` misses it.
+- To see that a row left the table, the current-table pattern is safer than a filter on `op`. A row that a `WHERE` filter removes can give only an `UPDATE_BEFORE` row and no `DELETE` row, so a filter on `op = 'DELETE'` misses it.
 
 ## Policy variables
 
