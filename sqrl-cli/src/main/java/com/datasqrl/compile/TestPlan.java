@@ -16,11 +16,14 @@
 package com.datasqrl.compile;
 
 import com.datasqrl.engine.database.relational.JdbcStatement;
+import com.datasqrl.planner.coverage.CoverageCondition;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import java.util.Map;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.With;
 
 @AllArgsConstructor
 @NoArgsConstructor
@@ -31,6 +34,10 @@ public class TestPlan {
   List<GraphqlQuery> queries;
   List<GraphqlQuery> mutations;
   List<GraphqlQuery> subscriptions;
+
+  @With
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  List<CoverageCondition> coverage;
 
   @AllArgsConstructor
   @NoArgsConstructor

@@ -109,7 +109,8 @@ public class TestPlanner {
         List.copyOf(jdbcViews),
         List.copyOf(queries),
         List.copyOf(mutations),
-        List.copyOf(subscriptions));
+        List.copyOf(subscriptions),
+        null);
   }
 
   private boolean shouldSnapshot(String name) {

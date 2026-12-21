@@ -527,3 +527,32 @@ Authorization: Bearer XYZ
 ```
 
 By default, tests use the inferred schema, even when a custom schema is configured. Set `test-runner.use-inferred-schema` to `false` in [`package.json`](configuration) to test against the configured schema instead.
+
+#### Test Coverage
+
+Set `test-runner.coverage` to `true` to measure which conditions in the SQRL scripts the test data exercises. The compiler splits the `WHERE` and `HAVING` clauses of each table and function definition at `AND` and `OR`, and also takes the `ON` condition of each join and the `WHEN` conditions of each `CASE`. For each of these conditions, the Flink job of the test counts the input rows that make it true and those that make it false:
+
+| Condition | True branch                                       | False branch                            |
+|-----------|---------------------------------------------------|-----------------------------------------|
+| `WHERE`   | rows of the `FROM` clause that match              | rows that don't match                   |
+| `CASE`    | rows that the `WHERE` clause keeps and that match | rows that it keeps and that don't match |
+| `ON`      | joined rows                                       | rows of the left side without a match   |
+| `HAVING`  | groups that match                                 | groups that don't match                 |
+
+A row that the pipeline retracts, for example when a join finds a match later, no longer counts. Conditions on function parameters are left out, since only a query sets their value. A condition that Flink can't evaluate outside of its query, for example one on a temporal join, is listed as not measured.
+
+A branch is covered when at least one row takes it and a test reads its rows: the snapshot of a GraphQL test query or subscription, or of a `/*+test*/` table, reads the definition of the condition or a definition downstream of it. A `WHERE` or `HAVING` condition removes the rows of its false branch, and a join drops the left rows without a match, so their false branch also needs a test that reads an input of the definition without going through the definition. A line is covered when all branches of its conditions are covered.
+
+The test command prints the line and branch coverage, the conditions with a branch that no row took, and those with a branch that rows took but no test reads. It writes the report in the LCOV format to `build/coverage/lcov.info`, which editors and Codecov display, where a branch that no test reads has a count of 0, and with the counts and tests of each branch to `build/coverage/coverage.json`. The file paths in the report are relative to the project root.
+
+```text
+Lines:    1/4 (25%)
+Branches: 2/8 (25%)
+Not covered: coverage.sqrl:14 GoldOrders [WHERE] c.level > 1 (true: 2, false: 0)
+Not covered: coverage.sqrl:16 HugeOrders [WHERE] amount > 1000 (true: 0, false: 3)
+Not asserted: coverage.sqrl:13 GoldOrders [JOIN] o.customer_id = c.cid (true: 2, false: 1)
+Not asserted: coverage.sqrl:14 GoldOrders [WHERE] c.level > 1 (true: 2)
+Not asserted: coverage.sqrl:16 HugeOrders [WHERE] amount > 1000 (false: 3)
+```
+
+The extra inserts run in the test job only, so they don't change the compiled plan of `compile` or `run`.

@@ -1,0 +1,19 @@
+/*+primary_key(id) */
+Orders := SELECT * FROM (VALUES
+    (1, 10, 5.0),
+    (2, 20, 50.0),
+    (3, 10, 500.0)) AS t (id, customer_id, amount);
+
+/*+primary_key(cid) */
+Customers := SELECT * FROM (VALUES (10, 2), (30, 1)) AS t (cid, level);
+
+BigOrders := SELECT id, amount FROM Orders WHERE amount > 10 ORDER BY id;
+
+GoldOrders := SELECT o.id, c.level FROM Orders o
+  JOIN Customers c ON o.customer_id = c.cid
+  WHERE c.level > 1;
+
+HugeOrders := SELECT id FROM Orders WHERE amount > 1000;
+
+/*+test*/
+OrderCountTest := SELECT COUNT(*) AS orders FROM Orders;

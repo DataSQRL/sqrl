@@ -1,0 +1,6 @@
+query bigOrders {
+    BigOrders {
+        id
+        amount
+    }
+}
