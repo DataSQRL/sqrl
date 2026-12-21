@@ -1,0 +1,11 @@
+{
+  "data" : {
+    "TierCountTest" : [ {
+      "tier" : "basic",
+      "customers" : 1
+    }, {
+      "tier" : "gold",
+      "customers" : 1
+    } ]
+  }
+}

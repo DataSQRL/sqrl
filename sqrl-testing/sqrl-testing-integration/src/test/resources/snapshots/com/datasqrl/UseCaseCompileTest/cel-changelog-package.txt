@@ -1,0 +1,774 @@
+>>>inferred_schema.graphqls
+type CustomerTier {
+  customer_id: Int!
+  total: Int!
+  tier: String
+  cel_error: String
+}
+
+"An RFC-3339 compliant Full Date Scalar"
+scalar Date
+
+"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats"
+scalar DateTime
+
+"A JSON scalar"
+scalar JSON
+
+"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`."
+scalar LocalTime
+
+"A 64-bit signed integer"
+scalar Long
+
+type Orders {
+  order_id: Int!
+  customer_id: Int!
+  amount: Int!
+  order_time: DateTime!
+}
+
+type Query {
+  CustomerTier(limit: Int = 10, offset: Int = 0): [CustomerTier!]
+  Orders(limit: Int = 10, offset: Int = 0): [Orders!]
+  TierChangelog(limit: Int = 10, offset: Int = 0): [TierChangelog!]
+  TierCount(limit: Int = 10, offset: Int = 0): [TierCount!]
+  TierEvent(limit: Int = 10, offset: Int = 0): [TierEvent!]
+}
+
+type TierChangelog {
+  op: String
+  customer_id: Int!
+  total: Int!
+  tier: String
+  cel_error: String
+}
+
+type TierCount {
+  tier: String
+  customers: Long!
+}
+
+type TierEvent {
+  op: String
+  customer_id: Int!
+  total: Int!
+  tier: String
+  cel_error: String
+}
+
+enum _McpMethodType {
+  NONE
+  TOOL
+}
+
+enum _McpVisibility {
+  MODEL
+  APP
+}
+
+enum _RestMethodType {
+  NONE
+  GET
+  POST
+}
+
+directive @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION
+
+>>>pipeline_explain.txt
+=== CustomerTier
+ID:          default_catalog.default_database.CustomerTier
+Type:        relation
+Stage:       flink
+Primary key: customer_id
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - customer_id: INTEGER NOT NULL
+ - total: INTEGER NOT NULL
+ - tier: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - cel_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.TierChangelog
+--- physical ---
+Table CustomerTier (postgres):
+ - primary key: customer_id
+
+=== Orders
+ID:          default_catalog.default_database.Orders
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   order_time
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - order_id: INTEGER NOT NULL
+ - customer_id: INTEGER NOT NULL
+ - amount: INTEGER NOT NULL
+ - order_time: TIMESTAMP_LTZ(3) *ROWTIME* NOT NULL
+Inputs:
+ - default_catalog.default_database.Orders__base
+--- physical ---
+Table Orders (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== TierChangelog
+ID:          default_catalog.default_database.TierChangelog
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - op: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - customer_id: INTEGER NOT NULL
+ - total: INTEGER NOT NULL
+ - tier: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - cel_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database._TotalsChangelog
+--- physical ---
+Table TierChangelog (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== TierCount
+ID:          default_catalog.default_database.TierCount
+Type:        state
+Stage:       flink
+Primary key: tier
+Timestamp:   -
+Row count:   ~1e7
+--- definition ---
+Schema:
+ - tier: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - customers: BIGINT NOT NULL
+Inputs:
+ - default_catalog.default_database.CustomerTier
+--- physical ---
+Table TierCount (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== TierEvent
+ID:          default_catalog.default_database.TierEvent
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - op: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - customer_id: INTEGER NOT NULL
+ - total: INTEGER NOT NULL
+ - tier: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - cel_error: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database._NewTotals
+--- physical ---
+Table TierEvent (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== _NewTotals
+ID:          default_catalog.default_database._NewTotals
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - op: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - customer_id: INTEGER NOT NULL
+ - total: INTEGER NOT NULL
+ - policy: CHAR(60) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database._TotalsWithPolicy
+
+=== _Totals
+ID:          default_catalog.default_database._Totals
+Type:        state
+Stage:       flink
+Primary key: customer_id
+Timestamp:   -
+Row count:   ~1e7
+--- definition ---
+Schema:
+ - customer_id: INTEGER NOT NULL
+ - total: INTEGER NOT NULL
+Inputs:
+ - default_catalog.default_database.Orders
+
+=== _TotalsChangelog
+ID:          default_catalog.default_database._TotalsChangelog
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - op: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+ - customer_id: INTEGER NOT NULL
+ - total: INTEGER NOT NULL
+ - policy: CHAR(60) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database._TotalsWithPolicy
+
+=== _TotalsWithPolicy
+ID:          default_catalog.default_database._TotalsWithPolicy
+Type:        state
+Stage:       flink
+Primary key: customer_id
+Timestamp:   -
+Row count:   ~5e7
+--- definition ---
+Schema:
+ - customer_id: INTEGER NOT NULL
+ - total: INTEGER NOT NULL
+ - policy: CHAR(60) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database._Totals
+
+>>>flink-sql-no-functions.sql
+CREATE TABLE `Orders` (
+  `order_id` INTEGER NOT NULL,
+  `customer_id` INTEGER NOT NULL,
+  `amount` INTEGER NOT NULL,
+  `order_time` TIMESTAMP_LTZ(3) NOT NULL,
+  WATERMARK FOR `order_time` AS `order_time` - INTERVAL '0.001' SECOND
+)
+WITH (
+  'connector' = 'filesystem',
+  'format' = 'json',
+  'json.timestamp-format.standard' = 'ISO-8601',
+  'path' = '${DATA_PATH}/orders.jsonl',
+  'source.monitor-interval' = '10 min'
+);
+CREATE VIEW `_Totals`
+AS
+SELECT `customer_id`, SUM(`amount`) AS `total`
+FROM `Orders`
+GROUP BY `customer_id`;
+CREATE VIEW `_TotalsWithPolicy`
+AS
+SELECT `customer_id`, `total`, 'total >= 1000 ? "gold" : (total >= 100 ? "silver" : "basic")' AS `policy`
+FROM `_Totals`
+WHERE `total` > 0;
+CREATE VIEW `_NewTotals`
+AS
+SELECT *
+FROM TABLE(`TO_CHANGELOG`(`input` => (TABLE `_TotalsWithPolicy`), `op_mapping` => MAP['INSERT', 'INSERT', 'UPDATE_AFTER', 'UPDATE_AFTER']));
+CREATE VIEW `TierEvent`
+AS
+SELECT `op`, `customer_id`, `total`, `cel_output` AS `tier`, `cel_error`
+FROM TABLE(`cel_evaluate`(`input` => (TABLE `_NewTotals`), `policy` => DESCRIPTOR(`policy`), `output_type` => 'STRING'));
+CREATE VIEW `_TotalsChangelog`
+AS
+SELECT *
+FROM TABLE(`TO_CHANGELOG`(`input` => (TABLE `_TotalsWithPolicy`)));
+CREATE VIEW `TierChangelog`
+AS
+SELECT `op`, `customer_id`, `total`, `cel_output` AS `tier`, `cel_error`
+FROM TABLE(`cel_evaluate`(`input` => (TABLE `_TotalsChangelog`), `policy` => DESCRIPTOR(`policy`), `output_type` => 'STRING'));
+CREATE VIEW `CustomerTier`
+AS
+SELECT *
+FROM TABLE(`FROM_CHANGELOG`(`input` => (TABLE `TierChangelog`)));
+CREATE VIEW `TierCount`
+AS
+SELECT `tier`, COUNT(*) AS `customers`
+FROM `CustomerTier`
+GROUP BY `tier`;
+CREATE TABLE `CustomerTier_1` (
+  `customer_id` INTEGER NOT NULL,
+  `total` INTEGER NOT NULL,
+  `tier` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `cel_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`customer_id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'CustomerTier',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `Orders_2` (
+  `order_id` INTEGER NOT NULL,
+  `customer_id` INTEGER NOT NULL,
+  `amount` INTEGER NOT NULL,
+  `order_time` TIMESTAMP(3) WITH LOCAL TIME ZONE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'Orders',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `TierChangelog_3` (
+  `op` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `customer_id` INTEGER NOT NULL,
+  `total` INTEGER NOT NULL,
+  `tier` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `cel_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'TierChangelog',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `TierCount_4` (
+  `tier` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `customers` BIGINT NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'TierCount',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `TierEvent_5` (
+  `op` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `customer_id` INTEGER NOT NULL,
+  `total` INTEGER NOT NULL,
+  `tier` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `cel_error` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'TierEvent',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`CustomerTier_1`
+SELECT *
+FROM `default_catalog`.`default_database`.`CustomerTier`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`Orders_2`
+SELECT `order_id`, `customer_id`, `amount`, `order_time`, `hash_key`(`order_id`, `customer_id`, `amount`, `order_time`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`Orders`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`TierChangelog_3`
+SELECT `op`, `customer_id`, `total`, `tier`, `cel_error`, `hash_key`(`op`, `customer_id`, `total`, `tier`, `cel_error`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`TierChangelog`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`TierCount_4`
+SELECT `tier`, `customers`, `hash_key`(`tier`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`TierCount`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`TierEvent_5`
+SELECT `op`, `customer_id`, `total`, `tier`, `cel_error`, `hash_key`(`op`, `customer_id`, `total`, `tier`, `cel_error`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`TierEvent`
+ON CONFLICT DO DEDUPLICATE
+;
+END
+>>>kafka.json
+{
+  "topics" : [ ],
+  "testRunnerTopics" : [ ]
+}
+>>>postgres-schema.sql
+CREATE TABLE IF NOT EXISTS "CustomerTier" ("customer_id" INTEGER NOT NULL, "total" INTEGER NOT NULL, "tier" TEXT, "cel_error" TEXT, PRIMARY KEY ("customer_id"));
+CREATE TABLE IF NOT EXISTS "Orders" ("order_id" INTEGER NOT NULL, "customer_id" INTEGER NOT NULL, "amount" INTEGER NOT NULL, "order_time" TIMESTAMP WITH TIME ZONE NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
+CREATE TABLE IF NOT EXISTS "TierChangelog" ("op" TEXT, "customer_id" INTEGER NOT NULL, "total" INTEGER NOT NULL, "tier" TEXT, "cel_error" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
+CREATE TABLE IF NOT EXISTS "TierCount" ("tier" TEXT, "customers" BIGINT NOT NULL, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
+CREATE TABLE IF NOT EXISTS "TierEvent" ("op" TEXT, "customer_id" INTEGER NOT NULL, "total" INTEGER NOT NULL, "tier" TEXT, "cel_error" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"))
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CustomerTier",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"CustomerTier\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Orders",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"order_id\", \"customer_id\", \"amount\", \"order_time\"\nFROM \"Orders\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "TierChangelog",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"op\", \"customer_id\", \"total\", \"tier\", \"cel_error\"\nFROM \"TierChangelog\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "TierCount",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"tier\", \"customers\"\nFROM \"TierCount\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "TierEvent",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"op\", \"customer_id\", \"total\", \"tier\", \"cel_error\"\nFROM \"TierEvent\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        }
+      ],
+      "mutations" : [ ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetCustomerTier",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CustomerTier($limit: Int = 10, $offset: Int = 0) {\nCustomerTier(limit: $limit, offset: $offset) {\ncustomer_id\ntotal\ntier\ncel_error\n}\n\n}",
+            "queryName" : "CustomerTier",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CustomerTier{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "customer_id" : {
+                  "type" : "integer"
+                },
+                "total" : {
+                  "type" : "integer"
+                },
+                "tier" : {
+                  "type" : "string"
+                },
+                "cel_error" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetOrders",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Orders($limit: Int = 10, $offset: Int = 0) {\nOrders(limit: $limit, offset: $offset) {\norder_id\ncustomer_id\namount\norder_time\n}\n\n}",
+            "queryName" : "Orders",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Orders{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "order_id" : {
+                  "type" : "integer"
+                },
+                "customer_id" : {
+                  "type" : "integer"
+                },
+                "amount" : {
+                  "type" : "integer"
+                },
+                "order_time" : {
+                  "type" : "string",
+                  "format" : "date-time"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetTierChangelog",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query TierChangelog($limit: Int = 10, $offset: Int = 0) {\nTierChangelog(limit: $limit, offset: $offset) {\nop\ncustomer_id\ntotal\ntier\ncel_error\n}\n\n}",
+            "queryName" : "TierChangelog",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/TierChangelog{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "op" : {
+                  "type" : "string"
+                },
+                "customer_id" : {
+                  "type" : "integer"
+                },
+                "total" : {
+                  "type" : "integer"
+                },
+                "tier" : {
+                  "type" : "string"
+                },
+                "cel_error" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetTierCount",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query TierCount($limit: Int = 10, $offset: Int = 0) {\nTierCount(limit: $limit, offset: $offset) {\ntier\ncustomers\n}\n\n}",
+            "queryName" : "TierCount",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/TierCount{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "tier" : {
+                  "type" : "string"
+                },
+                "customers" : {
+                  "type" : "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetTierEvent",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query TierEvent($limit: Int = 10, $offset: Int = 0) {\nTierEvent(limit: $limit, offset: $offset) {\nop\ncustomer_id\ntotal\ntier\ncel_error\n}\n\n}",
+            "queryName" : "TierEvent",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/TierEvent{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "op" : {
+                  "type" : "string"
+                },
+                "customer_id" : {
+                  "type" : "integer"
+                },
+                "total" : {
+                  "type" : "integer"
+                },
+                "tier" : {
+                  "type" : "string"
+                },
+                "cel_error" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "type CustomerTier {\n  customer_id: Int!\n  total: Int!\n  tier: String\n  cel_error: String\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Orders {\n  order_id: Int!\n  customer_id: Int!\n  amount: Int!\n  order_time: DateTime!\n}\n\ntype Query {\n  CustomerTier(limit: Int = 10, offset: Int = 0): [CustomerTier!]\n  Orders(limit: Int = 10, offset: Int = 0): [Orders!]\n  TierChangelog(limit: Int = 10, offset: Int = 0): [TierChangelog!]\n  TierCount(limit: Int = 10, offset: Int = 0): [TierCount!]\n  TierEvent(limit: Int = 10, offset: Int = 0): [TierEvent!]\n}\n\ntype TierChangelog {\n  op: String\n  customer_id: Int!\n  total: Int!\n  tier: String\n  cel_error: String\n}\n\ntype TierCount {\n  tier: String\n  customers: Long!\n}\n\ntype TierEvent {\n  op: String\n  customer_id: Int!\n  total: Int!\n  tier: String\n  cel_error: String\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}

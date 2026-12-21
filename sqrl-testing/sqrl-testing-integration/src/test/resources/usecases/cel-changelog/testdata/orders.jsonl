@@ -1,0 +1,6 @@
+{"order_id": 1, "customer_id": 7, "amount": 80, "order_time": "2026-01-01T10:00:00Z"}
+{"order_id": 2, "customer_id": 8, "amount": 200, "order_time": "2026-01-01T10:01:00Z"}
+{"order_id": 3, "customer_id": 7, "amount": 50, "order_time": "2026-01-01T10:02:00Z"}
+{"order_id": 4, "customer_id": 9, "amount": 50, "order_time": "2026-01-01T10:03:00Z"}
+{"order_id": 5, "customer_id": 8, "amount": -200, "order_time": "2026-01-01T10:04:00Z"}
+{"order_id": 6, "customer_id": 7, "amount": 900, "order_time": "2026-01-01T10:05:00Z"}

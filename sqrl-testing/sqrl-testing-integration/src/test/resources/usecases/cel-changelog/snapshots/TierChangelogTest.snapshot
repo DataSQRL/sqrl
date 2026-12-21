@@ -1,0 +1,53 @@
+{
+  "data" : {
+    "TierChangelogTest" : [ {
+      "op" : "INSERT",
+      "customer_id" : 7,
+      "total" : 80,
+      "tier" : "basic",
+      "cel_error" : null
+    }, {
+      "op" : "UPDATE_BEFORE",
+      "customer_id" : 7,
+      "total" : 80,
+      "tier" : "basic",
+      "cel_error" : null
+    }, {
+      "op" : "UPDATE_AFTER",
+      "customer_id" : 7,
+      "total" : 130,
+      "tier" : "silver",
+      "cel_error" : null
+    }, {
+      "op" : "UPDATE_BEFORE",
+      "customer_id" : 7,
+      "total" : 130,
+      "tier" : "silver",
+      "cel_error" : null
+    }, {
+      "op" : "UPDATE_AFTER",
+      "customer_id" : 7,
+      "total" : 1030,
+      "tier" : "gold",
+      "cel_error" : null
+    }, {
+      "op" : "INSERT",
+      "customer_id" : 8,
+      "total" : 200,
+      "tier" : "silver",
+      "cel_error" : null
+    }, {
+      "op" : "UPDATE_BEFORE",
+      "customer_id" : 8,
+      "total" : 200,
+      "tier" : "silver",
+      "cel_error" : null
+    }, {
+      "op" : "INSERT",
+      "customer_id" : 9,
+      "total" : 50,
+      "tier" : "basic",
+      "cel_error" : null
+    } ]
+  }
+}
