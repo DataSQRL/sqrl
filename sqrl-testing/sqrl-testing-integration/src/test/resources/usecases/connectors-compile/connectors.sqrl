@@ -56,7 +56,8 @@ CREATE TABLE upsert_kafka_confluent_avro (
 -- ========== KAFKA (with Debezium JSON) ==========
 CREATE TABLE kafka_debezium_table (
                                       user_id INT,
-                                      name STRING
+                                      name STRING,
+                                      PRIMARY KEY (user_id) NOT ENFORCED
 ) WITH (
       'connector' = 'kafka',
       'topic' = 'users-debezium',

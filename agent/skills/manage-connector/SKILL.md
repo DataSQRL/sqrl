@@ -60,7 +60,7 @@ Popular formats:
 * [protobuf](formats/protobuf.md): Protocol Buffers format.
 * [orc](formats/orc.md): Apache ORC columnar format.
 
-CDC formats:
+CDC formats (the rows of a table with a CDC format change, so SQRL types the table as a `relation`. Declare `PRIMARY KEY (...) NOT ENFORCED` on it, so that the queries that read it have a primary key):
 * [canal](formats/canal.md): Canal CDC format for streaming changes from MySQL.
 * [debezium](formats/debezium.md): Debezium CDC format for streaming changes from MySQL, PostgreSQL, Oracle, SQL Server.
 * [maxwell](formats/maxwell.md): Maxwell CDC format for streaming changes from MySQL.

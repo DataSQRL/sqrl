@@ -50,7 +50,7 @@ type kafka_avro_table {
 }
 
 type kafka_debezium_table {
-  user_id: Int
+  user_id: Int!
   name: String
 }
 
@@ -108,20 +108,20 @@ Table kafka_avro_table (postgres):
 
 === kafka_debezium_table
 ID:          default_catalog.default_database.kafka_debezium_table
-Type:        stream
+Type:        relation
 Stage:       flink
-Primary key: -
+Primary key: user_id
 Timestamp:   -
 Row count:   ~1e8
 --- definition ---
 Schema:
- - user_id: INTEGER
+ - user_id: INTEGER NOT NULL
  - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
 Inputs:
  - default_catalog.default_database.kafka_debezium_table__base
 --- physical ---
 Table kafka_debezium_table (postgres):
- - primary key: __pk_hash (generated hash key)
+ - primary key: user_id
 
 === kafka_safe_csv_table
 ID:          default_catalog.default_database.kafka_safe_csv_table
@@ -225,7 +225,8 @@ WITH (
 );
 CREATE TABLE `kafka_debezium_table` (
   `user_id` INTEGER,
-  `name` STRING
+  `name` STRING,
+  PRIMARY KEY (`user_id`) NOT ENFORCED
 )
 WITH (
   'connector' = 'kafka',
@@ -287,10 +288,9 @@ WITH (
   'username' = '${POSTGRES_USERNAME}'
 );
 CREATE TABLE `kafka_debezium_table_3` (
-  `user_id` INTEGER,
+  `user_id` INTEGER NOT NULL,
   `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
-  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
-  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+  PRIMARY KEY (`user_id`) NOT ENFORCED
 )
 WITH (
   'connector' = 'jdbc-sqrl',
@@ -353,7 +353,7 @@ FROM `default_catalog`.`default_database`.`kafka_avro_table`
 ON CONFLICT DO DEDUPLICATE
 ;
 INSERT INTO `default_catalog`.`default_database`.`kafka_debezium_table_3`
-SELECT `user_id`, `name`, `hash_key`(`user_id`, `name`) AS `__pk_hash`
+SELECT *
 FROM `default_catalog`.`default_database`.`kafka_debezium_table`
 ON CONFLICT DO DEDUPLICATE
 ;
@@ -381,7 +381,7 @@ END
 >>>postgres-schema.sql
 CREATE TABLE IF NOT EXISTS "iceberg_parquet_table" ("user_id" INTEGER, "name" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
 CREATE TABLE IF NOT EXISTS "kafka_avro_table" ("user_id" INTEGER, "name" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
-CREATE TABLE IF NOT EXISTS "kafka_debezium_table" ("user_id" INTEGER, "name" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
+CREATE TABLE IF NOT EXISTS "kafka_debezium_table" ("user_id" INTEGER NOT NULL, "name" TEXT, PRIMARY KEY ("user_id"));
 CREATE TABLE IF NOT EXISTS "kafka_safe_csv_table" ("user_id" INTEGER, "name" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
 CREATE TABLE IF NOT EXISTS "kafka_safe_json_table" ("user_id" INTEGER, "name" TEXT, "__pk_hash" TEXT, PRIMARY KEY ("__pk_hash"));
 CREATE TABLE IF NOT EXISTS "upsert_kafka_confluent_avro" ("user_id" INTEGER NOT NULL, "name" TEXT, PRIMARY KEY ("user_id"))
@@ -457,7 +457,7 @@ CREATE TABLE IF NOT EXISTS "upsert_kafka_confluent_avro" ("user_id" INTEGER NOT 
             ],
             "query" : {
               "type" : "SqlQuery",
-              "sql" : "SELECT \"user_id\", \"name\"\nFROM \"kafka_debezium_table\"",
+              "sql" : "SELECT *\nFROM \"kafka_debezium_table\"",
               "parameters" : [ ],
               "pagination" : "LIMIT_AND_OFFSET",
               "cacheDurationMs" : 0,
@@ -787,7 +787,7 @@ CREATE TABLE IF NOT EXISTS "upsert_kafka_confluent_avro" ("user_id" INTEGER NOT 
       ],
       "schema" : {
         "type" : "string",
-        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  iceberg_parquet_table(limit: Int = 10, offset: Int = 0): [iceberg_parquet_table!]\n  kafka_avro_table(limit: Int = 10, offset: Int = 0): [kafka_avro_table!]\n  kafka_debezium_table(limit: Int = 10, offset: Int = 0): [kafka_debezium_table!]\n  kafka_safe_csv_table(limit: Int = 10, offset: Int = 0): [kafka_safe_csv_table!]\n  kafka_safe_json_table(limit: Int = 10, offset: Int = 0): [kafka_safe_json_table!]\n  upsert_kafka_confluent_avro(limit: Int = 10, offset: Int = 0): [upsert_kafka_confluent_avro!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ntype iceberg_parquet_table {\n  user_id: Int\n  name: String\n}\n\ntype kafka_avro_table {\n  user_id: Int\n  name: String\n}\n\ntype kafka_debezium_table {\n  user_id: Int\n  name: String\n}\n\ntype kafka_safe_csv_table {\n  user_id: Int\n  name: String\n}\n\ntype kafka_safe_json_table {\n  user_id: Int\n  name: String\n}\n\ntype upsert_kafka_confluent_avro {\n  user_id: Int!\n  name: String\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  iceberg_parquet_table(limit: Int = 10, offset: Int = 0): [iceberg_parquet_table!]\n  kafka_avro_table(limit: Int = 10, offset: Int = 0): [kafka_avro_table!]\n  kafka_debezium_table(limit: Int = 10, offset: Int = 0): [kafka_debezium_table!]\n  kafka_safe_csv_table(limit: Int = 10, offset: Int = 0): [kafka_safe_csv_table!]\n  kafka_safe_json_table(limit: Int = 10, offset: Int = 0): [kafka_safe_json_table!]\n  upsert_kafka_confluent_avro(limit: Int = 10, offset: Int = 0): [upsert_kafka_confluent_avro!]\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ntype iceberg_parquet_table {\n  user_id: Int\n  name: String\n}\n\ntype kafka_avro_table {\n  user_id: Int\n  name: String\n}\n\ntype kafka_debezium_table {\n  user_id: Int!\n  name: String\n}\n\ntype kafka_safe_csv_table {\n  user_id: Int\n  name: String\n}\n\ntype kafka_safe_json_table {\n  user_id: Int\n  name: String\n}\n\ntype upsert_kafka_confluent_avro {\n  user_id: Int!\n  name: String\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
       }
     }
   }

@@ -1,0 +1,706 @@
+>>>pipeline_explain.txt
+=== NamedUserChanges
+ID:          default_catalog.default_database.NamedUserChanges
+Type:        relation
+Stage:       flink
+Primary key: user_id
+Timestamp:   -
+Row count:   ~9e7
+--- definition ---
+Schema:
+ - user_id: INTEGER NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.UserChanges
+Plan:
+LogicalProject(user_id=[$0], name=[$1])
+  LogicalFilter(condition=[IS NOT NULL($1)])
+    LogicalTableScan(table=[[default_catalog, default_database, UserChanges]])
+SQL:
+CREATE VIEW `NamedUserChanges` AS  SELECT user_id, name FROM UserChanges WHERE name IS NOT NULL;
+--- physical ---
+Table NamedUserChanges_1 (postgres):
+ - primary key: user_id
+
+=== NamedUserEvents
+ID:          default_catalog.default_database.NamedUserEvents
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~9e7
+--- definition ---
+Schema:
+ - user_id: INTEGER NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.UserEvents
+Plan:
+LogicalProject(user_id=[$0], name=[$1])
+  LogicalFilter(condition=[IS NOT NULL($1)])
+    LogicalTableScan(table=[[default_catalog, default_database, UserEvents]])
+SQL:
+CREATE VIEW `NamedUserEvents` AS  SELECT user_id, name FROM UserEvents WHERE name IS NOT NULL;
+--- physical ---
+Table NamedUserEvents_2 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== UserChanges
+ID:          default_catalog.default_database.UserChanges
+Type:        relation
+Stage:       flink
+Primary key: user_id
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - user_id: INTEGER NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.UserChanges__base
+Plan:
+LogicalTableScan(table=[[default_catalog, default_database, UserChanges]])
+SQL:
+CREATE TABLE `UserChanges` (
+  `user_id` INTEGER NOT NULL,
+  `name` STRING,
+  PRIMARY KEY (`user_id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'kafka',
+  'format' = 'debezium-json',
+  'properties.bootstrap.servers' = 'localhost:9092',
+  'properties.group.id' = 'user-changes-group',
+  'scan.startup.mode' = 'earliest-offset',
+  'topic' = 'user-changes'
+)
+--- physical ---
+Table UserChanges_3 (postgres):
+ - primary key: user_id
+
+=== UserEvents
+ID:          default_catalog.default_database.UserEvents
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - user_id: INTEGER NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE"
+Inputs:
+ - default_catalog.default_database.UserEvents__base
+Plan:
+LogicalTableScan(table=[[default_catalog, default_database, UserEvents]])
+SQL:
+CREATE TABLE `UserEvents` (
+  `user_id` INTEGER NOT NULL,
+  `name` STRING
+)
+WITH (
+  'connector' = 'kafka',
+  'format' = 'json',
+  'properties.bootstrap.servers' = 'localhost:9092',
+  'properties.group.id' = 'user-events-group',
+  'scan.startup.mode' = 'earliest-offset',
+  'topic' = 'user-events'
+)
+--- physical ---
+Table UserEvents_4 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+>>>flink-sql-no-functions.sql
+CREATE TABLE `UserEvents` (
+  `user_id` INTEGER NOT NULL,
+  `name` STRING
+)
+WITH (
+  'connector' = 'kafka',
+  'format' = 'json',
+  'properties.bootstrap.servers' = 'localhost:9092',
+  'properties.group.id' = 'user-events-group',
+  'scan.startup.mode' = 'earliest-offset',
+  'topic' = 'user-events'
+);
+CREATE TABLE `UserChanges` (
+  `user_id` INTEGER NOT NULL,
+  `name` STRING,
+  PRIMARY KEY (`user_id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'kafka',
+  'format' = 'debezium-json',
+  'properties.bootstrap.servers' = 'localhost:9092',
+  'properties.group.id' = 'user-changes-group',
+  'scan.startup.mode' = 'earliest-offset',
+  'topic' = 'user-changes'
+);
+CREATE VIEW `NamedUserEvents`
+AS
+SELECT `user_id`, `name`
+FROM `UserEvents`
+WHERE `name` IS NOT NULL;
+CREATE VIEW `NamedUserChanges`
+AS
+SELECT `user_id`, `name`
+FROM `UserChanges`
+WHERE `name` IS NOT NULL;
+CREATE TABLE `NamedUserChanges_1` (
+  `user_id` INTEGER NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`user_id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'NamedUserChanges_1',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `NamedUserEvents_2` (
+  `user_id` INTEGER NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'NamedUserEvents_2',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `UserChanges_3` (
+  `user_id` INTEGER NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`user_id`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'UserChanges_3',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `UserEvents_4` (
+  `user_id` INTEGER NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE`,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'UserEvents_4',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`NamedUserChanges_1`
+SELECT *
+FROM `default_catalog`.`default_database`.`NamedUserChanges`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`NamedUserEvents_2`
+SELECT `user_id`, `name`, `hash_key`(`user_id`, `name`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`NamedUserEvents`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`UserChanges_3`
+SELECT *
+FROM `default_catalog`.`default_database`.`UserChanges`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`UserEvents_4`
+SELECT `user_id`, `name`, `hash_key`(`user_id`, `name`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`UserEvents`
+ON CONFLICT DO DEDUPLICATE
+;
+END
+>>>kafka.json
+{
+  "topics" : [ ],
+  "testRunnerTopics" : [ ]
+}
+>>>postgres.json
+{
+  "statements" : [
+    {
+      "name" : "NamedUserChanges_1",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"NamedUserChanges_1\" (\"user_id\" INTEGER NOT NULL, \"name\" TEXT, PRIMARY KEY (\"user_id\"))",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "user_id"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "NamedUserChanges",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "NamedUserEvents_2",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"NamedUserEvents_2\" (\"user_id\" INTEGER NOT NULL, \"name\" TEXT, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "NamedUserEvents",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "UserChanges_3",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"UserChanges_3\" (\"user_id\" INTEGER NOT NULL, \"name\" TEXT, PRIMARY KEY (\"user_id\"))",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "user_id"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "UserChanges",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "UserEvents_4",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"UserEvents_4\" (\"user_id\" INTEGER NOT NULL, \"name\" TEXT, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "UserEvents",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "NamedUserChanges",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"NamedUserChanges\"(\"user_id\", \"name\") AS SELECT *\nFROM \"NamedUserChanges_1\"",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "referencedTables" : [
+        "NamedUserChanges_1"
+      ]
+    },
+    {
+      "name" : "NamedUserEvents",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"NamedUserEvents\"(\"user_id\", \"name\") AS SELECT \"user_id\", \"name\"\nFROM \"NamedUserEvents_2\"",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "referencedTables" : [
+        "NamedUserEvents_2"
+      ]
+    },
+    {
+      "name" : "UserChanges",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"UserChanges\"(\"user_id\", \"name\") AS SELECT *\nFROM \"UserChanges_3\"",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "referencedTables" : [
+        "UserChanges_3"
+      ]
+    },
+    {
+      "name" : "UserEvents",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"UserEvents\"(\"user_id\", \"name\") AS SELECT \"user_id\", \"name\"\nFROM \"UserEvents_4\"",
+      "fields" : [
+        {
+          "name" : "user_id",
+          "type" : "INTEGER",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "referencedTables" : [
+        "UserEvents_4"
+      ]
+    }
+  ],
+  "standaloneExtensionStatements" : [ ]
+}
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "NamedUserChanges",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"NamedUserChanges_1\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "NamedUserEvents",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"user_id\", \"name\"\nFROM \"NamedUserEvents_2\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "UserChanges",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT *\nFROM \"UserChanges_3\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "UserEvents",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"user_id\", \"name\"\nFROM \"UserEvents_4\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        }
+      ],
+      "mutations" : [ ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetNamedUserChanges",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query NamedUserChanges($limit: Int = 10, $offset: Int = 0) {\nNamedUserChanges(limit: $limit, offset: $offset) {\nuser_id\nname\n}\n\n}",
+            "queryName" : "NamedUserChanges",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/NamedUserChanges{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "user_id" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetNamedUserEvents",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query NamedUserEvents($limit: Int = 10, $offset: Int = 0) {\nNamedUserEvents(limit: $limit, offset: $offset) {\nuser_id\nname\n}\n\n}",
+            "queryName" : "NamedUserEvents",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/NamedUserEvents{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "user_id" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetUserChanges",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query UserChanges($limit: Int = 10, $offset: Int = 0) {\nUserChanges(limit: $limit, offset: $offset) {\nuser_id\nname\n}\n\n}",
+            "queryName" : "UserChanges",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/UserChanges{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "user_id" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetUserEvents",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query UserEvents($limit: Int = 10, $offset: Int = 0) {\nUserEvents(limit: $limit, offset: $offset) {\nuser_id\nname\n}\n\n}",
+            "queryName" : "UserEvents",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/UserEvents{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "user_id" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\ntype Query {\n  NamedUserChanges(limit: Int = 10, offset: Int = 0): [UserChanges!]\n  NamedUserEvents(limit: Int = 10, offset: Int = 0): [UserEvents!]\n  UserChanges(limit: Int = 10, offset: Int = 0): [UserChanges!]\n  UserEvents(limit: Int = 10, offset: Int = 0): [UserEvents!]\n}\n\ntype UserChanges {\n  user_id: Int!\n  name: String\n}\n\ntype UserEvents {\n  user_id: Int!\n  name: String\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}
