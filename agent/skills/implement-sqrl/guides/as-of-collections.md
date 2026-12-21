@@ -19,7 +19,7 @@ A regular join on all rows compiles, but it gives the **current** rows. When a r
 | One row for a key that the event has | A temporal join, see [Stream Enrichment](stream-enrichment.md) |
 | A fixed number of rows, where each row gives the next key, such as a manager chain of 3 levels | One temporal join for each level |
 | All rows of a small table, or all rows for one key of the event | Bundle, temporal join, unbundle (below) |
-| All rows of a large table | A different data model. Ask the user. |
+| All rows of a large table | A different data model. |
 
 ## Bundle, temporal join, unbundle
 
@@ -99,14 +99,14 @@ The first two orders keep 25 after the change at 12:00.
 - **Window frame:** use `RANGE`, not `ROWS`. With `RANGE`, all changes with the same timestamp get the same complete bundle.
 - **Constant key:** compute the constant from a column on both sides, as `SUBSTRING(CONCAT('all', rule_id), 1, 3)` does. A literal `'all'` fails with the `join key ... can not be empty` error above.
 - **Real key:** when the event needs only the rows for one of its keys, bundle by that key and leave out the constant. Use `PARTITION BY region`, `DISTINCT ... ON region` and `ON b.region = o.region`. The work then runs in parallel.
-- **Removed rows:** keep an `active` or `deleted` column in the bundle, and filter on it after the unbundle. The bundle keeps the latest version of each key, so a removed row must arrive as a new version.
-- **Events before the first bundle:** the `JOIN` drops them. To keep them, use `LEFT JOIN` for the temporal join and `LEFT JOIN UNNEST(...) AS r(rule_json) ON TRUE` for the unbundle. The columns of the rule are then `NULL`.
+- **Removed rows:** the bundle keeps the latest version of each key, so a row leaves the result only when a new version marks it as removed. When the source table has a column for this, such as `active` or `deleted`, keep it in the bundle and filter on it after the unbundle. When the schema is fixed or given by the user and has no such column, use the schema as it is, leave out the filter, and tell the user that removed rows stay in the result.
+- **Events before the first bundle:** an event that is older than the first bundle has no match, so the `JOIN` drops it. To keep it, make three changes: use `LEFT JOIN` for the temporal join, use `LEFT JOIN UNNEST(...) AS r(rule_json) ON TRUE` for the unbundle, and let the empty row pass the filter with `WHERE rule_id IS NULL OR (active AND amount >= min_amount)`. The event then has one row with `NULL` in the rule columns.
 - **Types:** JSON keeps no SQL types. `JSON_VALUE ... RETURNING` gives `STRING`, `BOOLEAN`, `INTEGER` and `DOUBLE`. For `DECIMAL` and `BIGINT`, use `CAST(JSON_VALUE(...) AS ...)`.
 - **Timestamps:** put a timestamp into the bundle as `CAST(effective_from AS STRING)`, and read it back with `CAST(JSON_VALUE(...) AS TIMESTAMP_LTZ(3))`. Without the first `CAST`, JSON holds the form `2026-01-01T10:00:00Z`. Flink cannot cast that form back, and the job fails with `DateTimeParseException`.
-- **Business rule:** keep the unbundle and the rule in SQL. When a rule needs a UDF, give the UDF the typed columns of `_OrderRule`, not the JSON bundle.
+- **UDFs:** unbundle in SQL, also when a later step needs a UDF. Give the UDF the typed columns of the unbundled rows, not the JSON bundle.
 
 ## Limits
 
 - **Size:** each event copies and parses the whole bundle, and a constant key uses one Flink task. Use the pattern for small reference data, such as rules, configuration or members.
 - **Aggregation after the unbundle:** the unbundled rows are a `STREAM` with the event time, so later temporal joins work. A `GROUP BY` for each event, as in `OrderDiscount`, gives a `STATE` table. Do it at the end of the pipeline.
-- **Versions that start in the future:** when a row has its own start time, such as `effective_from`, the latest version is not always the valid one. Aggregate by the row key and the version, for example `jsonb_object_agg(CONCAT(rule_id, ':', CAST(updated_at AS STRING)), ...)`, so that the bundle keeps every version. After the unbundle, filter on `effective_from <= order_time` and keep the latest version for each event and row key with `ROW_NUMBER()`. The result is a `STATE` table.
+- **Versions that start in the future:** a row can arrive before it is valid, for example a rule that arrives at 12:00 with `effective_from` 18:00. The bundle then replaces the version that is still valid. To keep every version, add the version to the JSON key: `jsonb_object_agg(CONCAT(rule_id, ':', CAST(updated_at AS STRING)), ...)`. After the unbundle, filter on `effective_from <= order_time`, and keep the row with the latest `effective_from` for each event and `rule_id` with `ROW_NUMBER()`. The result is a `STATE` table, so do this at the end of the pipeline.
