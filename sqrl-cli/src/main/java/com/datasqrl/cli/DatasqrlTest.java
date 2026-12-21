@@ -25,7 +25,10 @@ import com.datasqrl.cli.output.TestOutputManager;
 import com.datasqrl.compile.TestPlan;
 import com.datasqrl.config.PackageJson;
 import com.datasqrl.config.ProjectPaths;
+import com.datasqrl.config.SqrlConstants;
 import com.datasqrl.engine.database.relational.JdbcStatement;
+import com.datasqrl.planner.coverage.CoverageCondition;
+import com.datasqrl.planner.coverage.CoverageCounters;
 import com.datasqrl.server.graphql.ModelContainer;
 import com.datasqrl.server.graphql.RootGraphQLModel.ArgumentLookupQueryCoords;
 import com.datasqrl.server.graphql.RootGraphQLModel.SqlQuery;
@@ -90,6 +93,9 @@ public class DatasqrlTest {
 
   private static final String GRAPHQL_ENDPOINT = "http://localhost:8888/%s/graphql";
   private static final String SNAPSHOT_EXT = ".snapshot";
+  static final String COVERAGE_DIR = "coverage";
+  static final String LCOV_FILE = "lcov.info";
+  static final String COVERAGE_JSON_FILE = "coverage.json";
   private static final Duration SETTLE_MARGIN = Duration.ofSeconds(5);
   private static final Duration METRICS_REFRESH = Duration.ofSeconds(1);
   // The error codes on which the Vert.x client prepares a query again with the types of the bound
@@ -117,6 +123,7 @@ public class DatasqrlTest {
   private int runInternal(boolean rerunForNewSnapshots) {
     // 1. Init DatasqrlRun
     flinkConfig.set(MetricOptions.METRIC_FETCHER_UPDATE_INTERVAL, METRICS_REFRESH);
+    CoverageCounters.reset();
     var run = DatasqrlRun.nonBlocking(planDir, sqrlConfig, flinkConfig, env);
 
     var testConfig = sqrlConfig.getTestConfig();
@@ -246,6 +253,9 @@ public class DatasqrlTest {
 
     // 7. Print the test results on the command line
     printTestResults(testResults, snapshotDir, testDir);
+    if (!testFailed && testPlan != null && testPlan.getCoverage() != null) {
+      reportCoverage(testPlan.getCoverage());
+    }
     return testResults.stream().mapToInt(TestResult::exitCode).sum();
   }
 
@@ -397,6 +407,24 @@ public class DatasqrlTest {
       formatter.info("Snapshot folder:    " + formatter.relativizeFromCliRoot(snapshotDir));
       formatter.newline();
     }
+  }
+
+  @SneakyThrows
+  private void reportCoverage(List<CoverageCondition> conditions) {
+    var report = CoverageReport.of(conditions, CoverageCounters::get);
+    var coverageDir =
+        projectPaths.projectRoot().resolve(SqrlConstants.BUILD_DIR_NAME).resolve(COVERAGE_DIR);
+    Files.createDirectories(coverageDir);
+    var lcov = coverageDir.resolve(LCOV_FILE);
+    Files.writeString(lcov, report.toLcov());
+    JsonUtils.MAPPER
+        .writerWithDefaultPrettyPrinter()
+        .writeValue(coverageDir.resolve(COVERAGE_JSON_FILE).toFile(), report);
+
+    formatter.sectionHeader("Coverage");
+    report.summary().forEach(formatter::info);
+    formatter.info("LCOV report: " + formatter.relativizeFromCliRoot(lcov));
+    formatter.newline();
   }
 
   /**

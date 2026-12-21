@@ -67,6 +67,11 @@ public class TestRunnerConfigImpl implements TestRunnerConfiguration {
   }
 
   @Override
+  public boolean isCoverage() {
+    return sqrlConfig.asBool("coverage").get();
+  }
+
+  @Override
   public Map<String, String> getHeaders() {
     return sqrlConfig.asMap("headers", String.class).getOptional().orElse(Map.of());
   }

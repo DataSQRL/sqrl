@@ -36,6 +36,7 @@ import com.datasqrl.plan.validate.ExecutionGoal;
 import com.datasqrl.planner.SqlScriptPlanner;
 import com.datasqrl.planner.Sqrl2FlinkSQLTranslator;
 import com.datasqrl.planner.contract.DataContractStage;
+import com.datasqrl.planner.coverage.CoverageCollector;
 import com.datasqrl.planner.dag.DAGPlanner;
 import com.datasqrl.planner.dag.plan.MutationDatabase;
 import com.datasqrl.planner.tables.SqrlTableFunction;
@@ -83,6 +84,11 @@ public class CompilationProcess {
   private Pair<PhysicalPlan, TestPlan> executeCompilationInternal(
       Optional<Path> testsPath, Sqrl2FlinkSQLTranslator environment) {
 
+    var coverage =
+        executionGoal == ExecutionGoal.TEST && config.getTestConfig().isCoverage()
+            ? Optional.of(new CoverageCollector(workspacePaths.buildDir()))
+            : Optional.<CoverageCollector>empty();
+    coverage.ifPresent(planner::setListener);
     planner.planMain(mainScript, Optional.empty(), environment);
     // The differences between the tables and their data contracts are recorded like tag
     // violations, so that both are reported together
@@ -92,6 +98,7 @@ public class CompilationProcess {
     errors.abortOnErrors();
     var dagBuilder = planner.getDagBuilder();
     var dag = dagPlanner.optimize(dagBuilder.getDag());
+    var coverageConditions = coverage.map(collector -> collector.instrument(environment));
     var physicalPlan = dagPlanner.assemble(dag, environment);
     // The contracts are generated from the plan, which has the public tables as the engines
     // store them
@@ -151,7 +158,10 @@ public class CompilationProcess {
                 .orElse(List.of());
 
         var testPlanner = new TestPlanner(config, gqlGenerator, jdbcViews);
-        testPlan = testPlanner.generateTestPlan(apiVersions, testsPath);
+        testPlan =
+            testPlanner
+                .generateTestPlan(apiVersions, testsPath)
+                .withCoverage(coverageConditions.orElse(null));
       }
     }
 

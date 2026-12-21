@@ -537,6 +537,9 @@
         "required-checkpoints": {
           "type": "integer"
         },
+        "coverage": {
+          "type": "boolean"
+        },
         "headers": {
           "type": "object",
           "minProperties": 1

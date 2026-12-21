@@ -527,3 +527,27 @@ Authorization: Bearer XYZ
 ```
 
 By default, tests use the inferred schema, even when a custom schema is configured. Set `test-runner.use-inferred-schema` to `false` in [`package.json`](configuration) to test against the configured schema instead.
+
+#### Test Coverage
+
+Set `test-runner.coverage` to `true` to measure which conditions in the SQRL scripts the test data exercises. The compiler splits the `WHERE` and `HAVING` clauses of each table and function definition at `AND` and `OR`, and also takes the `ON` condition of each join and the `WHEN` conditions of each `CASE`. For each of these conditions, the Flink job of the test counts the input rows that make it true and those that make it false:
+
+| Condition | True branch                                       | False branch                            |
+|-----------|---------------------------------------------------|-----------------------------------------|
+| `WHERE`   | rows of the `FROM` clause that match              | rows that don't match                   |
+| `CASE`    | rows that the `WHERE` clause keeps and that match | rows that it keeps and that don't match |
+| `ON`      | joined rows                                       | rows of the left side without a match   |
+| `HAVING`  | groups that match                                 | groups that don't match                 |
+
+A row that the pipeline retracts, for example when a join finds a match later, no longer counts. A branch is covered when at least one row takes it, and a line is covered when all branches of its conditions are covered. Conditions on function parameters are left out, since only a query sets their value. A condition that Flink can't evaluate outside of its query, for example one on a temporal join, is listed as not measured.
+
+The test command prints the line and branch coverage and the conditions with a branch that no row took, and writes the report in the LCOV format to `build/coverage/lcov.info`, which editors and Codecov display, and with the counts of each branch to `build/coverage/coverage.json`. The file paths in the report are relative to the project root.
+
+```text
+Lines:    2/4 (50%)
+Branches: 6/8 (75%)
+Not covered: coverage.sqrl:14 GoldOrders [WHERE] c.level > 1 (true: 2, false: 0)
+Not covered: coverage.sqrl:16 HugeOrders [WHERE] amount > 1000 (true: 0, false: 3)
+```
+
+Coverage only counts the test data: it does not check whether a test reads the rows of a branch. The extra inserts run in the test job only, so they don't change the compiled plan of `compile` or `run`.

@@ -36,6 +36,8 @@ public interface TestRunnerConfiguration {
 
   int getRequiredCheckpoints();
 
+  boolean isCoverage();
+
   Map<String, String> getHeaders();
 
   List<String> getCreateTopics();
