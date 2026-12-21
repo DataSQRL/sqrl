@@ -106,5 +106,6 @@ This approach provides:
 For different requirements, you might adjust the pattern:
 
 - **Left Join**: Use `LEFT JOIN` to include transactions even when no balance is available
+- **All Rows of a Dimension**: When an event needs every row of a table as of its time, not one row for a key, follow [All Rows as of the Event Time](as-of-collections.md)
 - **Multiple Dimensions**: Join with multiple VERSIONED_STATE tables for comprehensive enrichment  
 - **Window-based Enrichment**: Combine with time windows for aggregated enrichment data
