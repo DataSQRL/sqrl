@@ -736,6 +736,7 @@ If you wish to start with those, you need to explicitly write them out and read 
 - Use Flink 2.3-compatible SQL syntax and table-valued functions (e.g. for time windows)
 - Execute as much processing as possible on append-only `STREAM` tables
 - Use temporal joins (`FOR SYSTEM_TIME AS OF`) and interval joins when possible
+- A temporal join gives each event at most one row for each key. When an event needs all rows of a table as of its time, follow the [All Rows as of the Event Time](guides/as-of-collections.md) guide. A regular join gives the current rows, so old results change later.
 - Move stateful operations (global aggs, inner joins) to end of pipeline
 - Use Flink time window aggregation when requirements specify time intervals (e.g. "aggregate x by day")
 
@@ -820,6 +821,7 @@ So a fix can bring up new errors in the statements that were skipped or used the
 ## Additional pattern guides
 For additional patterns, read these guides:
 * [Stream Enrichment](guides/stream-enrichment.md): How to enrich a data stream with dimensional information or state consistently, and how to carry the whole dimension row as one nested object.
+* [All Rows as of the Event Time](guides/as-of-collections.md): How one event reads all rows of a small table, such as rules, configuration or members, as they were at the event time. Read it before you plan or write a join without an equality on the full key, or a UDF that reads many rows of a table.
 * [Config Templating](guides/templating.md): How to use variables in SQRL scripts for templating that gets substituted at compile time with mustache engine.
 * [Indexes for API Queries](guides/api-query-indexes.md): How the compiler selects indexes, and how to check and fix the indexes of a slow API query. Read it only in the cases that Indexes for API queries names.
 * [SESSION Windows](guides/session-tvf.md): The `SESSION` TVF for window aggregation has limitations and quirks. Always read this guide before implementing `SESSION` windows.
