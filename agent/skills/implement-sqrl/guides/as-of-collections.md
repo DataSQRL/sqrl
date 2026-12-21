@@ -2,8 +2,6 @@
 
 Use this guide when one event needs **many rows** of another table as they were at the event time. Examples are an order that needs every discount rule, or a payment that needs every active fraud rule, where the table stores each rule as its own row.
 
-When the event needs only one row for a key, use a temporal join. This is also the case for a CEL policy that the event selects by key, see [cel](../functions/cel.md).
-
 ## Why a temporal join is not enough
 
 A temporal join (`FOR SYSTEM_TIME AS OF`) gives each event **at most one row for each key**. Its condition must have an equality on every column of the primary key. A condition such as `ON o.amount >= r.min_amount` fails to compile:
