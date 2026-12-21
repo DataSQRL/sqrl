@@ -38,7 +38,7 @@
     "@docusaurus/module-type-aliases": "3.10.2",
     "@docusaurus/tsconfig": "3.10.2",
     "@docusaurus/types": "3.10.2",
-    "js-yaml": "^5.5.0",
+    "js-yaml": "^5.5.1",
     "sharp": "^0.35.6",
     "typescript": "~7.0.2"
   },
