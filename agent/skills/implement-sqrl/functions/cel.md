@@ -27,7 +27,7 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
 
 | Argument | Required | Value |
 |----------|----------|-------|
-| `input` | yes | `TABLE t`. The table must be insert-only, for example a stream or the result of a temporal join. |
+| `input` | yes | `TABLE t`. The table must be insert-only, for example a stream or the result of a temporal join. For an aggregate or another table that changes, see [Tables that change](#tables-that-change). |
 | `policy` | yes | `DESCRIPTOR(column)`. Exactly one column of type `STRING` that holds the CEL policy of each row. |
 | `output_type` | no | A string literal with the Flink type of the policy result, for example `'STRING'` or `'MAP<STRING, STRING>'`. The default is `'BOOLEAN'`. |
 | `on_time` | if the input has an event-time attribute | `DESCRIPTOR(event_time)`. The event-time column of the input. |
@@ -134,6 +134,70 @@ ReadingResult := SELECT device, CAST(event_time AS TIMESTAMP_LTZ(3)) AS event_ti
 - Policies change rarely, so a quiet policy source can hold back the event-time temporal join. Read the idle-timeout rules in the `/configure-sqrl` skill, `flink.md`.
 - Write no `engine` hint for a table that calls `cel_evaluate` or `cel_check`. PostgreSQL cannot run these functions, so the compiler computes those tables in Flink. Add `/*+ engine(flink) */` only for a reason that the compiler cannot see, such as an index, see "Where a table runs" in [SKILL.md](../SKILL.md).
 - Call `cel_evaluate` and `cel_check` in a table, not in a query function or a test table. A query function and a test table always run in the database. With PostgreSQL, the `compile` command fails for a query function, and the `test` command fails for a test table, with `Stage [postgres] does not support capabilities: [cel_check (function)]`. For a test table, `compile` succeeds, so run `test` to find the error. Read the `cel_output` or `policy_error` column of the table in the query function or test table.
+
+## Tables that change
+
+`cel_evaluate` reads only insert-only tables. An aggregate, a regular join, a `DISTINCT` table or a CDC source updates its rows, so a direct call fails to compile:
+
+```text
+StreamPhysicalProcessTableFunction doesn't support consuming update changes which is produced by node GroupAggregate(...)
+```
+
+Put the Flink function `TO_CHANGELOG` in front. It turns each change into an inserted row, and a new column `op` holds the kind of the change: `INSERT`, `UPDATE_BEFORE` (the old row), `UPDATE_AFTER` (the new row) or `DELETE`.
+
+The result of `cel_evaluate` is then a stream. In many cases you can use this stream as it is. Converting it back to a table that changes is optional. Choose by the result that you need:
+
+| Result | After `cel_evaluate` | Table type |
+|--------|----------------------|------------|
+| One event for each new value, such as an alert or a decision log | Nothing, use the stream | `STREAM` |
+| The latest policy result of each key, when deletes do not matter | `DISTINCT ... ON` | `STATE` |
+| The current policy result of each key, without the deleted rows | `FROM_CHANGELOG` | `RELATION` |
+
+Example: each order updates the total of its customer, and the CEL policy gives the customer a tier, `gold` or `basic`. All three results start from this table, which changes and has a policy column:
+
+```sql
+_Totals := SELECT customer_id, SUM(amount) AS total, MAX(order_time) AS last_order_time
+  FROM Orders GROUP BY customer_id;
+_TotalsWithPolicy := SELECT customer_id, total, last_order_time,
+    'total >= 1000 ? "gold" : "basic"' AS policy
+  FROM _Totals;
+```
+
+**Events.** List only the new rows in `op_mapping`. `TO_CHANGELOG` drops each kind that the map leaves out, so `cel_evaluate` runs one time for each update:
+
+```sql
+_NewTotals := SELECT * FROM TO_CHANGELOG(
+    input      => TABLE _TotalsWithPolicy,
+    op_mapping => MAP['INSERT', 'INSERT', 'UPDATE_AFTER', 'UPDATE_AFTER']);
+TierEvent := SELECT customer_id, total, last_order_time, cel_output AS tier, cel_error
+  FROM cel_evaluate(input => TABLE _NewTotals, policy => DESCRIPTOR(policy), output_type => 'STRING',
+                    on_time => DESCRIPTOR(last_order_time));
+```
+
+**Latest result.** Start from the events, and keep the newest row of each key. A key never disappears: when its row leaves the source table, the key keeps its last result:
+
+```sql
+LatestTier := DISTINCT TierEvent ON customer_id ORDER BY last_order_time DESC;
+```
+
+**Current table.** `FROM_CHANGELOG` also applies the deletes, so a deleted key disappears from the result. It is useful when you need only the rows that are in the source table now. Keep every kind of change, and pass `op` on to `FROM_CHANGELOG`, which turns the rows back into a table that changes:
+
+```sql
+_TotalsChangelog := SELECT * FROM TO_CHANGELOG(input => TABLE _TotalsWithPolicy);
+_TierChangelog := SELECT op, customer_id, total, cel_output AS tier, cel_error
+  FROM cel_evaluate(input => TABLE _TotalsChangelog, policy => DESCRIPTOR(policy), output_type => 'STRING',
+                    on_time => DESCRIPTOR(last_order_time));
+/*+ primary_key(customer_id) */
+CustomerTier := SELECT * FROM FROM_CHANGELOG(input => TABLE _TierChangelog);
+```
+
+- Call `cel_evaluate` directly on a `STREAM`. It is insert-only already.
+- `on_time` is necessary only when the input of `cel_evaluate` has an event-time column, because `cel_evaluate` then fails to compile without it. `TO_CHANGELOG` keeps the event-time column without `on_time`, and Flink rejects `on_time` there when the input table changes. The maximum of an event-time column is also an event-time column, such as `last_order_time` in the example.
+- `on_time` adds a second event-time column, `rowtime`. A table with two event-time columns fails to compile, so select only one of them, or cast the other one to a regular timestamp.
+- For `DISTINCT ... ON`, an event-time column that never decreases for a key gives the newest row, such as `last_order_time` in the example. For two rows with the same event time, `DISTINCT` keeps the later one. With a regular timestamp it keeps the first one, and with a value that can decrease, such as a total, it can keep an old row.
+- Keep `UPDATE_BEFORE` in front of `FROM_CHANGELOG`. An `op_mapping` with `UPDATE_AFTER` and without `UPDATE_BEFORE` fails to compile with `Invalid input arguments`.
+- Add a `primary_key` hint to the `FROM_CHANGELOG` result with the key of the original table. A database export without it fails with `Could not determine primary key`.
+- To see that a row left the table, the current-table pattern is safer than a filter on `op`. A row that a `WHERE` filter removes can give only an `UPDATE_BEFORE` row and no `DELETE` row, so a filter on `op = 'DELETE'` misses it.
 
 ## Policy variables
 

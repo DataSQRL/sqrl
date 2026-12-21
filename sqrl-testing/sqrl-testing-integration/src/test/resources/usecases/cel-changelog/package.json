@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "script": {
+    "main": "cel-changelog.sqrl"
+  },
+  "engines": {
+    "flink": {
+      "config": {
+        "table.local-time-zone": "UTC"
+      }
+    }
+  },
+  "test-runner": {
+    "delay-sec": -1
+  }
+}

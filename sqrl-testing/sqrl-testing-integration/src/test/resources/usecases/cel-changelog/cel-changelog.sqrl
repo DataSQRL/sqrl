@@ -1,0 +1,58 @@
+IMPORT stdlib.cel.*;
+
+CREATE TABLE Orders (
+  order_id INT NOT NULL,
+  customer_id INT NOT NULL,
+  amount INT NOT NULL,
+  order_time TIMESTAMP_LTZ(3) NOT NULL,
+  WATERMARK FOR order_time AS order_time - INTERVAL '0.001' SECOND
+) WITH (
+  'connector' = 'filesystem',
+  'path' = '${DATA_PATH}/orders.jsonl',
+  'source.monitor-interval' = '10 min',
+  'format' = 'json',
+  'json.timestamp-format.standard' = 'ISO-8601'
+);
+
+-- A table that changes: each order updates a total. The refund of customer 8 removes the row. For
+-- that change, the filter emits only the old row (UPDATE_BEFORE), not a DELETE.
+_Totals := SELECT customer_id, SUM(amount) AS total, MAX(order_time) AS last_order_time
+  FROM Orders GROUP BY customer_id;
+_TotalsWithPolicy := SELECT customer_id, total, last_order_time,
+    'total >= 1000 ? "gold" : (total >= 100 ? "silver" : "basic")' AS policy
+  FROM _Totals WHERE total > 0;
+
+-- Events: one row for each new total. The op_mapping leaves out the old rows and the deletes, so
+-- cel_evaluate runs one time for each update.
+_NewTotals := SELECT * FROM TO_CHANGELOG(
+    input      => TABLE _TotalsWithPolicy,
+    op_mapping => MAP['INSERT', 'INSERT', 'UPDATE_AFTER', 'UPDATE_AFTER']);
+TierEvent := SELECT op, customer_id, total, last_order_time, cel_output AS tier, cel_error
+  FROM cel_evaluate(input => TABLE _NewTotals, policy => DESCRIPTOR(policy), output_type => 'STRING',
+                    on_time => DESCRIPTOR(last_order_time));
+
+-- Latest result: keep the newest event of each customer. Customer 8 keeps its last tier, because the
+-- events do not contain the row that leaves the table.
+LatestTier := DISTINCT TierEvent ON customer_id ORDER BY last_order_time DESC;
+
+-- Current table: keep all changes, evaluate them, then turn the stream back into a table.
+_TotalsChangelog := SELECT * FROM TO_CHANGELOG(input => TABLE _TotalsWithPolicy);
+TierChangelog := SELECT op, customer_id, total, cel_output AS tier, cel_error
+  FROM cel_evaluate(input => TABLE _TotalsChangelog, policy => DESCRIPTOR(policy), output_type => 'STRING',
+                    on_time => DESCRIPTOR(last_order_time));
+/*+ primary_key(customer_id) */
+CustomerTier := SELECT * FROM FROM_CHANGELOG(input => TABLE TierChangelog);
+
+-- Counts the current rows. The count is correct only if CustomerTier retracts the old tiers.
+TierCount := SELECT tier, COUNT(*) AS customers FROM CustomerTier GROUP BY tier;
+
+/*+ test */
+TierEventTest := SELECT op, customer_id, total, tier, cel_error FROM TierEvent ORDER BY customer_id, total;
+/*+ test */
+LatestTierTest := SELECT customer_id, total, tier, cel_error FROM LatestTier ORDER BY customer_id;
+/*+ test */
+TierChangelogTest := SELECT op, customer_id, total, tier, cel_error FROM TierChangelog ORDER BY customer_id, total, op;
+/*+ test */
+CustomerTierTest := SELECT customer_id, total, tier, cel_error FROM CustomerTier ORDER BY customer_id;
+/*+ test */
+TierCountTest := SELECT tier, customers FROM TierCount ORDER BY tier;
