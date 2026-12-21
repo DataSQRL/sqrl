@@ -14,3 +14,6 @@ GoldOrders := SELECT o.id, c.level FROM Orders o
   WHERE c.level > 1;
 
 HugeOrders := SELECT id FROM Orders WHERE amount > 1000;
+
+/*+test*/
+OrderCountTest := SELECT COUNT(*) AS orders FROM Orders;

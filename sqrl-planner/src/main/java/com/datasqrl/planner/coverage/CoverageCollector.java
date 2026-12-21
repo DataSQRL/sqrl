@@ -21,6 +21,8 @@ import com.datasqrl.error.ErrorLocation.FileLocation;
 import com.datasqrl.planner.PlannerListener;
 import com.datasqrl.planner.Sqrl2FlinkSQLTranslator;
 import com.datasqrl.planner.analyzer.TableAnalysis;
+import com.datasqrl.planner.analyzer.TableOrFunctionAnalysis;
+import com.datasqrl.planner.analyzer.TableOrFunctionAnalysis.UniqueIdentifier;
 import com.datasqrl.planner.coverage.CoverageCondition.Kind;
 import com.datasqrl.planner.parser.ParsedStatement;
 import com.datasqrl.planner.parser.SQLStatement;
@@ -32,11 +34,14 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.apache.calcite.sql.JoinConditionType;
@@ -82,6 +87,7 @@ public class CoverageCollector implements PlannerListener {
 
   private final Deque<Statement> statements = new ArrayDeque<>();
   private final List<Branches> collected = new ArrayList<>();
+  private final List<TableOrFunctionAnalysis> definitions = new ArrayList<>();
 
   private record MarkedRight(SqlNode relation, SqlIdentifier marker) {}
 
@@ -113,12 +119,12 @@ public class CoverageCollector implements PlannerListener {
 
   @Override
   public void tableDefined(TableAnalysis table, ErrorLocation location) {
-    defined(table.getName());
+    defined(table.getName(), table);
   }
 
   @Override
   public void functionDefined(SqrlTableFunction function, ErrorLocation location) {
-    defined(function.getFullPath().getDisplay());
+    defined(function.getFullPath().getDisplay(), function);
   }
 
   @Override
@@ -157,7 +163,9 @@ public class CoverageCollector implements PlannerListener {
                       branches.definition(),
                       branches.kind(),
                       branches.condition(),
-                      false);
+                      false,
+                      List.of(),
+                      List.of());
               if (branches.trueQuery() == null) {
                 return condition;
               }
@@ -185,13 +193,75 @@ public class CoverageCollector implements PlannerListener {
             && !(sql instanceof SqrlPassthroughTableFunctionStatement));
   }
 
-  private void defined(String name) {
+  private void defined(String name, TableOrFunctionAnalysis definition) {
     var statement = statements.peek();
     if (statement == null) {
       return;
     }
-    statement.branches().forEach(branches -> collected.add(branches.named(name)));
+    statement
+        .branches()
+        .forEach(
+            branches -> {
+              collected.add(branches.named(name));
+              definitions.add(definition);
+            });
     statement.branches().clear();
+  }
+
+  /**
+   * A filter removes the rows of its false branch, so a test only reads them when it also reads an
+   * input of the definition without going through the definition.
+   */
+  public List<CoverageCondition> withTests(
+      List<CoverageCondition> conditions, Map<String, List<SqrlTableFunction>> testReads) {
+    return IntStream.range(0, conditions.size())
+        .mapToObj(
+            i -> {
+              var condition = conditions.get(i);
+              var definition = definitions.get(i).getIdentifier();
+              var inputs =
+                  inputs(definitions.get(i)).stream()
+                      .map(TableOrFunctionAnalysis::getIdentifier)
+                      .collect(Collectors.toSet());
+              var trueTests =
+                  testReads.entrySet().stream()
+                      .filter(test -> upstream(test.getValue(), null).contains(definition))
+                      .map(Map.Entry::getKey)
+                      .sorted()
+                      .toList();
+              var upstreamTests =
+                  testReads.entrySet().stream()
+                      .filter(
+                          test ->
+                              upstream(test.getValue(), definition).stream()
+                                  .anyMatch(inputs::contains))
+                      .map(Map.Entry::getKey)
+                      .sorted()
+                      .toList();
+              var falseTests =
+                  condition.kind() == Kind.CASE || trueTests.isEmpty() ? trueTests : upstreamTests;
+              return condition.withTests(trueTests, falseTests);
+            })
+        .toList();
+  }
+
+  private static Set<UniqueIdentifier> upstream(
+      List<SqrlTableFunction> reads, UniqueIdentifier excluded) {
+    var seen = new HashSet<UniqueIdentifier>();
+    var pending = new ArrayDeque<TableOrFunctionAnalysis>(reads);
+    while (!pending.isEmpty()) {
+      var next = pending.pop();
+      if (!next.getIdentifier().equals(excluded) && seen.add(next.getIdentifier())) {
+        pending.addAll(inputs(next));
+      }
+    }
+    return seen;
+  }
+
+  private static List<TableOrFunctionAnalysis> inputs(TableOrFunctionAnalysis definition) {
+    return definition instanceof SqrlTableFunction function
+        ? function.getFunctionAnalysis().getFromTables()
+        : ((TableAnalysis) definition).getFromTables();
   }
 
   private void collectQuery(SqlNode query, Statement statement) {

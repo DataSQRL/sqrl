@@ -25,14 +25,40 @@ import java.util.stream.Collectors;
 
 /**
  * The branch coverage of the conditions in the scripts. A branch is covered when at least one input
- * row took it, and a line is covered when all branches of its conditions are.
+ * row took it and a test reads its rows, and a line is covered when all branches of its conditions
+ * are. The branches that rows took but no test reads are not asserted.
  */
-public record CoverageReport(List<Branches> branches, List<CoverageCondition> notInstrumented) {
+public record CoverageReport(
+    List<Branches> branches, List<Branches> notAsserted, List<CoverageCondition> notInstrumented) {
 
   public record Branches(CoverageCondition condition, long trueCount, long falseCount) {
 
     int covered() {
-      return (trueCount > 0 ? 1 : 0) + (falseCount > 0 ? 1 : 0);
+      return (trueCovered() ? 1 : 0) + (falseCovered() ? 1 : 0);
+    }
+
+    boolean trueCovered() {
+      return trueCount > 0 && !condition.trueTests().isEmpty();
+    }
+
+    boolean falseCovered() {
+      return falseCount > 0 && !condition.falseTests().isEmpty();
+    }
+
+    long trueAsserted() {
+      return trueCovered() ? trueCount : 0;
+    }
+
+    long falseAsserted() {
+      return falseCovered() ? falseCount : 0;
+    }
+
+    boolean bothTaken() {
+      return trueCount > 0 && falseCount > 0;
+    }
+
+    boolean notAsserted() {
+      return (trueCount > 0 && !trueCovered()) || (falseCount > 0 && !falseCovered());
     }
   }
 
@@ -50,7 +76,8 @@ public record CoverageReport(List<Branches> branches, List<CoverageCondition> no
             .toList();
     var notInstrumented = conditions.stream().filter(c -> !c.instrumented()).toList();
 
-    return new CoverageReport(branches, notInstrumented);
+    return new CoverageReport(
+        branches, branches.stream().filter(Branches::notAsserted).toList(), notInstrumented);
   }
 
   public int branchCount() {
@@ -79,19 +106,36 @@ public record CoverageReport(List<Branches> branches, List<CoverageCondition> no
     lines.add("Lines:    " + ratio(coveredLineCount(), lineCount()));
     lines.add("Branches: " + ratio(coveredBranchCount(), branchCount()));
     branches.stream()
-        .filter(b -> b.covered() < 2)
+        .filter(b -> !b.bothTaken())
         .forEach(
             b ->
                 lines.add(
                     "Not covered: %s (true: %d, false: %d)"
                         .formatted(describe(b.condition()), b.trueCount(), b.falseCount())));
+    notAsserted.forEach(
+        b ->
+            lines.add(
+                "Not asserted: %s (%s)"
+                    .formatted(describe(b.condition()), String.join(", ", unasserted(b)))));
     notInstrumented.forEach(c -> lines.add("Not measured: " + describe(c)));
     return lines;
   }
 
+  private static List<String> unasserted(Branches b) {
+    var unasserted = new ArrayList<String>();
+    if (b.trueCount() > 0 && !b.trueCovered()) {
+      unasserted.add("true: " + b.trueCount());
+    }
+    if (b.falseCount() > 0 && !b.falseCovered()) {
+      unasserted.add("false: " + b.falseCount());
+    }
+    return unasserted;
+  }
+
   /**
-   * The report in the LCOV format. A branch that no row reached has a count of {@code -}, and the
-   * count of a line is the lowest count of its branches.
+   * The report in the LCOV format. A branch that no row reached has a count of {@code -}, the count
+   * of a branch that no test reads is 0, and the count of a line is the lowest count of its
+   * branches.
    */
   public String toLcov() {
     var lcov = new StringBuilder();
@@ -111,8 +155,8 @@ public record CoverageReport(List<Branches> branches, List<CoverageCondition> no
                     for (var block = 0; block < onLine.size(); block++) {
                       var b = onLine.get(block);
                       var reached = b.trueCount() + b.falseCount() > 0;
-                      lcov.append(brda(line, block, 0, reached, b.trueCount()));
-                      lcov.append(brda(line, block, 1, reached, b.falseCount()));
+                      lcov.append(brda(line, block, 0, reached, b.trueAsserted()));
+                      lcov.append(brda(line, block, 1, reached, b.falseAsserted()));
                     }
                   });
               var fileBranches = lines.values().stream().flatMap(List::stream).toList();
@@ -136,7 +180,10 @@ public record CoverageReport(List<Branches> branches, List<CoverageCondition> no
   }
 
   private static long minimumCount(List<Branches> onLine) {
-    return onLine.stream().mapToLong(b -> Math.min(b.trueCount(), b.falseCount())).min().orElse(0);
+    return onLine.stream()
+        .mapToLong(b -> Math.min(b.trueAsserted(), b.falseAsserted()))
+        .min()
+        .orElse(0);
   }
 
   private static String brda(int line, int block, int branch, boolean reached, long count) {

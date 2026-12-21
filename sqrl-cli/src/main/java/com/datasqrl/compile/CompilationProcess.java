@@ -158,10 +158,17 @@ public class CompilationProcess {
                 .orElse(List.of());
 
         var testPlanner = new TestPlanner(config, gqlGenerator, jdbcViews);
+        var plan = testPlanner.generateTestPlan(apiVersions, testsPath);
         testPlan =
-            testPlanner
-                .generateTestPlan(apiVersions, testsPath)
-                .withCoverage(coverageConditions.orElse(null));
+            plan.withCoverage(
+                coverage
+                    .map(
+                        collector ->
+                            collector.withTests(
+                                coverageConditions.get(),
+                                new CoverageTestReads(serverPlan.getFunctions())
+                                    .of(plan, apiVersions)))
+                    .orElse(null));
       }
     }
 

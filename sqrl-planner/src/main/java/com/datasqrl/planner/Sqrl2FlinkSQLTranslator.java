@@ -1557,10 +1557,7 @@ public class Sqrl2FlinkSQLTranslator implements AutoCloseable {
     planBuilder.addInsert(insert, batchIdx);
   }
 
-  /**
-   * Whether Flink can plan an insert on its own, with the views as they are at the end of the
-   * scripts, e.g. one that only the test runner reads, see {@link #addCheckedInsert}.
-   */
+  /** Whether Flink can plan an insert with the views as they are at the end of the scripts. */
   public boolean isPlannable(String insertSql) {
     viewPlans.restoreViews();
     try {

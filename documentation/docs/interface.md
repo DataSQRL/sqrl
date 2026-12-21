@@ -539,15 +539,20 @@ Set `test-runner.coverage` to `true` to measure which conditions in the SQRL scr
 | `ON`      | joined rows                                       | rows of the left side without a match   |
 | `HAVING`  | groups that match                                 | groups that don't match                 |
 
-A row that the pipeline retracts, for example when a join finds a match later, no longer counts. A branch is covered when at least one row takes it, and a line is covered when all branches of its conditions are covered. Conditions on function parameters are left out, since only a query sets their value. A condition that Flink can't evaluate outside of its query, for example one on a temporal join, is listed as not measured.
+A row that the pipeline retracts, for example when a join finds a match later, no longer counts. Conditions on function parameters are left out, since only a query sets their value. A condition that Flink can't evaluate outside of its query, for example one on a temporal join, is listed as not measured.
 
-The test command prints the line and branch coverage and the conditions with a branch that no row took, and writes the report in the LCOV format to `build/coverage/lcov.info`, which editors and Codecov display, and with the counts of each branch to `build/coverage/coverage.json`. The file paths in the report are relative to the project root.
+A branch is covered when at least one row takes it and a test reads its rows: the snapshot of a GraphQL test query or subscription, or of a `/*+test*/` table, reads the definition of the condition or a definition downstream of it. A `WHERE` or `HAVING` condition removes the rows of its false branch, and a join drops the left rows without a match, so their false branch also needs a test that reads an input of the definition without going through the definition. A line is covered when all branches of its conditions are covered.
+
+The test command prints the line and branch coverage, the conditions with a branch that no row took, and those with a branch that rows took but no test reads. It writes the report in the LCOV format to `build/coverage/lcov.info`, which editors and Codecov display, where a branch that no test reads has a count of 0, and with the counts and tests of each branch to `build/coverage/coverage.json`. The file paths in the report are relative to the project root.
 
 ```text
-Lines:    2/4 (50%)
-Branches: 6/8 (75%)
+Lines:    1/4 (25%)
+Branches: 2/8 (25%)
 Not covered: coverage.sqrl:14 GoldOrders [WHERE] c.level > 1 (true: 2, false: 0)
 Not covered: coverage.sqrl:16 HugeOrders [WHERE] amount > 1000 (true: 0, false: 3)
+Not asserted: coverage.sqrl:13 GoldOrders [JOIN] o.customer_id = c.cid (true: 2, false: 1)
+Not asserted: coverage.sqrl:14 GoldOrders [WHERE] c.level > 1 (true: 2)
+Not asserted: coverage.sqrl:16 HugeOrders [WHERE] amount > 1000 (false: 3)
 ```
 
-Coverage only counts the test data: it does not check whether a test reads the rows of a branch. The extra inserts run in the test job only, so they don't change the compiled plan of `compile` or `run`.
+The extra inserts run in the test job only, so they don't change the compiled plan of `compile` or `run`.

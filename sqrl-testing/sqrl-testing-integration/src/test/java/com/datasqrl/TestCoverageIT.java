@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.datasqrl.engines.FullPipelineContainerExtension;
 import com.datasqrl.engines.TestContainersForTestGoal.TestContainerHook;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,22 +44,50 @@ class TestCoverageIT {
             TN:
             SF:coverage.sqrl
             DA:10,1
-            DA:13,1
+            DA:13,0
             DA:14,0
             DA:16,0
             LF:4
-            LH:2
+            LH:1
             BRDA:10,0,0,2
             BRDA:10,0,1,1
-            BRDA:13,0,0,2
-            BRDA:13,0,1,1
-            BRDA:14,0,0,2
+            BRDA:13,0,0,0
+            BRDA:13,0,1,0
+            BRDA:14,0,0,0
             BRDA:14,0,1,0
             BRDA:16,0,0,0
-            BRDA:16,0,1,3
+            BRDA:16,0,1,0
             BRF:8
-            BRH:6
+            BRH:2
             end_of_record
             """);
+    var coverage =
+        new ObjectMapper().readTree(PROJECT.resolve("build/coverage/coverage.json").toFile());
+    assertThat(coverage.get("branches"))
+        .extracting(TestCoverageIT::describe)
+        .containsExactly(
+            "10 BigOrders WHERE 2/1 [\"bigOrders\"]/[\"OrderCountTest\"]",
+            "13 GoldOrders JOIN 2/1 []/[]",
+            "14 GoldOrders WHERE 2/0 []/[]",
+            "16 HugeOrders WHERE 0/3 []/[]");
+    assertThat(coverage.get("notAsserted"))
+        .extracting(TestCoverageIT::describe)
+        .containsExactly(
+            "13 GoldOrders JOIN 2/1 []/[]",
+            "14 GoldOrders WHERE 2/0 []/[]",
+            "16 HugeOrders WHERE 0/3 []/[]");
+  }
+
+  private static String describe(JsonNode branches) {
+    var condition = branches.get("condition");
+    return "%s %s %s %s/%s %s/%s"
+        .formatted(
+            condition.get("line").asInt(),
+            condition.get("definition").asText(),
+            condition.get("kind").asText(),
+            branches.get("trueCount").asLong(),
+            branches.get("falseCount").asLong(),
+            condition.get("trueTests"),
+            condition.get("falseTests"));
   }
 }

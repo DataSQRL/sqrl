@@ -15,12 +15,15 @@
  */
 package com.datasqrl.planner.coverage;
 
+import java.util.List;
+
 /**
  * An atomic condition of a SQRL definition, whose true and false branches the test runner counts.
  *
  * @param file the script, relative to the project root
  * @param instrumented whether the Flink job counts its branches, which it can't if Flink can't
  *     evaluate the condition outside of its query
+ * @param trueTests the tests whose snapshots read the rows of the true branch, also for falseTests
  */
 public record CoverageCondition(
     String id,
@@ -29,7 +32,9 @@ public record CoverageCondition(
     String definition,
     Kind kind,
     String condition,
-    boolean instrumented) {
+    boolean instrumented,
+    List<String> trueTests,
+    List<String> falseTests) {
 
   public enum Kind {
     WHERE,
@@ -47,6 +52,12 @@ public record CoverageCondition(
   }
 
   CoverageCondition withInstrumented(boolean instrumented) {
-    return new CoverageCondition(id, file, line, definition, kind, condition, instrumented);
+    return new CoverageCondition(
+        id, file, line, definition, kind, condition, instrumented, trueTests, falseTests);
+  }
+
+  CoverageCondition withTests(List<String> trueTests, List<String> falseTests) {
+    return new CoverageCondition(
+        id, file, line, definition, kind, condition, instrumented, trueTests, falseTests);
   }
 }

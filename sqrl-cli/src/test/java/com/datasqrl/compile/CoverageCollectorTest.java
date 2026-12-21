@@ -29,13 +29,15 @@ import com.datasqrl.planner.SqlScriptPlanner;
 import com.datasqrl.planner.Sqrl2FlinkSQLTranslator;
 import com.datasqrl.planner.coverage.CoverageCollector;
 import com.datasqrl.planner.coverage.CoverageCondition;
-import com.datasqrl.planner.coverage.CoverageCondition.Kind;
 import com.datasqrl.planner.coverage.CoverageCounters;
+import com.datasqrl.planner.dag.nodes.TableFunctionNode;
+import com.datasqrl.planner.tables.SqrlTableFunction;
 import com.datasqrl.util.ConfigLoaderUtils;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.apache.flink.table.api.EnvironmentSettings;
 import org.apache.flink.table.api.TableEnvironment;
@@ -66,6 +68,7 @@ class CoverageCollectorTest {
       Matched := SELECT o.id, c.name FROM Orders o JOIN Customers c ON o.id = c.cid WHERE c.cid > 1;
       Totals := SELECT id, SUM(amount) AS total FROM Orders GROUP BY id HAVING SUM(amount) > 20;
       ById(minId INT NOT NULL) := SELECT * FROM Orders WHERE id >= :minId AND amount < 100;
+      BigById(minId INT NOT NULL) := SELECT * FROM Big WHERE id >= :minId;
 
       EXPORT Big TO print.Big;
       """;
@@ -85,15 +88,43 @@ class CoverageCollectorTest {
     var conditions = compile().conditions();
 
     assertThat(conditions)
+        .extracting(
+            c ->
+                "%s %s:%d %s [%s] %s %s"
+                    .formatted(
+                        c.id(),
+                        c.file(),
+                        c.line(),
+                        c.definition(),
+                        c.kind(),
+                        c.condition(),
+                        c.instrumented()))
         .containsExactly(
-            new CoverageCondition("c1", "main.sqrl", 5, "Big", Kind.WHERE, "amount > 10", true),
-            new CoverageCondition("c2", "main.sqrl", 5, "Big", Kind.WHERE, "id < 100", true),
-            new CoverageCondition("c3", "main.sqrl", 6, "Sized", Kind.CASE, "amount > 1000", true),
-            new CoverageCondition("c4", "main.sqrl", 8, "Matched", Kind.JOIN, "o.id = c.cid", true),
-            new CoverageCondition("c5", "main.sqrl", 8, "Matched", Kind.WHERE, "c.cid > 1", true),
-            new CoverageCondition(
-                "c6", "main.sqrl", 9, "Totals", Kind.HAVING, "SUM(amount) > 20", true),
-            new CoverageCondition("c7", "main.sqrl", 10, "ById", Kind.WHERE, "amount < 100", true));
+            "c1 main.sqrl:5 Big [WHERE] amount > 10 true",
+            "c2 main.sqrl:5 Big [WHERE] id < 100 true",
+            "c3 main.sqrl:6 Sized [CASE] amount > 1000 true",
+            "c4 main.sqrl:8 Matched [JOIN] o.id = c.cid true",
+            "c5 main.sqrl:8 Matched [WHERE] c.cid > 1 true",
+            "c6 main.sqrl:9 Totals [HAVING] SUM(amount) > 20 true",
+            "c7 main.sqrl:10 ById [WHERE] amount < 100 true");
+  }
+
+  @Test
+  void givenTestsThatReadFunctions_whenAdded_thenFilterFalseBranchesNeedATestReadingTheInput() {
+    var compiled = compile();
+    var testReads =
+        Map.of("bigById", compiled.functions("BigById"), "byId", compiled.functions("ById"));
+
+    assertThat(compiled.collector().withTests(compiled.conditions(), testReads))
+        .extracting(c -> c.id() + " " + c.trueTests() + " " + c.falseTests())
+        .containsExactly(
+            "c1 [bigById] [byId]",
+            "c2 [bigById] [byId]",
+            "c3 [] []",
+            "c4 [] []",
+            "c5 [] []",
+            "c6 [] []",
+            "c7 [byId] [bigById]");
   }
 
   @Test
@@ -119,7 +150,18 @@ class CoverageCollectorTest {
         .containsExactly("c1 2/1", "c2 3/0", "c3 0/3", "c4 1/2", "c5 0/1", "c6 2/1", "c7 2/1");
   }
 
-  private record Compiled(List<CoverageCondition> conditions, List<String> flinkSql) {}
+  private record Compiled(
+      List<CoverageCondition> conditions,
+      List<String> flinkSql,
+      CoverageCollector collector,
+      List<SqrlTableFunction> allFunctions) {
+
+    List<SqrlTableFunction> functions(String name) {
+      return allFunctions.stream()
+          .filter(function -> function.getFullPath().getDisplay().equals(name))
+          .toList();
+    }
+  }
 
   /** Plans the main script like {@link CompilationProcess} for a test with coverage. */
   private Compiled compile() {
@@ -142,7 +184,15 @@ class CoverageCollectorTest {
               errors)) {
         planner.planMain(context.getBean(MainScript.class), Optional.empty(), translator);
         var conditions = collector.instrument(translator);
-        return new Compiled(conditions, translator.compileFlinkPlan().getFlinkSql());
+        var functions =
+            planner
+                .getDagBuilder()
+                .getDag()
+                .allNodesByClass(TableFunctionNode.class)
+                .map(TableFunctionNode::getFunction)
+                .toList();
+        return new Compiled(
+            conditions, translator.compileFlinkPlan().getFlinkSql(), collector, functions);
       }
     }
   }
