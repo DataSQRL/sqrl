@@ -181,6 +181,11 @@ const sidebars = {
     },
     {
       type: 'doc',
+      id: 'intro/evaluating',
+      label: '🔍 Evaluating DataSQRL',
+    },
+    {
+      type: 'doc',
       id: 'intro/faq',
       label: '❓ FAQ',
     },

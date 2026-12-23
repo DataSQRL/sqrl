@@ -16,10 +16,10 @@ const roundedImage: React.CSSProperties = {borderRadius: '16px', height: 'auto'}
 
 
 // Canonical copy from POSITIONING.md at the repository root: the one-sentence definition (used as the
-// meta description), the tagline, and the line that defines "operational data" under the tagline
-const definition = 'DataSQRL is an open-source harness for agentic data engineering on operational data: ' +
+// meta description), the tagline, and the line under it that says what gets built and what verifies it
+const definition = 'DataSQRL is an open-source harness for verifiable agentic data engineering: ' +
     'agents build real-time pipelines, data APIs, and data products; a compiler verifies them.';
-const tagline = 'Agentic Data Engineering for Operational Data';
+const tagline = 'Verifiable Agentic Data Engineering';
 const pageTitle = `DataSQRL: ${tagline}`;
 
 const comparisonLink = '/docs/intro/comparison';
@@ -70,7 +70,7 @@ interface Pillar {
 
 const pillars: Pillar[] = [
   {
-    title: 'Human Control',
+    title: 'Human in Control',
     claim: 'One SQL file your team can read.',
     text: 'Not thousands of lines of Python, dbt, YAML, and glue. The whole pipeline, ' +
         'from ingest to API, is expressed in SQL you can understand, run, and approve.',
@@ -189,7 +189,7 @@ export default function Home() {
               {/* ---------- Three pillars ---------- */}
               <div className="row margin-bottom--md">
                 <div className="col text--center">
-                  <h2>Automate operational data engineering without giving up control</h2>
+                  <h2>Automate data engineering without giving up control</h2>
                 </div>
               </div>
               <div className="row margin-bottom--xl">
@@ -228,7 +228,7 @@ SpendingTransactionsByTime(
                   </CodeBlock>
                 </div>
                 <div className="col col--5 col--offset-1 text--left">
-                  <h2>Human Control: Review the Logic, Not the Plumbing</h2>
+                  <h2>Human in Control: Review the Logic, Not the Plumbing</h2>
                   <p className="hero__subtitle">
                     The agent's output is declarative SQL covering ingestion,
                     transformation, storage, and a secure MCP/REST/GraphQL endpoint.

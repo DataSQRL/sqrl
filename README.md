@@ -1,4 +1,4 @@
-# DataSQRL: Agentic Data Engineering for Operational Data
+# DataSQRL: Verifiable Agentic Data Engineering
 
 [![CircleCI](https://dl.circleci.com/status-badge/img/gh/DataSQRL/sqrl/tree/main.svg?style=svg)](https://dl.circleci.com/status-badge/redirect/gh/DataSQRL/sqrl/tree/main)
 [![Docs](https://img.shields.io/badge/docs-available-brightgreen.svg)](http://docs.datasqrl.com)
@@ -7,7 +7,9 @@
 [![Docker Image Version](https://img.shields.io/docker/v/datasqrl/cmd?sort=semver)](https://hub.docker.com/r/datasqrl/cmd/tags)
 [![Maven Central](https://img.shields.io/maven-central/v/com.datasqrl/sqrl-root)](https://repo1.maven.org/maven2/com/datasqrl/sqrl-root/)
 
-**DataSQRL is an open-source harness for agentic data engineering on operational data: agents build real-time pipelines, data APIs, and data products; a compiler verifies them.**
+**We build DataSQRL in the open so that every organization can run a DataSQRL agent that it understands, trusts, and controls.**
+
+DataSQRL is an open-source harness for verifiable agentic data engineering: agents build real-time pipelines, data APIs, and data products; a compiler verifies them.
 
 It extends your coding agent with a SQL compiler, validator, and event-time simulator, so the agent can build real-time pipelines, data APIs (REST, GraphQL, MCP), and data products, and verify them before anything is deployed. Add your own skills and policies to make it your organization's DataSQRL agent.
 
@@ -31,9 +33,9 @@ Working in dbt and a warehouse? [See how DataSQRL differs](https://docs.datasqrl
 
 Operational pipelines span several systems and serve live consumers, so mistakes cannot be fixed by rerunning a model. That is why DataSQRL is built on three things.
 
-### 1. Human Control: SQL You Understand
+### 1. Human in Control: SQL You Understand
 
-Agents build faster than humans can verify. DataSQRL is designed for human control and understanding so your data pipelines and applications don't become opaque liabilities.
+Agents build faster than people can understand. The gap is intellectual control debt, and it comes due when something has to change. DataSQRL keeps a human in control: people understand what the agent builds well enough to judge it and change it.
 
 Everything the agent builds, from ingest to transform to store to serve, is expressed as **declarative SQL scripts**. It's easy to follow the logic and concise enough to review in one sitting.
 
@@ -75,7 +77,7 @@ Every data organization has its own conventions, domain vocabulary, compliance r
 Packaged into **one Docker container** which contains the DataSQRL agent that your teams, CI pipelines, and platforms can call.
 
 
-## What DataSQRL Can Build Autonomously
+## What DataSQRL Can Build
 
 ![DataSQRL compiles one logical model into pipelines, storage, and APIs across Flink, Kafka, Postgres, and Iceberg](documentation/static/img/diagrams/agentic/complete_framework_clean.svg)
 
@@ -88,7 +90,7 @@ The compiled deployment artifacts run on proven open-source technologies that yo
 
 ## Getting Started
 
-The DataSQRL core agent (`datasqrl/core-agent`) wraps the Pi coding agent with the DataSQRL harness and skills in one Docker image. All you need is [Docker](https://www.docker.com/products/docker-desktop/) and an API key from your LLM provider. Run it in your project folder:
+The DataSQRL core agent (`datasqrl/core-agent`) wraps the Pi coding agent with the DataSQRL harness and skills in one Docker image. It is part of this repository, and a blueprint you can [extend into your own agent](agent/README.md#extend-the-core-agent). All you need is [Docker](https://www.docker.com/products/docker-desktop/) and an API key from your LLM provider. Run it in your project folder:
 
 ```bash
 docker run -e ANTHROPIC_API_KEY -it --rm -e TERM -e COLORTERM -v "$PWD":/workspace -w /workspace datasqrl/core-agent
@@ -102,19 +104,22 @@ Then tell the agent what you need in plain English:
 
 You get SQL scripts with tests that you can read, run, and verify.
 
-The **advanced agent** extends the core agent with verifiers, judges, and implementation loops, plus planning and deployment workflows. Run it from Claude Code, Codex, Cursor, or GitHub Copilot with the [DataSQRL plugin](https://github.com/DataSQRL/datasqrl-plugin). The [Getting Started guide](https://docs.datasqrl.com/docs/intro/getting-started) covers both agents in detail.
+The **advanced agent** extends the core agent with verifiers, judges, and implementation loops, plus planning and deployment workflows. It is free to use, but not open source. Run it from Claude Code, Codex, Cursor, or GitHub Copilot with the [DataSQRL plugin](https://github.com/DataSQRL/datasqrl-plugin). The [Getting Started guide](https://docs.datasqrl.com/docs/intro/getting-started) covers both agents in detail.
 
 ## Next steps
 - [Getting Started tutorial](https://docs.datasqrl.com/docs/intro/getting-started)
+- [Evaluating DataSQRL in your organization](https://docs.datasqrl.com/docs/intro/evaluating): how verification and review work, where your data goes, and a first small project
 - Look at examples of what DataSQRL can build:
   - [Collection of self-contained data products and APIs](https://github.com/DataSQRL/datasqrl-examples/)
   - [Complex enterprise example](https://github.com/datasqrl-colab/finance-demo) for a fictional bank, built from [a semantic data catalog](https://github.com/datasqrl-colab/finance-data-catalog-demo)
-- Learn about the [architecture and motivation of the DataSQRL harness](https://docs.datasqrl.com/blog/agentic-data-engineering-harness)
+- Learn [how DataSQRL works](https://docs.datasqrl.com/docs/deepdive), step by step
 - Use this codebase to build your own DataSQRL agent
 
 
-## Contributing
+## Project Status and Contributing
 
-We are building DataSQRL in the open so that every organization can run a DataSQRL agent that it understands, trusts, and controls.
+DataSQRL is also the reference implementation for a community of data leaders who work out how people stay in control of the data systems AI builds.
 
-Tell us what works and what doesn't by [filing an issue](https://github.com/DataSQRL/sqrl/issues) or starting a discussion. Code contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **What is maintained:** everything in this repository, which includes the SQRL language, compiler, validator, simulator, API server, and core agent. New releases come out every few weeks, and [`SECURITY.md`](SECURITY.md) lists the versions that get security fixes.
+- **What helps most:** a [bug report](https://github.com/DataSQRL/sqrl/issues) with a small script that reproduces the problem, and what you found when you evaluated DataSQRL: what a check missed, or what was hard to understand.
+- **Code and docs:** small fixes can go straight to a pull request. For anything larger, start a [discussion](https://github.com/DataSQRL/sqrl/discussions) first, so we can agree on the approach before you invest time. See [`CONTRIBUTING.md`](CONTRIBUTING.md).

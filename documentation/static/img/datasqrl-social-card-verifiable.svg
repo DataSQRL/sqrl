@@ -15,8 +15,8 @@
   <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
     <text x="502" y="250" font-size="112" font-weight="700" fill="#1e3a5f">DataSQRL</text>
     <rect x="506" y="290" width="96" height="6" rx="3" fill="#a77be0"/>
-    <text x="504" y="370" font-size="44" font-weight="700" fill="#33608c">Agentic Data Engineering</text>
-    <text x="504" y="424" font-size="44" font-weight="700" fill="#33608c">for Operational Data</text>
+    <text x="504" y="370" font-size="44" font-weight="700" fill="#33608c">Verifiable Agentic</text>
+    <text x="504" y="424" font-size="44" font-weight="700" fill="#33608c">Data Engineering</text>
     <text x="505" y="484" font-size="26" font-weight="500" fill="#4a5f78">Real-time pipelines · Data APIs · Data products</text>
     <text x="505" y="530" font-size="28" font-weight="700" fill="#6b3fb0">Agents build it. The compiler verifies it.</text>
     <text x="1150" y="636" font-size="22" font-weight="500" fill="#33608c" text-anchor="end">docs.datasqrl.com</text>

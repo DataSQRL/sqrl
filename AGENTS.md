@@ -4,8 +4,8 @@ This file provides guidance to coding agents (e.g., Claude Code, Codex) when wor
 
 ## Project Overview
 
-DataSQRL is an open-source harness for agentic data engineering on operational data: agents build real-time
-pipelines, data APIs, and data products; a compiler verifies them. It extends coding agents with a SQL compiler,
+DataSQRL is an open-source harness for verifiable agentic data engineering: agents build real-time pipelines,
+data APIs, and data products; a compiler verifies them. It extends coding agents with a SQL compiler,
 a validator, an event-time simulator, and skills. The compiler turns SQL-like scripts (SQRL) into complete data
 pipelines that integrate Kafka, Flink, PostgreSQL, Iceberg, GraphQL APIs, and LLM tooling. Built with Java 17 and Maven.
 

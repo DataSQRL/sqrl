@@ -9,15 +9,17 @@ import HomepageHeader, {HomepageHeaderProps} from '../components/HomepageHeader'
 
 const header: HomepageHeaderProps = {
   title: 'DataSQRL Community',
-  tagLine: "Let's build with data together",
+  tagLine: 'Built in the open, so you can check how it works',
   text: (
       <>
-        DataSQRL is a friendly, supportive, and inclusive community of data developers.
-        We would love for you to nerd out with us and join our open-source community.
+        We build DataSQRL in the open so that every organization can run a DataSQRL agent that it understands,
+        trusts, and controls. Read the code, run it, and tell us where it falls short. DataSQRL is also the
+        reference implementation for a community of data leaders who work out how people stay in control of the
+        data systems AI builds.
       </>
   ),
   buttonLink: 'https://github.com/DataSQRL/sqrl',
-  buttonText: 'Join us on GitHub',
+  buttonText: 'View on GitHub',
   image: '/img/undraw/community.svg',
 };
 

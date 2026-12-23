@@ -25,7 +25,7 @@
   <packaging>pom</packaging>
 
   <name>SQRL</name>
-  <description>DataSQRL is an open-source harness for agentic data engineering on operational data: agents build
+  <description>DataSQRL is an open-source harness for verifiable agentic data engineering: agents build
     real-time pipelines, data APIs, and data products; a compiler verifies them.</description>
   <url>https://docs.datasqrl.com/</url>
 

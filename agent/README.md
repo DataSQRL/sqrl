@@ -1,6 +1,6 @@
 # DataSQRL core agent
 
-DataSQRL is an open-source harness for agentic data engineering on operational data: agents build real-time pipelines, data APIs, and data products; a compiler verifies them.
+DataSQRL is an open-source harness for verifiable agentic data engineering: agents build real-time pipelines, data APIs, and data products; a compiler verifies them.
 
 This directory defines the DataSQRL core agent (`datasqrl/core-agent`), a baseline interactive coding agent for DataSQRL projects. It combines the DataSQRL CLI with [Pi](https://pi.dev), DataSQRL-specific instructions, and skills for building data pipelines, connectors, configuration, and APIs. The advanced agent extends it with verifiers, judges, and implementation loops.
 

@@ -1,11 +1,11 @@
 ---
 title: "DataSQRL Documentation"
-description: "DataSQRL is an open-source harness for agentic data engineering on operational data: agents build real-time pipelines, data APIs, and data products; a compiler verifies them."
+description: "DataSQRL is an open-source harness for verifiable agentic data engineering: agents build real-time pipelines, data APIs, and data products; a compiler verifies them."
 ---
 
 # DataSQRL Documentation
 
-DataSQRL is an open-source **harness for agentic data engineering on operational data**: agents build real-time pipelines, data APIs, and data products; a compiler verifies them. It extends your coding agent (Claude Code, Codex, OpenCode, Pi, and others) with a SQL compiler, a validator, an event-time simulator, and your own skills and policies, designed around **human control, correctness, and safety**.
+DataSQRL is an open-source **harness for verifiable agentic data engineering**: agents build real-time pipelines, data APIs, and data products; a compiler verifies them. It extends your coding agent (Claude Code, Codex, OpenCode, Pi, and others) with a SQL compiler, a validator, an event-time simulator, and your own skills and policies, designed around **a human in control, correctness, and safety**.
 
 <img src="/img/diagrams/agentic/harness_toolkit.svg" alt="DataSQRL harness: your skills and policies, a coding agent, and the DataSQRL compiler, validator, and simulator packaged as one DataSQRL agent" style={{width: '100%'}} />
 
@@ -24,7 +24,7 @@ Working in dbt and a warehouse? See [How DataSQRL Compares](comparison).
 3. **The simulator tests.** Pipelines run locally with timestamp-accurate event replay, so time-dependent behavior becomes a deterministic test.
 4. **You review and deploy.** [Compilation outputs](../compilation-output) such as the pipeline DAG and lineage support human review and automated policy checks. The artifacts run on open-source infrastructure you operate yourself.
 
-For the full design, read the [harness architecture](/blog/agentic-data-engineering-harness).
+For the full design, read [How DataSQRL Works](../deepdive).
 
 ## Where to Go Next
 
@@ -33,6 +33,7 @@ For the full design, read the [harness architecture](/blog/agentic-data-engineer
 | Try it on my own data | [Getting Started](getting-started): run the core agent in Docker, or the advanced agent from Claude Code, Codex, Cursor, or Copilot through the DataSQRL plugin |
 | See what it can build | [Examples](examples): data products for a retail bank, plus self-contained pipelines across many use cases |
 | Compare DataSQRL to dbt, Flink, streaming databases, and other tools | [How DataSQRL Compares](comparison): analytics versus operational data engineering, and when to use which |
+| Evaluate DataSQRL for my organization | [Evaluating DataSQRL](evaluating): how verification and review work, where your data goes, and a first small project |
 | Get short answers to common questions | [FAQ](faq): scope, infrastructure, lock-in, extensibility, and policies |
 | Understand why a harness matters | The four-part series: [broken seams](/blog/p1-broken-at-seams), [relational introspection](/blog/p2-validator-relational-introspection), [event-time testing](/blog/p3-testing-framework), and [human understanding](/blog/p4-human-understanding-one-sql-file) |
 | Read and review the SQL an agent produces | [SQRL Language](../sqrl-language) and [Streaming Concepts](concepts) |
@@ -50,6 +51,7 @@ For the full design, read the [harness architecture](/blog/agentic-data-engineer
 - [Getting Started](getting-started): set up the DataSQRL agent and build your first pipeline
 - [Examples](examples): a gallery of what DataSQRL can build
 - [How DataSQRL Compares](comparison): DataSQRL next to dbt, warehouse-native agents, streaming databases, and plain coding agents
+- [Evaluating DataSQRL](evaluating): what to check before you use it in your organization
 - [FAQ](faq): common questions
 
 **Core concepts**
