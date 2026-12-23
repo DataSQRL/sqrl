@@ -85,7 +85,7 @@ The [agent README on GitHub](https://github.com/DataSQRL/sqrl/blob/main/agent/RE
 
 The advanced agent extends the core agent with verifiers, judges, and implementation loops, plus planning and deployment workflows. You run it from your existing coding agent (Claude Code, Codex, Cursor, or GitHub Copilot) through the DataSQRL plugin, which works with GitHub to act as your data engineering sidekick.
 
-Install the DataSQRL plugin, describe the pipeline you want in plain English, review the plan, and let the advanced agent build it. It implements, compiles, tests, verifies, and refines the pipeline until the tests pass. It is more thorough and complete than the core agent but takes more time and resources to run. The advanced agent is free to use, but not open source.
+Install the DataSQRL plugin, describe the pipeline you want in plain English, review the plan, and let the advanced agent build it. It implements, compiles, tests, verifies, and refines the pipeline until the tests pass. It is more thorough and complete than the core agent but takes more time and resources to run. The advanced agent is free to use.
 
 ### Prerequisites
 

@@ -104,11 +104,10 @@ Then tell the agent what you need in plain English:
 
 You get SQL scripts with tests that you can read, run, and verify.
 
-The **advanced agent** extends the core agent with verifiers, judges, and implementation loops, plus planning and deployment workflows. It is free to use, but not open source. Run it from Claude Code, Codex, Cursor, or GitHub Copilot with the [DataSQRL plugin](https://github.com/DataSQRL/datasqrl-plugin). The [Getting Started guide](https://docs.datasqrl.com/docs/intro/getting-started) covers both agents in detail.
+The **advanced agent** extends the core agent with verifiers, judges, and implementation loops, plus planning and deployment workflows. It is free to use. Run it from Claude Code, Codex, Cursor, or GitHub Copilot with the [DataSQRL plugin](https://github.com/DataSQRL/datasqrl-plugin). The [Getting Started guide](https://docs.datasqrl.com/docs/intro/getting-started) covers both agents in detail.
 
 ## Next steps
 - [Getting Started tutorial](https://docs.datasqrl.com/docs/intro/getting-started)
-- [Evaluating DataSQRL in your organization](https://docs.datasqrl.com/docs/intro/evaluating): how verification and review work, where your data goes, and a first small project
 - Look at examples of what DataSQRL can build:
   - [Collection of self-contained data products and APIs](https://github.com/DataSQRL/datasqrl-examples/)
   - [Complex enterprise example](https://github.com/datasqrl-colab/finance-demo) for a fictional bank, built from [a semantic data catalog](https://github.com/datasqrl-colab/finance-data-catalog-demo)
@@ -117,8 +116,6 @@ The **advanced agent** extends the core agent with verifiers, judges, and implem
 
 
 ## Project Status and Contributing
-
-DataSQRL is also the reference implementation for a community of data leaders who work out how people stay in control of the data systems AI builds.
 
 - **What is maintained:** everything in this repository, which includes the SQRL language, compiler, validator, simulator, API server, and core agent. New releases come out every few weeks, and [`SECURITY.md`](SECURITY.md) lists the versions that get security fixes.
 - **What helps most:** a [bug report](https://github.com/DataSQRL/sqrl/issues) with a small script that reproduces the problem, and what you found when you evaluated DataSQRL: what a check missed, or what was hard to understand.

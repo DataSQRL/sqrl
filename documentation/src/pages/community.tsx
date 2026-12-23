@@ -13,9 +13,7 @@ const header: HomepageHeaderProps = {
   text: (
       <>
         We build DataSQRL in the open so that every organization can run a DataSQRL agent that it understands,
-        trusts, and controls. Read the code, run it, and tell us where it falls short. DataSQRL is also the
-        reference implementation for a community of data leaders who work out how people stay in control of the
-        data systems AI builds.
+        trusts, and controls. Read the code, run it, and tell us where it falls short.
       </>
   ),
   buttonLink: 'https://github.com/DataSQRL/sqrl',

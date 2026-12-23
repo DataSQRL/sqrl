@@ -106,11 +106,11 @@ Suggestion: Add a timestamp column with WATERMARK definition:
   WATERMARK FOR tx_time AS tx_time - INTERVAL '5' SECOND
 ```
 
-### Operations: Continuous Monitoring and Verified Troubleshooting
+### Operations: Continuous Monitoring and Autonomous Troubleshooting
 
 Building pipelines is only half the challenge. When you're managing dozens of AI-generated data pipelines in production, operations becomes the bottleneck. Traditional monitoring approaches (dashboards, manual alerts, runbooks) can't scale when pipeline count grows faster than team headcount.
 
-The framework needs to take over the routine work of operations and leave the decisions to people:
+The framework needs to support autonomous operations:
 
 **Continuous Monitoring**
 - Real-time data quality assertions that validate business rules on every record
@@ -118,19 +118,18 @@ The framework needs to take over the routine work of operations and leave the de
 - Schema drift detection that catches upstream changes before they break downstream consumers
 - Resource utilization monitoring that identifies capacity issues before they cause failures
 
-**Verified Troubleshooting**
+**Autonomous Troubleshooting**
 - Automatic correlation of symptoms to root causes using lineage information
-- Automatic recovery from common failures that leaves the pipeline itself unchanged (connector reconnection, checkpoint recovery, partition rebalancing)
+- Self-healing for common failure modes (connector reconnection, checkpoint recovery, partition rebalancing)
 - Intelligent alerting that groups related issues and suppresses noise
-- Runbook automation for standard steps that engineers have defined in advance, such as restarting a failed job
-- Proposed fixes for everything else: the agent writes the fix, the harness checks and tests it, and an engineer approves it before it runs
+- Runbook automation that executes standard remediation steps without human intervention
 
 **Observability Integration**
 - Structured logging that links every record to its source transformation
 - Distributed tracing across the complete pipeline (Kafka → Flink → Postgres → API)
 - Metrics export to existing observability platforms (Prometheus, Datadog, CloudWatch)
 
-The goal is a team of three data engineers being able to operate dozens of pipelines in production and still understand each one. That's only possible when agents take over the drudgery. They can trace a problem, run a predefined recovery step, and test a fix autonomously, because the harness checks the result. A new version of a pipeline is different: a person who understands it decides whether it ships.
+The goal is a team of three data engineers being able to operate dozens pipelines in production. That's only possible when the harness handles routine operations autonomously and escalates only the issues that genuinely require human judgment.
 
 ## Capturing Data Engineering Expertise
 
@@ -227,7 +226,7 @@ Static validation catches many issues but can't substitute for execution feedbac
 
 **Simulation**: Execute pipelines locally with timestamp-accurate event replay. The simulator runs the complete stack (Flink, Kafka, Postgres) in Docker, enabling agents to test against realistic data volumes and timing scenarios. Crucially, simulation is deterministic: the same inputs always produce the same outputs, enabling reliable regression testing.
 
-**Production Telemetry**: Monitor deployed pipelines and correlate observations back to source code. When latency increases or data quality degrades, the harness links metrics to specific transformations, so the agent can trace the cause and propose a fix that an engineer can check.
+**Production Telemetry**: Monitor deployed pipelines and correlate observations back to source code. When latency increases or data quality degrades, the harness links metrics to specific transformations, enabling autonomous troubleshooting.
 
 <img src="/img/diagrams/agentic/feedback_loops.png" alt="Feedback loops from harness components back to coding agent" style={{width: '100%'}}/>
 

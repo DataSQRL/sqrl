@@ -8,10 +8,6 @@ Why the project exists. It opens the README, above the definition:
 
 We build DataSQRL in the open so that every organization can run a DataSQRL agent that it understands, trusts, and controls.
 
-One neutral sentence points to the community effort behind it. It has no link and no sign-up:
-
-DataSQRL is also the reference implementation for a community of data leaders who work out how people stay in control of the data systems AI builds.
-
 ## Tagline
 
 Verifiable agentic data engineering.
@@ -90,7 +86,7 @@ One name per thing. The right-hand column lists terms that should be replaced.
 | intellectual control debt | What builds up when agents build faster than people understand. It comes due when something has to change. | opaque liabilities |
 | DataSQRL agent | A coding agent running with the harness. The generic term for the core, advanced, and pro agents. | data engineering agent, DataSQRL Code Agent |
 | core agent | The core of the DataSQRL agent, packaged so it can be used on its own: a coding agent with the DataSQRL CLI, instructions, and skills. A blueprint to extend into your own agent. Open source, defined in `agent/` of the `sqrl` repository, and published as the `datasqrl/core-agent` Docker image. | basic agent, generic agent, standalone agent |
-| advanced agent | Extends the core agent with verifiers, judges, and implementation loops that implement, compile, test, verify, and refine a pipeline until it passes. Free to use, published as the `ghcr.io/datasqrl/adv-agent` image, and run through the DataSQRL plugin. Its source is not published, so don't call it open source. | open-source edition |
+| advanced agent | Extends the core agent with verifiers, judges, and implementation loops that implement, compile, test, verify, and refine a pipeline until it passes. Free to use, published as the `ghcr.io/datasqrl/adv-agent` image, and run through the DataSQRL plugin. | open-source edition |
 | pro agent | The commercial offering. Extends the advanced agent with enterprise features. | pro edition |
 | DataSQRL plugin | Installs DataSQRL into Claude Code, Codex, Cursor, or Copilot, and runs the advanced agent from there, or the pro agent for customers who have it. The plugin is open source. | sub-agent |
 | compiler | Turns SQRL into deployment assets for every system and checks them against each other. | build tool, transpiler |

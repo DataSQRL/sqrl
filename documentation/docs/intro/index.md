@@ -33,7 +33,6 @@ For the full design, read [How DataSQRL Works](../deepdive).
 | Try it on my own data | [Getting Started](getting-started): run the core agent in Docker, or the advanced agent from Claude Code, Codex, Cursor, or Copilot through the DataSQRL plugin |
 | See what it can build | [Examples](examples): data products for a retail bank, plus self-contained pipelines across many use cases |
 | Compare DataSQRL to dbt, Flink, streaming databases, and other tools | [How DataSQRL Compares](comparison): analytics versus operational data engineering, and when to use which |
-| Evaluate DataSQRL for my organization | [Evaluating DataSQRL](evaluating): how verification and review work, where your data goes, and a first small project |
 | Get short answers to common questions | [FAQ](faq): scope, infrastructure, lock-in, extensibility, and policies |
 | Understand why a harness matters | The four-part series: [broken seams](/blog/p1-broken-at-seams), [relational introspection](/blog/p2-validator-relational-introspection), [event-time testing](/blog/p3-testing-framework), and [human understanding](/blog/p4-human-understanding-one-sql-file) |
 | Read and review the SQL an agent produces | [SQRL Language](../sqrl-language) and [Streaming Concepts](concepts) |
@@ -51,7 +50,6 @@ For the full design, read [How DataSQRL Works](../deepdive).
 - [Getting Started](getting-started): set up the DataSQRL agent and build your first pipeline
 - [Examples](examples): a gallery of what DataSQRL can build
 - [How DataSQRL Compares](comparison): DataSQRL next to dbt, warehouse-native agents, streaming databases, and plain coding agents
-- [Evaluating DataSQRL](evaluating): what to check before you use it in your organization
 - [FAQ](faq): common questions
 
 **Core concepts**
