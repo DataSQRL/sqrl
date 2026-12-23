@@ -2,31 +2,40 @@
 
 These texts are the source of truth for how DataSQRL describes itself. Every other description of DataSQRL, in this repository and outside it (READMEs, docs, site metadata, `llms.txt`, package descriptions, Docker Hub, social profiles), is copied or derived from here. Change the text here first, then propagate it.
 
+## Belief
+
+Why the project exists. It opens the README, above the definition:
+
+We build DataSQRL in the open so that every organization can run a DataSQRL agent that it understands, trusts, and controls.
+
 ## Tagline
 
-Agentic data engineering for operational data.
+Verifiable agentic data engineering.
 
-Short variants, for tight spaces:
+It's short enough for a badge, the GitHub About text, and a social bio. "Verifiable" comes first because agents can already build. The question is whether people can check the result.
+
+The tagline doesn't say which kind of data engineering DataSQRL is for. [How DataSQRL Compares](https://docs.datasqrl.com/docs/intro/comparison) explains what "operational" means and how it differs from analytics engineering, so link there instead of adding "operational" to the tagline.
+
+Supporting lines:
 
 | Use | Line |
 | --- | --- |
-| Badge, GitHub About, social bio | Agentic operational data engineering |
 | Contrast line for talks and posts | Analytics engineering has dbt. Operational data engineering has DataSQRL. |
 | Mechanism line under a headline | Agents build it. The compiler verifies it. |
 
-"Operational data" alone can be misread, so wherever the tagline appears, the line under it defines the term:
+Wherever the tagline appears, the line under it says what gets built and what verifies it:
 
 > Real-time pipelines, data APIs, and data products on Kafka, Flink, Postgres, and Iceberg. Built by your coding agent, verified by a compiler.
 
-## Definition (25 words)
+## Definition (23 words)
 
 Use this text word for word wherever "the one-sentence definition" is needed:
 
-DataSQRL is an open-source harness for agentic data engineering on operational data: agents build real-time pipelines, data APIs, and data products; a compiler verifies them.
+DataSQRL is an open-source harness for verifiable agentic data engineering: agents build real-time pipelines, data APIs, and data products; a compiler verifies them.
 
-## Boilerplate (61 words)
+## Boilerplate (59 words)
 
-DataSQRL is an open-source harness for agentic data engineering on operational data. It extends coding agents with a SQL compiler, validator, and event-time simulator. Agents build real-time pipelines, data APIs, and data products on Kafka, Flink, Postgres, Iceberg, Spark SQL, Snowflake, and DuckDB, and the compiler verifies them across every system before deployment. Apache 2.0 licensed, it runs on your infrastructure.
+DataSQRL is an open-source harness for verifiable agentic data engineering. It extends coding agents with a SQL compiler, validator, and event-time simulator. Agents build real-time pipelines, data APIs, and data products on Kafka, Flink, Postgres, Iceberg, Spark SQL, Snowflake, and DuckDB, and the compiler verifies them across every system before deployment. Apache 2.0 licensed, it runs on your infrastructure.
 
 ## When to use DataSQRL
 
@@ -70,26 +79,30 @@ One name per thing. The right-hand column lists terms that should be replaced.
 | --- | --- | --- |
 | DataSQRL | The project and the company. One word, capital SQRL. | Data SQRL, Datasqrl, Data Squirrel |
 | harness | What DataSQRL is: the compiler, validator, simulator, and skills that wrap a coding agent. | toolkit, framework, platform |
-| operational data engineering | The category: moving, processing, and serving data across systems, in real time or in batches. The counterpart to analytics engineering. | streaming data applications, data streaming framework, data automation |
+| verifiable agentic data engineering | What DataSQRL is for: agents build the pipelines, and everything they build can be checked, by the compiler, by tests, and by a person who reads the SQL. | agentic data engineering for operational data, agentic operational data engineering |
+| operational data engineering | The kind of data engineering DataSQRL is built for: moving, processing, and serving data across systems, in real time or in batches. The counterpart to analytics engineering. | streaming data applications, data streaming framework, data automation |
 | operational data | Data that feeds applications, customers, and AI agents, as opposed to data modeled for reports and BI. | real-time data (when used as the category) |
-| DataSQRL agent | A coding agent running with the harness. The generic term for the core and advanced agents. | data engineering agent, DataSQRL Code Agent |
-| core agent | The core of the DataSQRL agent, packaged so it can be used on its own: a coding agent with the DataSQRL CLI, instructions, and skills. Open source, defined in `agent/` of the `sqrl` repository, and published as the `datasqrl/core-agent` Docker image. | basic agent, generic agent, standalone agent |
-| advanced agent | Extends the core agent with verifiers, judges, and implementation loops that implement, compile, test, verify, and refine a pipeline until it passes. Open source, published as `ghcr.io/datasqrl/adv-agent`, and run through the DataSQRL plugin. | open-source edition |
-| DataSQRL plugin | Installs DataSQRL into Claude Code, Codex, Cursor, or Copilot, and runs the advanced agent from there. | sub-agent |
+| human in control | People understand what the agent builds well enough to judge it, change it, and decide what comes next. | human control, human in the loop, human on the loop |
+| intellectual control debt | What builds up when agents build faster than people understand. It comes due when something has to change. | opaque liabilities |
+| DataSQRL agent | A coding agent running with the harness. The generic term for the core, advanced, and pro agents. | data engineering agent, DataSQRL Code Agent |
+| core agent | The core of the DataSQRL agent, packaged so it can be used on its own: a coding agent with the DataSQRL CLI, instructions, and skills. A blueprint to extend into your own agent. Open source, defined in `agent/` of the `sqrl` repository, and published as the `datasqrl/core-agent` Docker image. | basic agent, generic agent, standalone agent |
+| advanced agent | Extends the core agent with verifiers, judges, and implementation loops that implement, compile, test, verify, and refine a pipeline until it passes. Free to use, published as the `ghcr.io/datasqrl/adv-agent` image, and run through the DataSQRL plugin. | open-source edition |
+| pro agent | The commercial offering. Extends the advanced agent with enterprise features. | pro edition |
+| DataSQRL plugin | Installs DataSQRL into Claude Code, Codex, Cursor, or Copilot, and runs the advanced agent from there, or the pro agent for customers who have it. The plugin is open source. | sub-agent |
 | compiler | Turns SQRL into deployment assets for every system and checks them against each other. | build tool, transpiler |
 | validator | The compiler stage that checks keys, timestamps, table types, and engine capabilities. | linter |
 | simulator | Runs the compiled pipeline locally and replays events at their original timestamps. | test runner, event-time simulator (after first mention) |
 | SQRL | The language: Flink SQL plus imports, exports, relationships, and API definitions. | DataSQRL SQL, SQRL script language |
 | data API | A GraphQL, REST, or MCP endpoint generated from SQRL. | data service, streaming API |
 | data product | A pipeline plus its data API, built for one business need. | data application, data app |
-| DataSQRL Cloud | The managed deployment service. | cloud, hosted DataSQRL |
+| DataSQRL Cloud | The commercial product: the environment and runtime that deploys and operates DataSQRL pipelines in production, in your own cloud account, on-premises, or hosted by DataSQRL. | cloud, hosted DataSQRL, managed deployment service |
 
 ## llms-intro opening
 
 The opening of `documentation/scripts/llms-intro.md`, which becomes the start of `/llms.txt` and `/docs/llms-full.txt`:
 
 ```markdown
-> DataSQRL is an open-source harness for agentic data engineering on operational data. It extends coding agents with a SQL compiler, validator, and event-time simulator. Agents build real-time pipelines, data APIs, and data products on Kafka, Flink, Postgres, Iceberg, Spark SQL, Snowflake, and DuckDB, and the compiler verifies them across every system before deployment. Apache 2.0 licensed, it runs on your infrastructure.
+> DataSQRL is an open-source harness for verifiable agentic data engineering. It extends coding agents with a SQL compiler, validator, and event-time simulator. Agents build real-time pipelines, data APIs, and data products on Kafka, Flink, Postgres, Iceberg, Spark SQL, Snowflake, and DuckDB, and the compiler verifies them across every system before deployment. Apache 2.0 licensed, it runs on your infrastructure.
 
 Key facts for working with DataSQRL:
 

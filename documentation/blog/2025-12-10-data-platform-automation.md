@@ -1,7 +1,7 @@
 ---
 slug: data-platform-automation
 title: "World Model for Data Platform Automation"
-description: "How DataSQRL uses a world model of the data platform to give AI coding agents the guardrails and feedback to build and operate data pipelines autonomously."
+description: "How DataSQRL uses a world model of the data platform to give AI coding agents the guardrails and feedback to build data pipelines that people can verify and control."
 image: /img/diagrams/world_model_architecture.png
 authors: [matthias]
 tags: [release]
@@ -10,8 +10,8 @@ unlisted: true
 
 # Data Platform Automation
 
-DataSQRL is an open-source data automation framework that provides guardrails and feedback for AI coding agents to develop and operate data pipelines, data products, and data APIs autonomously.
-You can customize DataSQRL as the foundation of your self-driving data platform. Our goal is to develop DataSQRL into a comprehensive world model for data platform automation.
+DataSQRL is an open-source data automation framework that provides guardrails and feedback for AI coding agents that develop data pipelines, data products, and data APIs. Inside those guardrails, an agent can write, test, and refine an implementation autonomously, because every step is checked. People decide what gets built, and they review the result before it runs in production.
+You can customize DataSQRL as the foundation for automating your data platform. Our goal is to develop DataSQRL into a comprehensive world model for data platform automation.
 
 <!-- truncate -->
 
@@ -30,6 +30,8 @@ Consider self-driving cars as an example. Neural networks power environmental pe
 The neural network alone cannot infer the rules of the road or the relationships that make a driving environment coherent. It needs a world model for driving.
 
 **DataSQRL plays that grounding role for coding agents in the context of data platforms and data pipelines.**
+
+The comparison ends at the steering wheel. A car only has to reach the destination you give it. A data platform needs people who understand it, because they decide what the data means, which rules apply, and when a change is good enough to ship. The world model takes over the drudgery and checks the work, so people have room for those decisions.
 
 Let's look at the individual components of DataSQRL to understand how it provides that grounding for AI by building a world model for data processing.
 
@@ -282,12 +284,12 @@ Correlating that data back to the physical model is not fully abstracted yet and
 
 # Summary
 
-DataSQRL is a data automation framework that provides the foundational building blocks for autonomous data platforms. DataSQRL provides a world model consisting of a conceptual framework, validator, and real-world simulator. It uses a neuro-symbolic approach for integrating solvers, planners, and transpilers to handle deterministic optimizations, following the principle of keeping the agentic context and task scope narrow to improve accuracy.
-DataSQRL empowers coding agents with a feedback loop, which enables automation through iterative refinement.
+DataSQRL is a data automation framework that provides the foundational building blocks for data platforms that AI helps to build and people control. DataSQRL provides a world model consisting of a conceptual framework, validator, and real-world simulator. It uses a neuro-symbolic approach for integrating solvers, planners, and transpilers to handle deterministic optimizations, following the principle of keeping the agentic context and task scope narrow to improve accuracy.
+DataSQRL gives coding agents a feedback loop, so they can refine an implementation on their own until it passes the checks. Then a person reviews it.
 
 DataSQRL is a flexible framework that can be adapted to multiple data engines and extended for custom verification rules, analyses, and feedback.
 
-[DataSQRL is open-source](https://github.com/DataSQRL/sqrl) so you can customize it to build a self-driving data platform tailored to your requirements.
+[DataSQRL is open-source](https://github.com/DataSQRL/sqrl) so you can customize it to automate the routine work on your data platform and keep your team in control of it.
 
 # Getting Started
 

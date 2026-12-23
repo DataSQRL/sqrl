@@ -1,11 +1,11 @@
 ---
 title: "DataSQRL Documentation"
-description: "DataSQRL is an open-source harness for agentic data engineering on operational data: agents build real-time pipelines, data APIs, and data products; a compiler verifies them."
+description: "DataSQRL is an open-source harness for verifiable agentic data engineering: agents build real-time pipelines, data APIs, and data products; a compiler verifies them."
 ---
 
 # DataSQRL Documentation
 
-DataSQRL is an open-source **harness for agentic data engineering on operational data**: agents build real-time pipelines, data APIs, and data products; a compiler verifies them. It extends your coding agent (Claude Code, Codex, OpenCode, Pi, and others) with a SQL compiler, a validator, an event-time simulator, and your own skills and policies, designed around **human control, correctness, and safety**.
+DataSQRL is an open-source **harness for verifiable agentic data engineering**: agents build real-time pipelines, data APIs, and data products; a compiler verifies them. It extends your coding agent (Claude Code, Codex, OpenCode, Pi, and others) with a SQL compiler, a validator, an event-time simulator, and your own skills and policies, designed around **a human in control, correctness, and safety**.
 
 <img src="/img/diagrams/agentic/harness_toolkit.svg" alt="DataSQRL harness: your skills and policies, a coding agent, and the DataSQRL compiler, validator, and simulator packaged as one DataSQRL agent" style={{width: '100%'}} />
 
@@ -24,7 +24,7 @@ Working in dbt and a warehouse? See [How DataSQRL Compares](comparison).
 3. **The simulator tests.** Pipelines run locally with timestamp-accurate event replay, so time-dependent behavior becomes a deterministic test.
 4. **You review and deploy.** [Compilation outputs](../compilation-output) such as the pipeline DAG and lineage support human review and automated policy checks. The artifacts run on open-source infrastructure you operate yourself.
 
-For the full design, read the [harness architecture](/blog/agentic-data-engineering-harness).
+For the full design, read [How DataSQRL Works](../deepdive).
 
 ## Where to Go Next
 

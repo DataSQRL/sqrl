@@ -1,6 +1,6 @@
 ---
 title: "Getting Started with DataSQRL"
-description: "Run the DataSQRL agent for operational data engineering with Docker and an LLM API key, or run the advanced agent from Claude Code, Codex, Cursor, or GitHub Copilot with the DataSQRL plugin."
+description: "Run the DataSQRL agent with Docker and an LLM API key, or run the advanced agent from Claude Code, Codex, Cursor, or GitHub Copilot with the DataSQRL plugin."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -15,7 +15,7 @@ Follow the step-by-step instructions below or follow along in the video.
 
 ## DataSQRL Core Agent
 
-The DataSQRL core agent runs as the `datasqrl/core-agent` Docker image on your local machine. It wraps the Pi coding agent with the DataSQRL harness, an `AGENTS.md` file, and skills.
+The DataSQRL core agent runs as the `datasqrl/core-agent` Docker image on your local machine. It wraps the Pi coding agent with the DataSQRL harness, an `AGENTS.md` file, and skills. It is open source and a blueprint you can extend into your own agent.
 All you need is a recent version of [Docker](https://www.docker.com/products/docker-desktop/) and an API key from the LLM provider you'd like to use. If you don't have an API key or want to see how the agent works step-by-step, [follow this tutorial](getting-started-no-key) instead.
 
 <Tabs groupId="os">
@@ -85,7 +85,7 @@ The [agent README on GitHub](https://github.com/DataSQRL/sqrl/blob/main/agent/RE
 
 The advanced agent extends the core agent with verifiers, judges, and implementation loops, plus planning and deployment workflows. You run it from your existing coding agent (Claude Code, Codex, Cursor, or GitHub Copilot) through the DataSQRL plugin, which works with GitHub to act as your data engineering sidekick.
 
-Install the DataSQRL plugin, describe the pipeline you want in plain English, review the plan, and let the advanced agent build it. It implements, compiles, tests, verifies, and refines the pipeline until the tests pass. It is more thorough and complete than the core agent but takes more time and resources to run.
+Install the DataSQRL plugin, describe the pipeline you want in plain English, review the plan, and let the advanced agent build it. It implements, compiles, tests, verifies, and refines the pipeline until the tests pass. It is more thorough and complete than the core agent but takes more time and resources to run. The advanced agent is free to use.
 
 ### Prerequisites
 
@@ -216,4 +216,4 @@ Deploying adds a new deployment without changing which one the project serves. T
 - **[Example Projects](https://github.com/DataSQRL/datasqrl-examples)**: self-contained data products and APIs built with DataSQRL
 - **[SQRL Language Reference](/docs/sqrl-language)**: how to read and review the SQL the agent produces
 - **[Plugin Documentation](https://github.com/DataSQRL/datasqrl-plugin)**: the full reference for the DataSQRL plugin
-- **[Harness Architecture](/blog/agentic-data-engineering-harness)**: the design behind DataSQRL
+- **[How DataSQRL Works](/docs/deepdive)**: the design behind DataSQRL, step by step
