@@ -9,7 +9,7 @@ tags: [release]
 
 # Agentic Data Engineering Harness
 
-DataSQRL is an open-source data engineering harness that provides guardrails and feedback for AI coding agents to develop and operate data pipelines, data products, and data APIs autonomously.
+DataSQRL is an open-source data engineering harness that provides guardrails and feedback for AI coding agents that develop data pipelines, data products, and data APIs. Inside the harness, an agent can write, test, and refine an implementation autonomously, because every step is checked. People decide what gets built, and they review the result before it runs in production.
 You can customize DataSQRL as the foundation of your agentic data platform. Our goal is to develop DataSQRL into a comprehensive data engineering harness for data platform automation.
 
 <img src="/img/diagrams/agentic/harness_overview.png" alt="DataSQRL harness architecture showing coding agent with framework, validator, and simulator feedback loops >" style={{width: '50%'}}/>
@@ -278,7 +278,7 @@ The most important source of real-world feedback is observing the deployed data 
 
 Logs and telemetry collection is a well-established practice for DevOps. What DataSQRL adds is the ability to link observed data back to the physical computation DAG so the agent can accurately reason about cause and effect. For data pipelines that execute across multiple engines, many complex errors arise at system boundaries and require reasoning across multiple systems. For example, an issue in the data processing layer may cause excessive writes to the database, degrading overall performance. To automate such troubleshooting, we need to correlate observations back to the physical data flow and logical layer.
 
-DataSQRL currently assumes production operation in Kubernetes or Docker and provides hooks for extracting logs and telemetry data. That data is correlated back to the SQL code and configuration defining the pipeline via the deployment assets, allowing coding agents to reason about effective solutions for troubleshooting production issues autonomously.
+DataSQRL currently assumes production operation in Kubernetes or Docker and provides hooks for extracting logs and telemetry data. That data is correlated back to the SQL code and configuration defining the pipeline via the deployment assets, so a coding agent can trace the cause of a production issue and propose a fix. The harness checks and tests that fix, and an engineer approves it before it runs.
 
 
 ## Summary
@@ -297,7 +297,7 @@ The harness provides three critical capabilities:
 
 For any organization pursuing data platform automation, a data engineering harness is foundational to avoid shipping data pipelines that fail in production. Without it, you're asking general-purpose coding agents to navigate the complex constraints of distributed data systems without a map. With DataSQRL, you're equipping them with the domain expertise and multiple sources of feedback to succeed.
 
-[DataSQRL is open-source](https://github.com/DataSQRL/sqrl) so you can customize it to build a self-driving data platform tailored to your organization.
+[DataSQRL is open-source](https://github.com/DataSQRL/sqrl) so you can tailor it to your organization, automate the routine work on your data platform, and keep your team in control of it.
 
 ## Getting Started
 
