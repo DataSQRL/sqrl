@@ -1,0 +1,1264 @@
+>>>pipeline_explain.txt
+=== BookingUsers
+ID:          default_catalog.default_database.BookingUsers
+Type:        stream
+Stage:       postgres
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - bookingId: BIGINT NOT NULL
+ - userId: BIGINT NOT NULL
+ - amount: DOUBLE NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database.Bookings
+ - default_catalog.default_database.Users
+Plan:
+LogicalProject(bookingId=[$0], userId=[$1], amount=[$2], name=[$4], email=[$5])
+  LogicalJoin(condition=[=($3, $1)], joinType=[inner])
+    LogicalTableScan(table=[[default_catalog, default_database, Bookings]])
+    LogicalTableScan(table=[[default_catalog, default_database, Users]])
+SQL:
+CREATE VIEW `BookingUsers` AS  SELECT b.+, u.+ FROM Bookings b JOIN Users u ON u.userId = b.userId;
+
+=== Bookings
+ID:          default_catalog.default_database.Bookings
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - bookingId: BIGINT NOT NULL
+ - userId: BIGINT NOT NULL
+ - amount: DOUBLE NOT NULL
+Inputs:
+ - default_catalog.default_database.Bookings__base
+Plan:
+LogicalTableScan(table=[[default_catalog, default_database, Bookings]])
+SQL:
+CREATE TABLE `Bookings` (
+  `bookingId` BIGINT NOT NULL,
+  `userId` BIGINT NOT NULL,
+  `amount` DOUBLE NOT NULL
+)
+WITH (
+  'connector' = 'filesystem',
+  'format' = 'flexible-json',
+  'path' = 'file:/mock',
+  'source.monitor-interval' = '10 sec'
+)
+--- physical ---
+Table Bookings_1 (postgres):
+ - primary key: __pk_hash (generated hash key)
+ - index Bookings_1_hash_c1 (hash): userId
+
+=== CteUser
+ID:          default_catalog.default_database.CteUser
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - label: CHAR(3) CHARACTER SET "UTF-16LE" NOT NULL
+ - userId: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database.Users
+Plan:
+LogicalProject(label=['n.+'], userId=[$0], name=[$1])
+  LogicalProject(userId=[$0], name=[$1])
+    LogicalTableScan(table=[[default_catalog, default_database, Users]])
+SQL:
+CREATE VIEW `CteUser` AS  WITH Named AS (SELECT userId, name FROM Users)
+           SELECT 'n.+' AS label, n.+ FROM Named n;
+--- physical ---
+Table CteUser_2 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== NextUserId
+ID:          default_catalog.default_database.NextUserId
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - nextId: BIGINT NOT NULL
+ - userId: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database.Users
+Plan:
+LogicalProject(nextId=[+($0, 1)], userId=[$0], name=[$1], email=[$2])
+  LogicalTableScan(table=[[default_catalog, default_database, Users]])
+SQL:
+CREATE VIEW `NextUserId` AS  SELECT u.userId + 1 AS nextId, u.+ FROM Users u;
+--- physical ---
+Table NextUserId_3 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== RenamedUser
+ID:          default_catalog.default_database.RenamedUser
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - username: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - userId: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database.Users
+Plan:
+LogicalProject(username=[$1], userId=[$0], name=[$1], email=[$2])
+  LogicalTableScan(table=[[default_catalog, default_database, Users]])
+SQL:
+CREATE VIEW `RenamedUser` AS  SELECT u.name AS username, u.+ FROM Users u;
+--- physical ---
+Table RenamedUser_4 (postgres):
+ - primary key: __pk_hash (generated hash key)
+
+=== UserBookings
+ID:          default_catalog.default_database.UserBookings
+Type:        stream
+Stage:       postgres
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - userId: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database.Bookings
+ - default_catalog.default_database.Users
+Plan:
+LogicalProject(userId=[$4], name=[$1], email=[$2])
+  LogicalJoin(condition=[=($0, $4)], joinType=[inner])
+    LogicalTableScan(table=[[default_catalog, default_database, Users]])
+    LogicalTableScan(table=[[default_catalog, default_database, Bookings]])
+SQL:
+CREATE VIEW `UserBookings` AS  SELECT b.userId, u.+ FROM Users u JOIN Bookings b ON u.userId = b.userId;
+
+=== Users
+ID:          default_catalog.default_database.Users
+Type:        stream
+Stage:       flink
+Primary key: -
+Timestamp:   -
+Row count:   ~1e8
+--- definition ---
+Schema:
+ - userId: BIGINT NOT NULL
+ - name: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+ - email: VARCHAR(2147483647) CHARACTER SET "UTF-16LE" NOT NULL
+Inputs:
+ - default_catalog.default_database.Users__base
+Plan:
+LogicalTableScan(table=[[default_catalog, default_database, Users]])
+SQL:
+CREATE TABLE `Users` (
+  `userId` BIGINT NOT NULL,
+  `name` STRING NOT NULL,
+  `email` STRING NOT NULL
+)
+WITH (
+  'connector' = 'filesystem',
+  'format' = 'flexible-json',
+  'path' = 'file:/mock',
+  'source.monitor-interval' = '10 sec'
+)
+--- physical ---
+Table Users_5 (postgres):
+ - primary key: __pk_hash (generated hash key)
+ - index Users_5_hash_c0 (hash): userId
+
+>>>flink-sql-no-functions.sql
+CREATE TABLE `Users` (
+  `userId` BIGINT NOT NULL,
+  `name` STRING NOT NULL,
+  `email` STRING NOT NULL
+)
+WITH (
+  'connector' = 'filesystem',
+  'format' = 'flexible-json',
+  'path' = 'file:/mock',
+  'source.monitor-interval' = '10 sec'
+);
+CREATE TABLE `Bookings` (
+  `bookingId` BIGINT NOT NULL,
+  `userId` BIGINT NOT NULL,
+  `amount` DOUBLE NOT NULL
+)
+WITH (
+  'connector' = 'filesystem',
+  'format' = 'flexible-json',
+  'path' = 'file:/mock',
+  'source.monitor-interval' = '10 sec'
+);
+CREATE VIEW `UserBookings`
+AS
+SELECT `b`.`userId`, `u`.`name`, `u`.`email`
+FROM `Users` AS `u`
+ INNER JOIN `Bookings` AS `b` ON `u`.`userId` = `b`.`userId`;
+CREATE VIEW `RenamedUser`
+AS
+SELECT `u`.`name` AS `username`, `u`.`userId`, `u`.`name`, `u`.`email`
+FROM `Users` AS `u`;
+CREATE VIEW `BookingUsers`
+AS
+SELECT `b`.`bookingId`, `b`.`userId`, `b`.`amount`, `u`.`name`, `u`.`email`
+FROM `Bookings` AS `b`
+ INNER JOIN `Users` AS `u` ON `u`.`userId` = `b`.`userId`;
+CREATE VIEW `NextUserId`
+AS
+SELECT `u`.`userId` + 1 AS `nextId`, `u`.`userId`, `u`.`name`, `u`.`email`
+FROM `Users` AS `u`;
+CREATE VIEW `CteUser`
+AS
+WITH `Named` AS (SELECT `userId`, `name`
+  FROM `Users`) SELECT 'n.+' AS `label`, `n`.`userId`, `n`.`name`
+  FROM `Named` AS `n`;
+CREATE TABLE `Bookings_1` (
+  `bookingId` BIGINT NOT NULL,
+  `userId` BIGINT NOT NULL,
+  `amount` DOUBLE NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'Bookings_1',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `CteUser_2` (
+  `label` CHAR(3) CHARACTER SET `UTF-16LE` NOT NULL,
+  `userId` BIGINT NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'CteUser_2',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `NextUserId_3` (
+  `nextId` BIGINT NOT NULL,
+  `userId` BIGINT NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `email` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'NextUserId_3',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `RenamedUser_4` (
+  `username` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `userId` BIGINT NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `email` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'RenamedUser_4',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+CREATE TABLE `Users_5` (
+  `userId` BIGINT NOT NULL,
+  `name` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `email` VARCHAR(2147483647) CHARACTER SET `UTF-16LE` NOT NULL,
+  `__pk_hash` CHAR(32) CHARACTER SET `UTF-16LE`,
+  PRIMARY KEY (`__pk_hash`) NOT ENFORCED
+)
+WITH (
+  'connector' = 'jdbc-sqrl',
+  'driver' = 'org.postgresql.Driver',
+  'password' = '${POSTGRES_PASSWORD}',
+  'table-name' = 'Users_5',
+  'url' = 'jdbc:postgresql://${POSTGRES_AUTHORITY}',
+  'username' = '${POSTGRES_USERNAME}'
+);
+EXECUTE STATEMENT SET BEGIN
+INSERT INTO `default_catalog`.`default_database`.`Bookings_1`
+SELECT `bookingId`, `userId`, `amount`, `hash_key`(`bookingId`, `userId`, `amount`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`Bookings`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`CteUser_2`
+SELECT `label`, `userId`, `name`, `hash_key`(`label`, `userId`, `name`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`CteUser`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`NextUserId_3`
+SELECT `nextId`, `userId`, `name`, `email`, `hash_key`(`nextId`, `userId`, `name`, `email`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`NextUserId`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`RenamedUser_4`
+SELECT `username`, `userId`, `name`, `email`, `hash_key`(`username`, `userId`, `name`, `email`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`RenamedUser`
+ON CONFLICT DO DEDUPLICATE
+;
+INSERT INTO `default_catalog`.`default_database`.`Users_5`
+SELECT `userId`, `name`, `email`, `hash_key`(`userId`, `name`, `email`) AS `__pk_hash`
+FROM `default_catalog`.`default_database`.`Users`
+ON CONFLICT DO DEDUPLICATE
+;
+END
+>>>kafka.json
+{
+  "topics" : [ ],
+  "testRunnerTopics" : [ ]
+}
+>>>postgres.json
+{
+  "statements" : [
+    {
+      "name" : "Bookings_1",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"Bookings_1\" (\"bookingId\" BIGINT NOT NULL, \"userId\" BIGINT NOT NULL, \"amount\" DOUBLE PRECISION NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "bookingId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "amount",
+          "type" : "DOUBLE PRECISION",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "Bookings",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "CteUser_2",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"CteUser_2\" (\"label\" TEXT NOT NULL, \"userId\" BIGINT NOT NULL, \"name\" TEXT NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "description" : "The wildcard inside a literal is left alone, and CTEs stay in scope",
+      "fields" : [
+        {
+          "name" : "label",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "CteUser",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "NextUserId_3",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"NextUserId_3\" (\"nextId\" BIGINT NOT NULL, \"userId\" BIGINT NOT NULL, \"name\" TEXT NOT NULL, \"email\" TEXT NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "description" : "A column only used in an expression is still included",
+      "fields" : [
+        {
+          "name" : "nextId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "email",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "NextUserId",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "RenamedUser_4",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"RenamedUser_4\" (\"username\" TEXT NOT NULL, \"userId\" BIGINT NOT NULL, \"name\" TEXT NOT NULL, \"email\" TEXT NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "description" : "Only output names count, so a column picked under another name comes back",
+      "fields" : [
+        {
+          "name" : "username",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "email",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "RenamedUser",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "Users_5",
+      "type" : "TABLE",
+      "sql" : "CREATE TABLE IF NOT EXISTS \"Users_5\" (\"userId\" BIGINT NOT NULL, \"name\" TEXT NOT NULL, \"email\" TEXT NOT NULL, \"__pk_hash\" TEXT, PRIMARY KEY (\"__pk_hash\"))",
+      "fields" : [
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "email",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "__pk_hash",
+          "type" : "TEXT",
+          "nullable" : true
+        }
+      ],
+      "primaryKey" : [
+        "__pk_hash"
+      ],
+      "partitionKey" : [ ],
+      "partitionType" : "NONE",
+      "numPartitions" : 0,
+      "ttl" : 0.0,
+      "logicalName" : "Users",
+      "role" : "MATERIALIZATION"
+    },
+    {
+      "name" : "BookingUsers",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"BookingUsers\"(\"bookingId\", \"userId\", \"amount\", \"name\", \"email\") AS SELECT \"t\".\"bookingId\", \"t\".\"userId\", \"t\".\"amount\", \"t0\".\"name\", \"t0\".\"email\"\nFROM (SELECT \"bookingId\", \"userId\", \"amount\"\n  FROM \"Bookings_1\") AS \"t\"\n INNER JOIN (SELECT \"userId\", \"name\", \"email\"\n  FROM \"Users_5\") AS \"t0\" ON \"t\".\"userId\" = \"t0\".\"userId\"",
+      "description" : "A later wildcard skips the columns an earlier one produced",
+      "fields" : [
+        {
+          "name" : "bookingId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "amount",
+          "type" : "DOUBLE PRECISION",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "email",
+          "type" : "TEXT",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "Bookings_1",
+        "Users_5"
+      ]
+    },
+    {
+      "name" : "Bookings",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"Bookings\"(\"bookingId\", \"userId\", \"amount\") AS SELECT \"bookingId\", \"userId\", \"amount\"\nFROM \"Bookings_1\"",
+      "fields" : [
+        {
+          "name" : "bookingId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "amount",
+          "type" : "DOUBLE PRECISION",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "Bookings_1"
+      ]
+    },
+    {
+      "name" : "CteUser",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"CteUser\"(\"label\", \"userId\", \"name\") AS SELECT \"label\", \"userId\", \"name\"\nFROM \"CteUser_2\"",
+      "description" : "The wildcard inside a literal is left alone, and CTEs stay in scope",
+      "fields" : [
+        {
+          "name" : "label",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "CteUser_2"
+      ]
+    },
+    {
+      "name" : "NextUserId",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"NextUserId\"(\"nextId\", \"userId\", \"name\", \"email\") AS SELECT \"nextId\", \"userId\", \"name\", \"email\"\nFROM \"NextUserId_3\"",
+      "description" : "A column only used in an expression is still included",
+      "fields" : [
+        {
+          "name" : "nextId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "email",
+          "type" : "TEXT",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "NextUserId_3"
+      ]
+    },
+    {
+      "name" : "RenamedUser",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"RenamedUser\"(\"username\", \"userId\", \"name\", \"email\") AS SELECT \"username\", \"userId\", \"name\", \"email\"\nFROM \"RenamedUser_4\"",
+      "description" : "Only output names count, so a column picked under another name comes back",
+      "fields" : [
+        {
+          "name" : "username",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "email",
+          "type" : "TEXT",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "RenamedUser_4"
+      ]
+    },
+    {
+      "name" : "UserBookings",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"UserBookings\"(\"userId\", \"name\", \"email\") AS SELECT \"t0\".\"userId\", \"t\".\"name\", \"t\".\"email\"\nFROM (SELECT \"userId\", \"name\", \"email\"\n  FROM \"Users_5\") AS \"t\"\n INNER JOIN (SELECT \"bookingId\", \"userId\", \"amount\"\n  FROM \"Bookings_1\") AS \"t0\" ON \"t\".\"userId\" = \"t0\".\"userId\"",
+      "description" : "All user columns but userId, which the booking already provides",
+      "fields" : [
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "email",
+          "type" : "TEXT",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "Bookings_1",
+        "Users_5"
+      ]
+    },
+    {
+      "name" : "Users",
+      "type" : "VIEW",
+      "sql" : "CREATE OR REPLACE VIEW \"Users\"(\"userId\", \"name\", \"email\") AS SELECT \"userId\", \"name\", \"email\"\nFROM \"Users_5\"",
+      "fields" : [
+        {
+          "name" : "userId",
+          "type" : "BIGINT",
+          "nullable" : false
+        },
+        {
+          "name" : "name",
+          "type" : "TEXT",
+          "nullable" : false
+        },
+        {
+          "name" : "email",
+          "type" : "TEXT",
+          "nullable" : false
+        }
+      ],
+      "referencedTables" : [
+        "Users_5"
+      ]
+    },
+    {
+      "name" : "Bookings_1_hash_c1",
+      "type" : "INDEX",
+      "sql" : "CREATE INDEX IF NOT EXISTS \"Bookings_1_hash_c1\" ON \"Bookings_1\" USING hash (\"userId\")"
+    },
+    {
+      "name" : "Users_5_hash_c0",
+      "type" : "INDEX",
+      "sql" : "CREATE INDEX IF NOT EXISTS \"Users_5_hash_c0\" ON \"Users_5\" USING hash (\"userId\")"
+    }
+  ],
+  "standaloneExtensionStatements" : [ ]
+}
+>>>vertx.json
+{
+  "models" : {
+    "v1" : {
+      "queries" : [
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "BookingUsers",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"t\".\"bookingId\", \"t\".\"userId\", \"t\".\"amount\", \"t0\".\"name\", \"t0\".\"email\"\nFROM (SELECT \"bookingId\", \"userId\", \"amount\"\n  FROM \"Bookings_1\") AS \"t\"\n INNER JOIN (SELECT \"userId\", \"name\", \"email\"\n  FROM \"Users_5\") AS \"t0\" ON \"t\".\"userId\" = \"t0\".\"userId\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Bookings",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"bookingId\", \"userId\", \"amount\"\nFROM \"Bookings_1\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "CteUser",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"label\", \"userId\", \"name\"\nFROM \"CteUser_2\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "NextUserId",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"nextId\", \"userId\", \"name\", \"email\"\nFROM \"NextUserId_3\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "RenamedUser",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"username\", \"userId\", \"name\", \"email\"\nFROM \"RenamedUser_4\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "UserBookings",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"t0\".\"userId\", \"t\".\"name\", \"t\".\"email\"\nFROM (SELECT \"userId\", \"name\", \"email\"\n  FROM \"Users_5\") AS \"t\"\n INNER JOIN (SELECT \"bookingId\", \"userId\", \"amount\"\n  FROM \"Bookings_1\") AS \"t0\" ON \"t\".\"userId\" = \"t0\".\"userId\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        },
+        {
+          "type" : "args",
+          "parentType" : "Query",
+          "fieldName" : "Users",
+          "exec" : {
+            "arguments" : [
+              {
+                "type" : "variable",
+                "path" : "limit"
+              },
+              {
+                "type" : "variable",
+                "path" : "offset"
+              }
+            ],
+            "query" : {
+              "type" : "SqlQuery",
+              "sql" : "SELECT \"userId\", \"name\", \"email\"\nFROM \"Users_5\"",
+              "parameters" : [ ],
+              "pagination" : "LIMIT_AND_OFFSET",
+              "cacheDurationMs" : 0,
+              "database" : "POSTGRES"
+            }
+          }
+        }
+      ],
+      "mutations" : [ ],
+      "subscriptions" : [ ],
+      "operations" : [
+        {
+          "function" : {
+            "name" : "GetBookingUsers",
+            "description" : "A later wildcard skips the columns an earlier one produced",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query BookingUsers($limit: Int = 10, $offset: Int = 0) {\nBookingUsers(limit: $limit, offset: $offset) {\nbookingId\nuserId\namount\nname\nemail\n}\n\n}",
+            "queryName" : "BookingUsers",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/BookingUsers{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "bookingId" : {
+                  "type" : "integer"
+                },
+                "userId" : {
+                  "type" : "integer"
+                },
+                "amount" : {
+                  "type" : "number"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "email" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetBookings",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Bookings($limit: Int = 10, $offset: Int = 0) {\nBookings(limit: $limit, offset: $offset) {\nbookingId\nuserId\namount\n}\n\n}",
+            "queryName" : "Bookings",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Bookings{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "bookingId" : {
+                  "type" : "integer"
+                },
+                "userId" : {
+                  "type" : "integer"
+                },
+                "amount" : {
+                  "type" : "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetCteUser",
+            "description" : "The wildcard inside a literal is left alone, and CTEs stay in scope",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query CteUser($limit: Int = 10, $offset: Int = 0) {\nCteUser(limit: $limit, offset: $offset) {\nlabel\nuserId\nname\n}\n\n}",
+            "queryName" : "CteUser",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/CteUser{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "label" : {
+                  "type" : "string"
+                },
+                "userId" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetNextUserId",
+            "description" : "A column only used in an expression is still included",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query NextUserId($limit: Int = 10, $offset: Int = 0) {\nNextUserId(limit: $limit, offset: $offset) {\nnextId\nuserId\nname\nemail\n}\n\n}",
+            "queryName" : "NextUserId",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/NextUserId{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "nextId" : {
+                  "type" : "integer"
+                },
+                "userId" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "email" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetRenamedUser",
+            "description" : "Only output names count, so a column picked under another name comes back",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query RenamedUser($limit: Int = 10, $offset: Int = 0) {\nRenamedUser(limit: $limit, offset: $offset) {\nusername\nuserId\nname\nemail\n}\n\n}",
+            "queryName" : "RenamedUser",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/RenamedUser{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "username" : {
+                  "type" : "string"
+                },
+                "userId" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "email" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetUserBookings",
+            "description" : "All user columns but userId, which the booking already provides",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query UserBookings($limit: Int = 10, $offset: Int = 0) {\nUserBookings(limit: $limit, offset: $offset) {\nuserId\nname\nemail\n}\n\n}",
+            "queryName" : "UserBookings",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/UserBookings{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "userId" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "email" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "function" : {
+            "name" : "GetUsers",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "offset" : {
+                  "type" : "integer"
+                },
+                "limit" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ ]
+            }
+          },
+          "apiQuery" : {
+            "query" : "query Users($limit: Int = 10, $offset: Int = 0) {\nUsers(limit: $limit, offset: $offset) {\nuserId\nname\nemail\n}\n\n}",
+            "queryName" : "Users",
+            "operationType" : "QUERY"
+          },
+          "mcpMethod" : "TOOL",
+          "restMethod" : "GET",
+          "uriTemplate" : "queries/Users{?offset,limit}",
+          "format" : "JSON",
+          "resultDefinition" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "userId" : {
+                  "type" : "integer"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "email" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema" : {
+        "type" : "string",
+        "schema" : "\"A later wildcard skips the columns an earlier one produced\"\ntype BookingUsers {\n  bookingId: Long!\n  userId: Long!\n  amount: Float!\n  name: String!\n  email: String!\n}\n\ntype Bookings {\n  bookingId: Long!\n  userId: Long!\n  amount: Float!\n}\n\n\"The wildcard inside a literal is left alone, and CTEs stay in scope\"\ntype CteUser {\n  label: String!\n  userId: Long!\n  name: String!\n}\n\n\"An RFC-3339 compliant Full Date Scalar\"\nscalar Date\n\n\"A DateTime scalar that handles both full RFC3339 and shorter timestamp formats\"\nscalar DateTime\n\n\"A JSON scalar\"\nscalar JSON\n\n\"24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.\"\nscalar LocalTime\n\n\"A 64-bit signed integer\"\nscalar Long\n\n\"A column only used in an expression is still included\"\ntype NextUserId {\n  nextId: Long!\n  userId: Long!\n  name: String!\n  email: String!\n}\n\ntype Query {\n  \"A later wildcard skips the columns an earlier one produced\"\n  BookingUsers(limit: Int = 10, offset: Int = 0): [BookingUsers!]\n  Bookings(limit: Int = 10, offset: Int = 0): [Bookings!]\n  \"The wildcard inside a literal is left alone, and CTEs stay in scope\"\n  CteUser(limit: Int = 10, offset: Int = 0): [CteUser!]\n  \"A column only used in an expression is still included\"\n  NextUserId(limit: Int = 10, offset: Int = 0): [NextUserId!]\n  \"Only output names count, so a column picked under another name comes back\"\n  RenamedUser(limit: Int = 10, offset: Int = 0): [RenamedUser!]\n  \"All user columns but userId, which the booking already provides\"\n  UserBookings(limit: Int = 10, offset: Int = 0): [Users!]\n  Users(limit: Int = 10, offset: Int = 0): [Users!]\n}\n\n\"Only output names count, so a column picked under another name comes back\"\ntype RenamedUser {\n  username: String!\n  userId: Long!\n  name: String!\n  email: String!\n}\n\ntype Users {\n  userId: Long!\n  name: String!\n  email: String!\n}\n\nenum _McpMethodType {\n  NONE\n  TOOL\n}\n\nenum _McpVisibility {\n  MODEL\n  APP\n}\n\nenum _RestMethodType {\n  NONE\n  GET\n  POST\n}\n\ndirective @api(mcp: _McpMethodType, rest: _RestMethodType, uri: String, appName: String, visibility: [_McpVisibility!]) on QUERY | MUTATION | FIELD_DEFINITION\n"
+      }
+    }
+  }
+}
