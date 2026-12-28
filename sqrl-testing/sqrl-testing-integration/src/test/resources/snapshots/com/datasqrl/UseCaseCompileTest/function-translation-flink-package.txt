@@ -191,6 +191,22 @@ CREATE VIEW `ArrayFunctions`
 AS
 SELECT LISTAGG(`val`, ',') AS `listagg_example`, ARRAY_AGG(`val`) AS `arrayagg_example`
 FROM `_ArrayData`;
+CREATE VIEW `_DecimalDigitsData`
+AS
+SELECT *
+FROM (VALUES ROW(1, CAST(1.005 AS DECIMAL(10, 3)), 2),
+   ROW(2, CAST(-2.675 AS DECIMAL(10, 3)), 2),
+   ROW(3, CAST(1250 AS DECIMAL(10, 3)), -2),
+   ROW(4, CAST(1234.567 AS DECIMAL(10, 3)), 0),
+   ROW(5, CAST(1234.567 AS DECIMAL(10, 3)), -2),
+   ROW(6, CAST(1234.567 AS DECIMAL(10, 3)), 5),
+   ROW(7, CAST(1234.567 AS DECIMAL(10, 3)), -8),
+   ROW(8, CAST(1234.567 AS DECIMAL(10, 3)), CAST(NULL AS INTEGER)),
+   ROW(9, CAST(NULL AS DECIMAL(10, 3)), 1)) AS `t` (`id`, `amount`, `digits`);
+CREATE VIEW `DecimalDigits`
+AS
+SELECT `id`, CAST(ROUND(`amount`, `digits`) AS DECIMAL(12, 3)) AS `round_digits_example`, CAST(TRUNCATE(`amount`, `digits`) AS DECIMAL(12, 3)) AS `truncate_digits_example`
+FROM `_DecimalDigitsData`;
 CREATE TABLE `calls_1` (
   `log2_example` DOUBLE NOT NULL,
   `log_nat_example` DOUBLE NOT NULL,

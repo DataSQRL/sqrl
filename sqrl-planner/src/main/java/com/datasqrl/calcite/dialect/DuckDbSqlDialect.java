@@ -18,19 +18,44 @@ package com.datasqrl.calcite.dialect;
 import com.datasqrl.calcite.Dialect;
 import org.apache.calcite.avatica.util.Casing;
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.rel.type.RelDataTypeSystem;
+import org.apache.calcite.rel.type.RelDataTypeSystemImpl;
 import org.apache.calcite.sql.SqlAlienSystemTypeNameSpec;
 import org.apache.calcite.sql.SqlDataTypeSpec;
 import org.apache.calcite.sql.SqlDialect;
 import org.apache.calcite.sql.parser.SqlParserPos;
+import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.calcite.sql.validate.SqlConformance;
 
 public class DuckDbSqlDialect extends BasePostgresSqlDialect {
+
+  /**
+   * A DuckDB {@code DECIMAL} holds 38 digits, like Flink's. With Calcite's default of 19, a cast to
+   * {@code DECIMAL(38, 7)} is written as {@code DECIMAL(19, 7)}.
+   */
+  private static final RelDataTypeSystem TYPE_SYSTEM =
+      new RelDataTypeSystemImpl() {
+        private static final int MAX_DECIMAL_DIGITS = 38;
+
+        @Override
+        public int getMaxPrecision(SqlTypeName typeName) {
+          return typeName == SqlTypeName.DECIMAL
+              ? MAX_DECIMAL_DIGITS
+              : super.getMaxPrecision(typeName);
+        }
+
+        @Override
+        public int getMaxScale(SqlTypeName typeName) {
+          return typeName == SqlTypeName.DECIMAL ? MAX_DECIMAL_DIGITS : super.getMaxScale(typeName);
+        }
+      };
 
   public static final SqlDialect.Context DEFAULT_CONTEXT =
       SqlDialect.EMPTY_CONTEXT
           .withDatabaseProduct(DatabaseProduct.POSTGRESQL)
           .withIdentifierQuoteString("\"")
-          .withUnquotedCasing(Casing.TO_LOWER);
+          .withUnquotedCasing(Casing.TO_LOWER)
+          .withDataTypeSystem(TYPE_SYSTEM);
 
   public static final SqlDialect DEFAULT = new DuckDbSqlDialect(DEFAULT_CONTEXT);
 
