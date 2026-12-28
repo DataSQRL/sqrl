@@ -156,7 +156,7 @@
     <projectreactor.version>3.9.0</projectreactor.version>
     <protobuf.version>4.36.2</protobuf.version>
     <slf4j.version>1.7.36</slf4j.version>
-    <snowflake-jdbc.version>4.4.1</snowflake-jdbc.version>
+    <snowflake-jdbc.version>4.4.2</snowflake-jdbc.version>
     <snakeyaml.version>2.7</snakeyaml.version>
     <swagger-core.version>2.2.56</swagger-core.version>
     <system-stubs.version>2.1.8</system-stubs.version>
