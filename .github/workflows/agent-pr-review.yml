@@ -24,7 +24,7 @@ jobs:
         # Third-party action pinned to a commit older than the 14-day supply-chain cooldown.
         # Its own nested actions (checkout, setup-python, setup-uv, upload-artifact) are still tag
         # references upstream, so this pin does not freeze everything that runs.
-        uses: OpenHands/extensions/plugins/pr-review@d008b81c44ae4d56d319e3b8f28ca35fc40aacbc # main, 2026-10-07
+        uses: OpenHands/extensions/plugins/pr-review@249254e38baf8246f673b7191e6617a3be44ac94 # main, 2026-10-07
         with:
           llm-model: openai/gpt-5.6-terra
           llm-api-key: ${{ secrets.LLM_API_KEY }}
